@@ -5,8 +5,8 @@ import { readFile } from "node:fs/promises";
  * The djay Pro driver: macOS accessibility, through `osascript`.
  *
  * djay has no API and no AppleScript dictionary, so this does what a
- * person at the laptop would - focus the search, paste the song, add the
- * top result to the Automix queue, press Skip - as System Events key
+ * person at the laptop would - focus the search, paste the song, load the
+ * top result onto the idle deck, press Skip - as System Events key
  * presses and clicks. Every step comes from `djay.config.json`, because
  * the right ones depend on djay's version and on how its keyboard
  * shortcuts are set up on this Mac, and finding them is a job for the
@@ -17,9 +17,10 @@ import { readFile } from "node:fs/promises";
  * osascript as arguments, never spliced into the script, so a title with
  * a quote in it is just a title.
  *
- * The terminal running the bridge needs Accessibility permission
- * (System Settings > Privacy & Security > Accessibility), or every step
- * fails with "not allowed assistive access".
+ * The terminal running the bridge needs permission to control the Mac
+ * (System Settings > Privacy & Security > Device Control and Data Access
+ * on macOS 27, Accessibility before it), or every step fails with "not
+ * allowed to send keystrokes". `canControl` checks at startup.
  */
 
 const KEY_CODES = {
@@ -59,8 +60,17 @@ function using(step) {
  * One config step as AppleScript, inside `tell process <app>`. `{query}`
  * in a paste step becomes argv item 1.
  */
-function compileStep(step, app) {
+function compileStep(step, app, { deck = null } = {}) {
   if (step.activate) return `tell application ${literal(app)} to activate\ndelay 0.3`;
+  if (step.load !== undefined) {
+    // The idle deck comes from djay's OSC, read by the bridge; there is no
+    // way to tell it blind, and loading onto the deck on air cuts the song.
+    if (step.load !== "idle") throw new Error(`"load" can only be "idle" in djay.config.json`);
+    if (deck !== 1 && deck !== 2) {
+      throw new Error("cannot tell which deck is idle: turn on OSC in djay (Settings > Advanced)");
+    }
+    return `key code ${deck === 1 ? KEY_CODES.left : KEY_CODES.right} using {command down}`;
+  }
   if (step.delay !== undefined) return `delay ${Number(step.delay)}`;
   if (step.keystroke !== undefined) return `keystroke ${literal(step.keystroke)}${using(step)}`;
   if (step.key !== undefined) {
@@ -94,10 +104,10 @@ function compileStep(step, app) {
   throw new Error(`Unrecognised step in djay.config.json: ${JSON.stringify(step)}`);
 }
 
-function compile(steps, app) {
+function compile(steps, app, context = {}) {
   const body = steps
     .filter((step) => !step.activate)
-    .map((step) => compileStep(step, app))
+    .map((step) => compileStep(step, app, context))
     .join("\n");
   const activate = steps.some((step) => step.activate)
     ? compileStep({ activate: true }, app)
@@ -122,6 +132,21 @@ export function osascript(script, args = [], timeoutMs = 30_000) {
   });
 }
 
+/**
+ * Whether the app this runs from may send keys and clicks - asked of
+ * System Events, which presses nothing to answer. Resolves to true,
+ * false, or an error message when it could not be asked at all. The
+ * first sign used to be a guest's request failing with "osascript is not
+ * allowed to send keystrokes".
+ */
+export async function canControl() {
+  try {
+    return (await osascript('tell application "System Events" to get UI elements enabled', [], 10_000)) === "true";
+  } catch (error) {
+    return error.message;
+  }
+}
+
 export async function djayDriver(configPath) {
   const config = JSON.parse(await readFile(configPath, "utf8"));
   const app = config.app ?? "djay Pro";
@@ -130,10 +155,10 @@ export async function djayDriver(configPath) {
     name: `djay (${app})`,
     canReadDecks: Boolean(config.nowPlaying),
 
-    async cue(song) {
+    async cue(song, { deck = null } = {}) {
       const query = [song.title, song.artist].filter(Boolean).join(" ");
       try {
-        await osascript(compile(config.cue, app), [query]);
+        await osascript(compile(config.cue, app, { deck }), [query]);
         return { ok: true };
       } catch (error) {
         return { ok: false, note: `The bridge could not add it: ${error.message}` };
@@ -280,8 +305,9 @@ export function probe(app = "djay Pro", { maxDepth = 14, maxNodes = 4000, rowsPe
 
 const NO_WINDOWS = [
   "djay is running, but macOS is not showing this script any of its windows.",
-  "Almost always: the app you ran this from has no Accessibility permission.",
-  "System Settings > Privacy & Security > Accessibility: turn on the terminal you are",
+  "Almost always: the app you ran this from has no permission to control the Mac.",
+  "System Settings > Privacy & Security > Device Control and Data Access (Accessibility",
+  "before macOS 27): turn on the terminal you are",
   "using (Terminal, iTerm, Warp, VS Code...), then quit it completely and reopen it.",
   "Otherwise: make sure djay has a window open and it is not minimised.",
 ].join(" ");

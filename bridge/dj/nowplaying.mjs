@@ -34,7 +34,7 @@ const RESTART_MS = 5000;
  * as a system-defined event, down then up). This is what makes the media
  * key work without media-control: macOS hands it to whichever app holds
  * Now Playing, exactly as when someone presses the key on the laptop.
- * Needs the Accessibility permission the bridge already has for typing.
+ * Needs the permission to control the Mac the bridge already has for typing.
  */
 const NEXT_TRACK_KEY = `ObjC.import("AppKit");
 ObjC.import("CoreGraphics");

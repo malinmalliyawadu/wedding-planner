@@ -1381,13 +1381,29 @@ Decisions worth knowing before changing any of it:
 - **One job at a time, alongside the poll** (`busy` in `bridge.mjs`),
   skips before cues: a forty-second job must not stop the bridge
   checking in, or the planner would show the laptop as gone.
-- **What is on air comes from macOS Now Playing**, which djay fills in
-  itself (`nowplaying.mjs`, through `media-control`, because Apple shut
-  the framework to ordinary programs in macOS 15.4). Instant, free, and
-  nothing to misread; only `com.algoriddim.*` entries count, and a pause
-  is never reported as nothing on air. While it is in use it is the only
-  source - the driver's own readings are ignored, so two spellings of a
-  title cannot argue about whether the song changed.
+- **djay 6 reports its own decks over OSC** (`osc.mjs`, pure parts
+  tested with `node --test` in `bridge/dj`), turned on in djay's
+  Settings > Advanced and heard on 127.0.0.1:10000 only, so the venue's
+  wifi cannot say what is playing. It is the first thing djay has
+  offered a program, and it is output only. It names the idle deck for
+  a cue (so Claude no longer judges it, and the keystroke driver can
+  load at all), holds a cue while a mix runs and for three seconds
+  after, because Automix loads its own pick onto the freed deck in that
+  moment, and fails a cue no deck loaded. The song on air is the deck
+  whose time moves, the crossfader deciding at halfway during a mix.
+  Two things measured on 6.0.2 shape it: a deck's title is sent only
+  when it loads (so the song playing at startup is unknown to OSC until
+  the next one), and anything outside ASCII arrives octal-escaped
+  (`unescapeOsc`).
+- **What is on air comes from OSC once it knows the song, and from macOS
+  Now Playing until then**, which djay fills in itself (`nowplaying.mjs`,
+  through `media-control`, because Apple shut the framework to ordinary
+  programs in macOS 15.4). Instant, free, and nothing to misread; only
+  `com.algoriddim.*` entries count, and a pause is never reported as
+  nothing on air. Whichever is in use is the only source - the driver's
+  own readings are ignored, and Now Playing is ignored once OSC knows,
+  so two spellings of a title cannot argue about whether the song
+  changed.
 - **Skips press the media key first, and at once.** It is pressed the
   moment the app asks, outside `busy`, because it touches no screen: a
   skip must never wait behind a forty-second add. With Now Playing in
@@ -1397,7 +1413,7 @@ Decisions worth knowing before changing any of it:
   (`pressNextTrackKey`), blind - a skip that always went to Claude was
   the worse failure. If the song is still on air afterwards (8 seconds,
   or 30 when blind, since the driver has to look) the driver skips it.
-- **Without it, the driver reads the decks, and that is not a job.**
+- **Without either, the driver reads the decks, and that is not a job.**
   Claude screenshots djay's window alone (`screencapture -l`), so it
   works with another app in front, alongside an add or skip. Each
   reading carries the time left, and the bridge reads often only around

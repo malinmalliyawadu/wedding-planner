@@ -18,14 +18,62 @@ and reports what is **on air** whenever it changes. It reports what it
 sees rather than what it did, so you can take over djay by hand at any
 moment and the queue follows you.
 
+## djay's own deck readings: OSC
+
+djay Pro 6 can send what its decks are doing to another program, over
+OSC. **Turn it on in djay > Settings > Advanced > OSC**; it sends to
+127.0.0.1, port 10000, which is where the bridge listens
+(`DJ_OSC_PORT`). The bridge listens on this Mac only, so nobody on the
+venue's wifi can tell it what is playing. `osc.mjs` reads it, and it
+answers three things the bridge otherwise guesses at or pays Claude to
+look at:
+
+- **What is on air, and how long it has left.** The deck whose time is
+  moving is playing; during a mix both are, and the song coming in goes
+  on air when the crossfader passes halfway towards it. A pause keeps
+  the song on air, as with Now Playing.
+- **Which deck is idle.** A request is loaded onto that deck, named for
+  the driver: Claude no longer judges it off the screen, and the
+  keystroke driver can load at all (`{ "load": "idle" }`). A request
+  waits while a mix is under way and for three seconds after one, until
+  Automix has loaded its own next pick onto the deck the mix freed - a
+  request loaded in that moment could land first and be replaced. It
+  waits a minute at most, then goes to the driver with no deck named.
+- **Whether a request landed.** After a cue the bridge waits a few
+  seconds for a deck other than the one on air to say it loaded a
+  track. If none does, the cue failed, whatever the driver said, and the
+  request is dropped at once rather than two songs later (`staleCues`,
+  below). The title is not compared: djay's catalogue and the one
+  guests pick from spell songs differently.
+
+What it cannot do, measured on djay 6.0.2:
+
+- **djay sends a song's title only when a deck loads it.** Playback time
+  streams constantly, about fifty messages a second a deck, but title,
+  artist and duration come once. The song already playing when the
+  bridge starts has no title until its deck loads the next one, so
+  until then what is on air comes from Now Playing (below), and which
+  deck is idle is still known. OSC takes over at the first song it has
+  seen loaded.
+- **It escapes anything outside ASCII**, as a backslash and three octal
+  digits: "DJ Ötzi" arrives as `DJ \326tzi`. The bridge reads it back.
+  That was seen with a Latin-1 letter; a macron or a script outside
+  Latin-1 was not on the test playlist, and the bridge reads escaped
+  UTF-8 too in case that is how djay sends those. Worth a look at the
+  rehearsal with a song that has one.
+- It is output only: nothing can be sent to djay this way.
+
+At startup the bridge says whether djay is sending (`OSC: djay is
+sending its decks`); `DJ_OSC=0` stops it listening.
+
 ## What is on air: macOS Now Playing
 
 djay tells macOS what it is playing, the same as Music or Spotify do -
 it is the track Control Center and the lock screen show. The bridge
 listens to that (`nowplaying.mjs`) and reports each change the moment
-it happens. It is the best source there is: the title as djay knows
-it, with no screenshot to misread, no window that has to be in view,
-and nothing billed. Apple closed this to ordinary programs in macOS
+it happens, until OSC (above) knows the song on air; from then on OSC
+alone says. It is the title as djay knows it, with no screenshot to
+misread, no window that has to be in view, and nothing billed. Apple closed this to ordinary programs in macOS
 15.4, so it is read through
 [`media-control`](https://github.com/ungive/media-control)
 (`brew install media-control`), which still can.
@@ -102,15 +150,19 @@ What that means on the night:
   laptop: Opus about 6 seconds, Sonnet about 4, both reading the title
   and time left correctly every time. Opus is the default because a job
   that clicks has to judge which deck is idle, and loading onto the
-  wrong one cuts the song on air; try `sonnet` at a rehearsal and watch
-  the `turns, …s` line each add or skip logs. Two more were tried and
+  wrong one cuts the song on air. With OSC on, the bridge names the
+  idle deck and checks the load itself, so that judgement and the turn
+  spent checking are gone from the task, and Sonnet is the natural
+  thing to try at a rehearsal: watch the `turns, …s` line each add or
+  skip logs. Two more were tried and
   are not offered: Haiku was barely quicker than Sonnet and gave no
   answer on two of three looks, and Opus's fast mode has little output
   to speed up here, while its rate limit turned screenshot-sized
   requests away.
 - **djay comes to the front while Claude works**, exactly as it would
   for a person. Treat the laptop as djay's for the night.
-Only when Now Playing is not in use (see above):
+
+Only when neither OSC nor Now Playing says what is on air (see above):
 
 - **What is playing is read off a picture of djay's window**, without
   clicking anything, and after every add or skip. The picture is of
@@ -145,16 +197,20 @@ Once, on the DJ laptop:
 
 ```bash
 brew install cliclick     # mouse clicks for Claude
-brew install media-control  # reads macOS Now Playing, for what is on air
+brew install media-control  # reads macOS Now Playing, for what is on air until OSC knows
 cd bridge/dj
 npm install               # the Anthropic SDK, for the Claude driver
 cp .env.example .env      # then fill in WEDDING_URL, DJ_BRIDGE_TOKEN, ANTHROPIC_API_KEY
 ```
 
-and give the terminal app you run it from two permissions, then quit
-and reopen it (System Settings > Privacy & Security):
+then turn on OSC in djay (Settings > Advanced > OSC, leaving the address
+and port as they are), and give the terminal app you run it from two
+permissions, then quit and reopen it (System Settings > Privacy & Security):
 
-- **Accessibility** - for keys and clicks.
+- **Device Control and Data Access** (called Accessibility before macOS
+  27; on 27 the Accessibility page lists only screen readers and the
+  like) - for keys and clicks. Without it every cue fails with "osascript
+  is not allowed to send keystrokes", and the bridge warns at startup.
 - **Screen & System Audio Recording** - for screenshots. Without it the
   screenshots show the desktop and no windows, and Claude is blind.
 
@@ -204,7 +260,7 @@ two phones on two invitation links.
 
 The alternative to Claude: fixed keystrokes, no screenshots, no API key,
 near-instant - and blind, so it cannot tell when a step did nothing.
-It only needs Accessibility, and nothing installed. Calibrate it before
+It only needs the keys-and-clicks permission above, and nothing installed. Calibrate it before
 trusting it:
 
 djay has no API and no AppleScript dictionary, so the bridge drives it
@@ -216,33 +272,35 @@ Shortcuts), so they have to be checked on this laptop:
 
 **Start from djay's own shortcuts.** djay > Settings > Keyboard
 Shortcuts can export them (a `.djayKeyBindings` file: each `#N` is a macOS
-key code). Two of them do the bridge's main jobs with no clicking at all,
-and the config already uses them:
+key code). These do the bridge's main jobs with no clicking at all, and
+the config uses them:
 
 | Shortcut | djay action | Used for |
 |---|---|---|
-| ⌘↩ | `musicLibrary.markSelectedSongs` | `cue`: add the selected track to the Queue |
+| ⌘← / ⌘→ | `musicLibrary.load1` / `load2` | `cue`: load onto whichever deck is idle, which OSC names |
 | ⇧⌘↩ | `mixer.transitionActiveToInactive` | `skip`: mix into the next deck |
-| ⌘← / ⌘→ | `musicLibrary.load1` / `load2` | the Claude driver's `cue`: load onto whichever deck is idle |
-| ⌘K | `musicLibrary.focusQueue` | checking the Queue by hand |
+| ⌘F | `musicLibrary.find` | the library search (one of djay's built-in bindings, not in the exported file) |
 | ⇧⌘A | `application.automix` | Automix on and off |
 
-There is no shortcut for the search field in that file, and none for
-reading the decks, which a shortcut cannot do. So check the `cue` steps
-by hand, in djay, before trusting them:
+**This driver needs OSC on.** Nothing it can do blind says which deck is
+idle, and loading onto the one on air cuts the song; without OSC a cue
+fails and says why. There is nothing for reading the decks, which a
+shortcut cannot do. So check the `cue` steps by hand, in djay, before
+trusting them:
 
 - ⌘F, type a song, wait for the Apple Music results. Does ↓ highlight
   the first *song*? If the results list artists, albums or playlists
   first, ↓ lands on one of those, and opening one replaces the list
   Automix is playing from - change the steps so only a song is ever
-  selected. Does ⌘↩ then put it in the Queue (⌘K to look)?
+  selected. Does ⌘→ (or ⌘←) then load it onto that deck?
 - Then ⌘F and Esc: does the search field empty and the library go back
   to the list it was showing?
 - With Automix playing, does ⇧⌘↩ mix into the next track?
 
 If ⌘F does nothing, find the search field with the probe below and use
 a `click`-style step, or bind a key to it in djay's shortcuts. The probe
-is also the only way to set up `nowPlaying`.
+is also the only way to set up `nowPlaying`, which OSC makes unnecessary
+once it knows the song.
 
 1. **See what accessibility can see.** With djay open:
 
@@ -254,13 +312,14 @@ is also the only way to set up `nowPlaying`.
    Skip button, the library search field, and the text showing each
    deck's track title and artist.
 
-2. **`cue`** - the steps that get a song into the Automix queue. The
+2. **`cue`** - the steps that get a song onto the idle deck. The
    guess: focus search (Cmd-F), paste `{query}` (title and artist), wait
-   for Apple Music results, select the first song, Cmd-Return to add
-   the selection to the queue, then Cmd-F and Escape to clear the
+   for Apple Music results, select the first song, load it onto the idle
+   deck (`{ "load": "idle" }`), then Cmd-F and Escape to clear the
    search. djay has no binding of its own for clearing it; Escape in a
-   focused macOS search field is the platform's. Change the steps until a song lands
-   at the end of the Automix queue every time.
+   focused macOS search field is the platform's. Change the steps until
+   a song lands on the idle deck every time; the bridge logs `djay
+   loaded deck N: ...` when OSC sees it land.
 
 3. **`skip`** - ⇧⌘↩ (`mixer.transitionActiveToInactive`), so the floor
    gets a mix into the next song rather than a hard cut. If you would
@@ -279,12 +338,13 @@ is also the only way to set up `nowPlaying`.
 Step kinds: `{ "activate": true }`, `{ "keystroke": "f", "using":
 ["command"] }`, `{ "key": "down" }` (return, tab, space, delete, escape,
 arrows), `{ "paste": "{query}" }`, `{ "click": "Skip" }`,
+`{ "load": "idle" }` (⌘← or ⌘→, whichever deck OSC says is idle),
 `{ "delay": 0.5 }`, `{ "applescript": "..." }`.
 
 **This is a good job to hand to Claude.** In a session with computer
 use on this Mac, ask it to run the probe, try the cue and skip steps
 against djay, and adjust `djay.config.json` until a test song reliably
-lands in the Automix queue and Skip reliably skips.
+lands on the idle deck and Skip reliably skips.
 
 ## When djay cannot find a song
 
@@ -296,7 +356,8 @@ to djay. A cue can fail two ways:
 - **Loudly** - the driver said it could not find it (`NOT_FOUND`) or
   its steps errored.
 - **Silently** - the keystrokes ran but nothing was added, which looks
-  exactly like success from outside. The app notices when two other
+  exactly like success from outside. With OSC on, the bridge sees no
+  deck load and fails the cue straight away. Otherwise the app notices when two other
   songs have started since djay was given it, and drops it then
   (`staleCues`). It counts songs rather than minutes, so the speeches do
   not trigger it. If it was on a deck after all and comes on later, it
@@ -313,7 +374,9 @@ to djay. A cue can fail two ways:
 | `DJ_CLAUDE_MODEL` | `opus` | Claude driver: `opus` or `sonnet`, which is quicker and half the price |
 | `DJ_NOW_PLAYING` | `native` | `native`: on air from macOS Now Playing; `driver`: the driver reads the decks |
 | `DJ_NOW_PLAYING_BUNDLE` | `com.algoriddim.` | whose Now Playing counts |
-| `DJ_WATCH_SECONDS` | `30` | Claude driver, without Now Playing: how often it reads the decks |
+| `DJ_OSC_PORT` | `10000` | where to listen for djay's OSC (djay's own default) |
+| `DJ_OSC` | on | `0` to not listen for OSC at all |
+| `DJ_WATCH_SECONDS` | `30` | Claude driver, without OSC or Now Playing: how often it reads the decks |
 | `DJ_WATCH_FAST_SECONDS` | `5` | how often instead as a song ends (or while a request waits, when the time left is unknown) |
 | `DJ_WATCH_LEAD_SECONDS` | `20` | how long before a song's end to start reading often |
 | `DJ_APP` | first app named `djay…` | Claude driver: which app to bring forward |

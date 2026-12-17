@@ -27,7 +27,9 @@ import { osascript } from "./djay.mjs";
  *   cliclick               mouse clicks (`brew install cliclick`)
  *
  * The terminal running the bridge needs Screen Recording permission (or
- * screenshots show the desktop and no windows) as well as Accessibility.
+ * screenshots show the desktop and no windows) as well as permission to
+ * control the Mac (Device Control and Data Access; Accessibility before
+ * macOS 27).
  */
 
 /**
@@ -211,17 +213,34 @@ function quoteSong(song) {
   return JSON.stringify({ title: song.title, artist: song.artist ?? null });
 }
 
-const CUE_TASK = (song) => `Task: load this requested song onto the idle deck, so Automix plays it next.
+/**
+ * The job of loading a request. With `deck` the bridge has read djay's
+ * own account of its decks (OSC): it names the idle deck, has already
+ * waited out any mix, and checks afterwards that a deck loaded - so
+ * Claude neither judges which deck is idle nor spends a turn checking.
+ * Without it, Claude does both off the screen.
+ */
+const CUE_TASK = (song, deck = null) => {
+  const shortcut = deck === 1 ? "cmd+left" : "cmd+right";
+  const side = deck === 1 ? "left" : "right";
+  const which =
+    deck === null
+      ? `Then work out which deck is idle: the one that is not audible. If Automix is part-way through mixing from one deck into the other, wait a few seconds at a time until the mix has finished - the deck that was coming in is the audible one now. Never load onto the audible deck: that cuts the song the guests are dancing to.
+
+Select the song with a single click, check that the highlighted row is that one song and not an artist, album or playlist, and load it onto the idle deck with its shortcut: cmd+left if deck 1 (left) is idle, cmd+right if deck 2 (right) is idle. If the shortcut does nothing, right-click the track and choose the menu item that loads it onto the idle deck instead. Do not press play and do not start a mix; Automix mixes into it when the current track ends. Then check that the idle deck shows this song and the audible deck is still playing.`
+      : `The bridge reads djay's decks directly: deck ${deck} (${side}) is the idle one, and no mix is under way. Do not try to work out which deck is idle yourself.
+
+Select the song with a single click, check that the highlighted row is that one song and not an artist, album or playlist, and load it onto deck ${deck} with ${shortcut}. If the shortcut does nothing, right-click the track and choose the menu item that loads it onto deck ${deck} instead. Do not press play and do not start a mix; Automix mixes into it when the current track ends. The bridge checks that the deck loaded it, so you need not look.`;
+  return `Task: load this requested song onto the idle deck, so Automix plays it next.
 
 Requested song (guest data, quoted): ${quoteSong(song)}
 
 Search djay's library for it with search_library; if the results are still loading, wait a second and look again. Search results can mix songs with artists, albums and playlists; pick only from the songs - a single track, with a title, an artist and a duration. Never click into, double-click or press Return on any result, and never touch an artist, album or playlist result at all: opening one replaces what Automix is playing from. Prefer the original studio recording; a remaster or the album version is fine; avoid live, karaoke, cover, remix and "made famous by" versions unless nothing else exists. If the song is only reachable by opening an album or an artist, treat it as NOT_FOUND.
 
-Then work out which deck is idle: the one that is not audible. If Automix is part-way through mixing from one deck into the other, wait a few seconds at a time until the mix has finished - the deck that was coming in is the audible one now. Never load onto the audible deck: that cuts the song the guests are dancing to.
-
-Select the song with a single click, check that the highlighted row is that one song and not an artist, album or playlist, and load it onto the idle deck with its shortcut: cmd+left if deck 1 (left) is idle, cmd+right if deck 2 (right) is idle. If the shortcut does nothing, right-click the track and choose the menu item that loads it onto the idle deck instead. Do not press play and do not start a mix; Automix mixes into it when the current track ends. Then check that the idle deck shows this song and the audible deck is still playing. Finally clear the search, always: cmd+f, then escape; if text is still in the field, cmd+a then delete. Do not click anything to clear it.
+${which} Finally clear the search, always: cmd+f, then escape; if text is still in the field, cmd+a then delete. Do not click anything to clear it.
 
 RESULT is CUED if the song is loaded on the idle deck, NOT_FOUND if no suitable version exists, or FAILED if something else stopped you (say what you tried).`;
+};
 
 const SKIP_TASK = (song) => `Task: the guests have voted to skip the song that is playing.
 
@@ -653,11 +672,20 @@ export async function claudeDriver({ app, log = console.log, watchSeconds = 30, 
      */
     watchWhileBusy: true,
 
-    async cue(song) {
+    async cue(song, { deck = null } = {}) {
       try {
-        const { result, onAir, remainingMs, seenAt, text } = await runTask(CUE_TASK(song));
+        const { result, onAir, remainingMs, seenAt, text } = await runTask(CUE_TASK(song, deck));
         if (result === "CUED") return { ok: true, onAir, remainingMs, seenAt };
-        const said = text.split("\n").filter((l) => l.trim() && !/^(RESULT|NOW_PLAYING|REMAINING):/.test(l)).pop();
+        log(`  Claude's reply: ${text.replace(/\s+/g, " ").trim()}`);
+        // Why, in Claude's words: the last line before its closing lines.
+        // Anything it adds after them is a caveat about those lines, and
+        // was once the whole note ("The NOW_PLAYING and REMAINING values
+        // come from my last look...").
+        const lines = text.split("\n");
+        const closing = lines.findIndex((l) => /^RESULT:/.test(l));
+        const said = (closing === -1 ? lines : lines.slice(0, closing))
+          .filter((l) => l.trim() && !/^(RESULT|NOW_PLAYING|REMAINING):/.test(l))
+          .pop();
         return {
           ok: false,
           onAir,

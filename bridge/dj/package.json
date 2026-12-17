@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "start": "node bridge.mjs",
-    "probe": "node bridge.mjs probe"
+    "probe": "node bridge.mjs probe",
+    "test": "node --test"
   },
   "engines": {
     "node": ">=20"
