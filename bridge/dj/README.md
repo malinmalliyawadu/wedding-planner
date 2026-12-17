@@ -87,14 +87,15 @@ What that means on the night:
   seconds, and so does a skip when the media key cannot do it (above);
   one job runs at a time, skips first. The bridge
   keeps checking in with the app meanwhile, so the planner still shows
-  it as connected. Three things keep the number of model turns down,
-  since each one is seconds: Claude searches with a `search_library`
-  tool that types the search and returns the results in one step; the
-  bridge sends a fresh screenshot after every batch of actions, so
-  Claude never spends a turn asking to look; and Claude is told to put
-  actions it does not need to watch into one turn. Screenshots go as
-  JPEG, a third smaller than PNG at least, because each turn resends the
-  whole job's history.
+  it as connected. A cue is about four model turns - search, load,
+  check and clear, answer - which looks like the floor. Claude searches
+  with a `search_library` tool that types the search and returns the
+  results in one step, and the bridge sends a fresh screenshot after
+  every batch of actions, so no turn is spent asking to look.
+  Screenshots go as JPEG, about a third of the PNG's size on djay,
+  because each turn resends the whole job's history. Benchmarked on
+  Sonnet before those changes and after: about 26 seconds a cue down
+  to 22, and 14.5 MB uploaded down to 4.
 - **The model is a choice of speed against judgement**
   (`DJ_CLAUDE_MODEL`). Every step of a job is one turn of the model, so
   a quicker one shortens every step. Looks at the decks, timed on this
