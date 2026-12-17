@@ -657,7 +657,7 @@ export async function claudeDriver({ app, log = console.log, watchSeconds = 30, 
       try {
         const { result, onAir, remainingMs, seenAt, text } = await runTask(CUE_TASK(song));
         if (result === "CUED") return { ok: true, onAir, remainingMs, seenAt };
-        const said = text.split("\n").filter((l) => l.trim() && !/^(RESULT|NOW_PLAYING):/.test(l)).pop();
+        const said = text.split("\n").filter((l) => l.trim() && !/^(RESULT|NOW_PLAYING|REMAINING):/.test(l)).pop();
         return {
           ok: false,
           onAir,
