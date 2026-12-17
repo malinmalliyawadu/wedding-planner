@@ -10,7 +10,9 @@ import {
   doorOf,
   floorIsOpen,
   isAsker,
+  isVotedOffList,
   nextToCue,
+  opposingVote,
   planOnAir,
   removal,
   shouldSkip,
@@ -18,6 +20,7 @@ import {
   tally,
   transition,
   upcoming,
+  votedOffList,
   waitingFor,
   type QueueEvent,
   type QueueItem,
@@ -48,6 +51,7 @@ function item(overrides: Partial<QueueItem> & { title: string; artist?: string |
 }
 
 const up = (itemId: number, householdId: number): Vote => ({ itemId, householdId, phoneKey: null, kind: "up" });
+const down = (itemId: number, householdId: number): Vote => ({ itemId, householdId, phoneKey: null, kind: "down" });
 const skip = (itemId: number, householdId: number): Vote => ({ itemId, householdId, phoneKey: null, kind: "skip" });
 
 describe("upcoming", () => {
@@ -72,6 +76,75 @@ describe("upcoming", () => {
     const a = item({ title: "A", createdAt: minutes(0) });
     const b = item({ title: "B", createdAt: minutes(1) });
     expect(upcoming([a, b], [skip(b.id, 1), skip(b.id, 2)])[0].id).toBe(a.id);
+  });
+
+  it("orders by up votes less down votes", () => {
+    const popular = item({ title: "Popular", createdAt: minutes(0) });
+    const loved = item({ title: "Loved", createdAt: minutes(1) });
+    const order = upcoming(
+      [popular, loved],
+      [up(popular.id, 1), up(popular.id, 2), up(popular.id, 3), down(popular.id, 4), down(popular.id, 5), up(loved.id, 6), up(loved.id, 7)],
+    );
+    expect(order.map((i) => i.title)).toEqual(["Loved", "Popular"]);
+    expect(order[1]).toMatchObject({ upVotes: 3, downVotes: 2, score: 1 });
+  });
+
+  it("sinks a song voted down below one nobody has voted on", () => {
+    const disliked = item({ title: "Disliked", createdAt: minutes(0) });
+    const fresh = item({ title: "Fresh", createdAt: minutes(5) });
+    const order = upcoming([disliked, fresh], [down(disliked.id, 1)]);
+    expect(order.map((i) => i.title)).toEqual(["Fresh", "Disliked"]);
+    expect(order[1].score).toBe(-1);
+  });
+
+  it("still breaks a tie in score by who asked first", () => {
+    const early = item({ title: "Early", createdAt: minutes(0) });
+    const late = item({ title: "Late", createdAt: minutes(5) });
+    const order = upcoming([late, early], [up(late.id, 1), up(late.id, 2), down(late.id, 3), up(early.id, 4)]);
+    expect(order.map((i) => i.title)).toEqual(["Early", "Late"]);
+  });
+});
+
+describe("opposingVote", () => {
+  it("pairs up with down, and leaves a skip on its own", () => {
+    expect(opposingVote("up")).toBe("down");
+    expect(opposingVote("down")).toBe("up");
+    expect(opposingVote("skip")).toBeNull();
+  });
+});
+
+describe("votedOffList", () => {
+  it("takes a song off once down votes outnumber up votes by the skip threshold", () => {
+    const song = item({ title: "Macarena" });
+    const votes = [up(song.id, 1), down(song.id, 2), down(song.id, 3), down(song.id, 4)];
+    expect(votedOffList([song], votes, 3)).toEqual([]);
+    expect(votedOffList([song], [...votes, down(song.id, 5)], 3)).toEqual([song.id]);
+  });
+
+  it("keeps a song the room is split on, however many are against it", () => {
+    const song = item({ title: "Divisive" });
+    const votes = [
+      ...[1, 2, 3, 4, 5, 6].map((h) => down(song.id, h)),
+      ...[7, 8, 9, 10, 11, 12, 13].map((h) => up(song.id, h)),
+    ];
+    expect(votedOffList([song], votes, 5)).toEqual([]);
+  });
+
+  it("only looks at songs still waiting in the app", () => {
+    const cued = item({ title: "Cued", status: "cued" });
+    const playing = item({ title: "Playing", status: "playing" });
+    const votes = [1, 2, 3].flatMap((h) => [down(cued.id, h), down(playing.id, h)]);
+    expect(votedOffList([cued, playing], votes, 1)).toEqual([]);
+  });
+
+  it("ignores skip votes", () => {
+    const song = item({ title: "Waiting" });
+    expect(votedOffList([song], [skip(song.id, 1), skip(song.id, 2)], 1)).toEqual([]);
+  });
+
+  it("treats a threshold below one as one, so a fresh song is never taken off", () => {
+    expect(isVotedOffList(0, 0)).toBe(false);
+    expect(isVotedOffList(-1, 0)).toBe(true);
   });
 });
 
@@ -103,6 +176,15 @@ describe("checkRequest", () => {
   it("lets a song that played be asked for again straight away", () => {
     const done = item({ title: "Mr Brightside", status: "played", endedAt: T0 });
     expect(checkRequest(done.songKey, { householdId: 1 }, [done], minutes(1))).toEqual({ ok: true });
+  });
+
+  it("keeps a song voted off the list off the menu, like a skip", () => {
+    const song = item({ title: "Macarena", artist: "Los del Río", status: "queued" });
+    const after = { ...song, status: transition("queued", "voted_off")!, endedAt: minutes(0) };
+    expect(checkRequest(song.songKey, { householdId: 9 }, [after], minutes(10))).toEqual({
+      ok: false,
+      reason: "just_skipped",
+    });
   });
 
   it("keeps a skipped song off the menu for a while", () => {
@@ -282,13 +364,16 @@ describe("transition", () => {
     ["queued", "removed", "removed"],
     ["cued", "removed", null],
     ["playing", "removed", null],
+    ["queued", "voted_off", "skipped"],
+    ["cued", "voted_off", null],
+    ["playing", "voted_off", null],
   ];
   it.each(cases)("%s --%s--> %s", (from, event, to) => {
     expect(transition(from as QueueItem["status"], event)).toBe(to);
   });
 
   it("never revives a finished song", () => {
-    const events: QueueEvent[] = ["cued", "cue_failed", "started", "ended", "removed"];
+    const events: QueueEvent[] = ["cued", "cue_failed", "started", "ended", "removed", "voted_off"];
     for (const status of ["played", "skipped", "removed", "unavailable"] as const) {
       for (const event of events) expect(transition(status, event)).toBeNull();
     }

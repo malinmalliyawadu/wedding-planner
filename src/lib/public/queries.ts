@@ -393,9 +393,15 @@ export type FloorSong = {
   id: number;
   title: string;
   artist: string | null;
-  upVotes: number;
+  /**
+   * Up votes less down votes: what the list is ordered by, and the number
+   * a guest sees. Below zero when the room would rather not.
+   */
+  score: number;
   /** You have voted it up (asking for it counts). */
   votedUp: boolean;
+  /** You have voted it down. Never at the same time as `votedUp`. */
+  votedDown: boolean;
   /** You asked for it. */
   mine: boolean;
   /** The album cover, found by the server (`dj-cover.ts`); null when unsure. */
@@ -557,6 +563,7 @@ async function readDanceFloor(asker: Asker | null, door: FloorDoor): Promise<Dan
   const mineVoted = (itemId: number, kind: Vote["kind"]) =>
     votes.some((v) => v.itemId === itemId && v.kind === kind && isMine(v));
   const ups = tally(votes, "up");
+  const downs = tally(votes, "down");
   const skips = tally(votes, "skip");
 
   const playing = items.find((item) => item.status === "playing");
@@ -565,8 +572,9 @@ async function readDanceFloor(asker: Asker | null, door: FloorDoor): Promise<Dan
     title: item.title,
     artist: item.artist,
     coverUrl: item.coverUrl && coverAtSize(item.coverUrl, COVER_SMALL_PX),
-    upVotes: ups.get(item.id) ?? 0,
+    score: (ups.get(item.id) ?? 0) - (downs.get(item.id) ?? 0),
     votedUp: mineVoted(item.id, "up"),
+    votedDown: mineVoted(item.id, "down"),
     mine: isMine(item),
     stage,
   });

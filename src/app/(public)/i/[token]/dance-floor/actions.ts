@@ -1,5 +1,6 @@
 "use server";
 
+import { isVoteKind, type VoteKind } from "@/lib/dj-queue";
 import { requestDanceSong, voteOnDanceSong } from "@/lib/public/mutations";
 import {
   floorRequestResult,
@@ -25,9 +26,9 @@ export async function requestSong(token: string, song: FloorSongInput): Promise<
 export async function voteOnSong(
   token: string,
   itemId: number,
-  kind: "up" | "skip",
+  kind: VoteKind,
   on: boolean,
 ): Promise<FloorActionResult> {
-  if (kind !== "up" && kind !== "skip") return { ok: false, message: "Unknown vote." };
+  if (!isVoteKind(kind)) return { ok: false, message: "Unknown vote." };
   return floorVoteResult(await voteOnDanceSong({ token }, itemId, kind, on === true));
 }

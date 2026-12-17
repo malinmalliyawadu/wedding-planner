@@ -13,6 +13,7 @@ import {
   staleCues,
   tally,
   transition,
+  votedOffList,
   type OnAir,
   type QueueEvent,
   type QueueItem,
@@ -141,6 +142,22 @@ export async function applyEvent(
     })
     .where(and(eq(djQueueItems.id, itemId), eq(djQueueItems.status, row.status)));
   return true;
+}
+
+/**
+ * Take every waiting song the floor has voted off (`votedOffList`) off
+ * the list. A guest's down vote does this for its own song as it lands;
+ * this catches the rest - the couple lowering the threshold, say - and
+ * runs before the bridge is told what to cue, so it is never handed one.
+ */
+export async function dropVotedOff(now: Date = new Date()): Promise<void> {
+  const [{ items, votes }, floor] = await Promise.all([loadQueue(now), getFloor()]);
+  const off = votedOffList(items, votes, floor.skipVotesNeeded);
+  if (off.length === 0) return;
+  await db
+    .update(djQueueItems)
+    .set({ status: "skipped", endedAt: now })
+    .where(and(inArray(djQueueItems.id, off), eq(djQueueItems.status, "queued")));
 }
 
 /**
@@ -342,12 +359,14 @@ const asSong = (row: QueueItem): BridgeSong => ({
  * Work out what the bridge should do, and record that it asked - the
  * planner shows when the laptop was last heard from. A cue that has
  * evidently not landed is dropped first (`staleCues`), so the next
- * request is not held up behind it.
+ * request is not held up behind it, and so is anything the floor has
+ * voted off the list (`dropVotedOff`).
  */
 export async function bridgeInstructions(): Promise<BridgeInstructions> {
   const now = new Date();
   await updateFloor({ bridgeSeenAt: now });
 
+  await dropVotedOff(now);
   let { items, votes } = await loadQueue(now);
   const stale = staleCues(items);
   if (stale.length > 0) {

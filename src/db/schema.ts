@@ -582,7 +582,8 @@ export const djItemStatusEnum = pgEnum("dj_item_status", [
   "unavailable",
 ]);
 
-export const djVoteKindEnum = pgEnum("dj_vote_kind", ["up", "skip"]);
+/** `VOTE_KINDS` in dj-queue.ts: up or down on a waiting song, skip on the one on air. */
+export const djVoteKindEnum = pgEnum("dj_vote_kind", ["up", "down", "skip"]);
 
 /** Who the floor takes requests from: `FLOOR_ACCESS` in dj-queue.ts. */
 export const djFloorAccessEnum = pgEnum("dj_floor_access", ["closed", "venue", "everyone"]);

@@ -6,6 +6,7 @@ import type { ActionResult } from "@/lib/action-result";
 import { requireAdmin } from "@/lib/auth/session";
 import {
   addCoupleSong,
+  dropVotedOff,
   importReplyCardSongs,
   markOnAir,
   removeOrSkip,
@@ -45,6 +46,9 @@ export async function setSkipVotesNeeded(
   const parsed = thresholdSchema.safeParse({ skipVotesNeeded: formData.get("skipVotesNeeded") });
   if (!parsed.success) return { status: "error", message: parsed.error.issues[0].message };
   await updateFloor({ skipVotesNeeded: parsed.data.skipVotesNeeded });
+  // A lower bar can put songs already waiting over it; take them off now
+  // rather than at the bridge's next poll, so this page shows it.
+  await dropVotedOff();
   return done();
 }
 

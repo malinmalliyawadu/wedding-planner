@@ -16,6 +16,9 @@ import {
   checkRequest,
   doorOf,
   floorIsOpen,
+  isVotedOffList,
+  opposingVote,
+  tally,
   type Asker,
   type RequestRefusal,
   type VoteKind,
@@ -250,9 +253,14 @@ export async function requestDanceSong(
 }
 
 /**
- * Cast or take back a vote. An up vote only counts on a song still
- * waiting in the app, a skip only on the song on air: anything else is a
- * stale page, and is quietly ignored rather than reported.
+ * Cast or take back a vote. An up or down vote only counts on a song
+ * still waiting in the app, a skip only on the song on air: anything else
+ * is a stale page, and is quietly ignored rather than reported.
+ *
+ * Up and down are one choice: casting either takes back the other, in the
+ * same transaction, so a fast pair of taps cannot leave both standing. A
+ * down vote that puts the song over the line (`isVotedOffList`) takes it
+ * off the list there and then, so the guest who cast it sees it go.
  */
 export async function voteOnDanceSong(
   credential: DanceCredential,
@@ -269,23 +277,54 @@ export async function voteOnDanceSong(
     .from(djQueueItems)
     .where(eq(djQueueItems.id, itemId))
     .limit(1);
-  const votable = kind === "up" ? "queued" : "playing";
+  const votable = kind === "skip" ? "playing" : "queued";
   if (item?.status !== votable) return false;
 
-  const mine = and(
-    eq(djVotes.itemId, itemId),
-    "householdId" in asker
-      ? eq(djVotes.householdId, asker.householdId)
-      : eq(djVotes.phoneKey, asker.phoneKey),
-    eq(djVotes.kind, kind),
-  );
-  if (on) {
-    await db
+  const mine = (of: VoteKind) =>
+    and(
+      eq(djVotes.itemId, itemId),
+      "householdId" in asker
+        ? eq(djVotes.householdId, asker.householdId)
+        : eq(djVotes.phoneKey, asker.phoneKey),
+      eq(djVotes.kind, of),
+    );
+  const opposite = opposingVote(kind);
+
+  await db.transaction(async (tx) => {
+    if (!on) {
+      await tx.delete(djVotes).where(mine(kind));
+      return;
+    }
+    if (opposite !== null) await tx.delete(djVotes).where(mine(opposite));
+    await tx
       .insert(djVotes)
       .values({ itemId, ...askerColumns(asker), kind })
       .onConflictDoNothing();
-  } else {
-    await db.delete(djVotes).where(mine);
-  }
+    if (kind !== "down") return;
+
+    // Two down votes landing at once each see only their own, and may
+    // both stop one short; the bridge's next poll catches that one
+    // (`dropVotedOff`).
+    const [floor] = await tx
+      .select({ skipVotesNeeded: djFloor.skipVotesNeeded })
+      .from(djFloor)
+      .limit(1);
+    const votes = await tx
+      .select({
+        itemId: djVotes.itemId,
+        householdId: djVotes.householdId,
+        phoneKey: djVotes.phoneKey,
+        kind: djVotes.kind,
+      })
+      .from(djVotes)
+      .where(eq(djVotes.itemId, itemId));
+    const score = (tally(votes, "up").get(itemId) ?? 0) - (tally(votes, "down").get(itemId) ?? 0);
+    if (floor && isVotedOffList(score, floor.skipVotesNeeded)) {
+      await tx
+        .update(djQueueItems)
+        .set({ status: "skipped", endedAt: new Date() })
+        .where(and(eq(djQueueItems.id, itemId), eq(djQueueItems.status, "queued")));
+    }
+  });
   return true;
 }

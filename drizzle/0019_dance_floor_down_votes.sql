@@ -1,0 +1,1 @@
+ALTER TYPE "public"."dj_vote_kind" ADD VALUE 'down' BEFORE 'skip';

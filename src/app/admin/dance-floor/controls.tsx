@@ -240,7 +240,10 @@ export function ThresholdForm({ value }: { value: number }) {
   const [state, formAction, pending] = useActionState(setSkipVotesNeeded, idleResult);
   return (
     <form action={formAction} className="flex flex-wrap items-end gap-3">
-      <Field label="Votes to skip" hint="One per invitation link, and one per phone from the QR code.">
+      <Field
+        label="Votes to skip"
+        hint="One per invitation link, and one per phone from the QR code. A waiting song comes off the list once this many more vote it down than up."
+      >
         <input
           name="skipVotesNeeded"
           type="number"

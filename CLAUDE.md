@@ -1227,8 +1227,8 @@ Guests queue songs and vote from their phones on the night; djay Pro
 plays them on the DJ laptop. Three parts, and the split is the design:
 
 - **`src/lib/dj-queue.ts`** is the fifth pure, tested module and holds
-  every rule: the order (`upcoming`: up votes, then first asked; asking
-  counts as your vote), whether a request is allowed (`checkRequest`:
+  every rule: the order (`upcoming`: up votes less down votes, then
+  first asked; asking counts as your up vote), whether a request is allowed (`checkRequest`:
   one active copy of a song, matched by `songKey` as on the reply card;
   nothing skipped in the last 90 minutes, though a song that played to
   the end can be asked for again at once; two waiting per household or
@@ -1304,7 +1304,8 @@ the home indicator meet it with no band; the bottom bar and the search
 sheet carry the same black edges, since they cover the room.
 Everything else is thumb-first: one primary action in a bar at the
 bottom ("Request a song", a full-screen search sheet on a native
-`<dialog>`), 56px vote buttons, votes applied at once with
+`<dialog>`), a stacked up / score / down capsule on each row (narrower
+than a side-by-side pair, so titles keep their room), votes applied at once with
 `useOptimistic` and squared with the server after, and rows that glide
 to their new places when the room reorders the list (FLIP, measured
 against the list so scrolling is not mistaken for a reorder). Titles
@@ -1405,6 +1406,18 @@ Decisions worth knowing before changing any of it:
   `staleCues` drops a cued request the same way once two other songs
   have started since - counted in songs, not minutes, so the speeches
   do not trip it.
+- **Down votes can take a waiting song off the list**, not only sink it.
+  djay is handed the top of the list one song at a time, so without that
+  every request plays in the end once the list runs short, however much
+  the room dislikes it. A guest holds an up vote, a down vote or neither
+  on a song (casting one takes back the other, in one transaction), and
+  when the downs outnumber the ups by the skip threshold
+  (`isVotedOffList`) it ends as `skipped` with no `startedAt`. That keeps
+  it off the menu for the skip gap like any other skip, and the planner's
+  history says "voted off the list". *Net*, unlike a skip vote, because
+  a waiting song has fans as well as detractors. The vote that crosses
+  the line drops it as it lands; `dropVotedOff` catches the rest (a
+  lowered threshold, two votes racing) before every bridge poll.
 - The `dj_queue_items_active_song` partial unique index is the real lock
   on duplicates; `checkRequest` is what lets the page say why.
 - **Album covers are found by the server, never sent by a guest.** A

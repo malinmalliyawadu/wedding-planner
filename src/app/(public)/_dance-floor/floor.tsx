@@ -10,7 +10,8 @@ import {
   useTransition,
 } from "react";
 import Link from "next/link";
-import { Check, ChevronDown, ChevronUp, Disc3, Search, SkipForward } from "lucide-react";
+import { ArrowBigDown, ArrowBigUp, Check, ChevronDown, Disc3, Search, SkipForward } from "lucide-react";
+import type { VoteKind } from "@/lib/dj-queue";
 import type { DanceFloor, DanceFloorState, FloorSong } from "@/lib/public/queries";
 import { songKey } from "@/lib/songs";
 import type { FloorActionResult, FloorSongInput } from "./action-results";
@@ -39,7 +40,7 @@ const TOAST_MS = 3600;
 type Connection = "live" | "lost" | "gone";
 
 type Patch =
-  | { type: "up"; id: number; on: boolean }
+  | { type: "up" | "down"; id: number; on: boolean }
   | { type: "skip"; id: number; on: boolean }
   | { type: "request"; song: FloorSongInput; tempId: number };
 
@@ -51,12 +52,11 @@ function applyPatch(state: DanceFloorState, patch: Patch): DanceFloorState {
   if (!state.open) return state;
   switch (patch.type) {
     case "up":
+    case "down":
       return {
         ...state,
         upNext: state.upNext.map((song) =>
-          song.id === patch.id && song.stage === "waiting" && song.votedUp !== patch.on
-            ? { ...song, votedUp: patch.on, upVotes: Math.max(0, song.upVotes + (patch.on ? 1 : -1)) }
-            : song,
+          song.id === patch.id && song.stage === "waiting" ? castVote(song, patch.type, patch.on) : song,
         ),
       };
     case "skip": {
@@ -82,8 +82,9 @@ function applyPatch(state: DanceFloorState, patch: Patch): DanceFloorState {
             id: patch.tempId,
             title: patch.song.title,
             artist: patch.song.artist,
-            upVotes: 1,
+            score: 1,
             votedUp: true,
+            votedDown: false,
             mine: true,
             coverUrl: null,
             stage: "waiting",
@@ -92,6 +93,18 @@ function applyPatch(state: DanceFloorState, patch: Patch): DanceFloorState {
       };
     }
   }
+}
+
+/**
+ * A guest's up or down vote on a waiting song, as the server will count
+ * it: one of the two at most, so casting either takes back the other.
+ */
+function castVote(song: FloorSong, kind: "up" | "down", on: boolean): FloorSong {
+  const now = song.votedUp ? 1 : song.votedDown ? -1 : 0;
+  const cast = kind === "up" ? 1 : -1;
+  const next = on ? cast : now === cast ? 0 : now;
+  if (next === now) return song;
+  return { ...song, votedUp: next === 1, votedDown: next === -1, score: song.score - now + next };
 }
 
 function buzz() {
@@ -114,7 +127,7 @@ export function Floor({
   statePath: string;
   searchPath: string;
   request: (song: FloorSongInput) => Promise<FloorActionResult>;
-  vote: (itemId: number, kind: "up" | "skip", on: boolean) => Promise<FloorActionResult>;
+  vote: (itemId: number, kind: VoteKind, on: boolean) => Promise<FloorActionResult>;
   /** Back to the guest's own invitation, when they came in by it. */
   invitationHref?: string;
   /** What to do when the link stops working. */
@@ -274,7 +287,7 @@ export function Floor({
                 songs={view.upNext}
                 flashKey={flashKey}
                 onFlashed={() => setFlashKey(null)}
-                onVote={(id, on) => run({ type: "up", id, on }, () => vote(id, "up", on))}
+                onVote={(id, kind, on) => run({ type: kind, id, on }, () => vote(id, kind, on))}
               />
               <HowItWorks floor={view} />
             </>
@@ -494,7 +507,7 @@ function UpNext({
   songs: FloorSong[];
   flashKey: string | null;
   onFlashed: () => void;
-  onVote: (id: number, on: boolean) => void;
+  onVote: (id: number, kind: "up" | "down", on: boolean) => void;
 }) {
   const listRef = useRef<HTMLOListElement>(null);
   /** Where each row sat in the layout at the last render, by song. */
@@ -612,7 +625,7 @@ function UpNext({
                     Next
                   </span>
                 ) : (
-                  <VoteButton song={song} onVote={onVote} />
+                  <Votes song={song} onVote={onVote} />
                 )}
               </li>
             );
@@ -623,26 +636,68 @@ function UpNext({
   );
 }
 
-function VoteButton({ song, onVote }: { song: FloorSong; onVote: (id: number, on: boolean) => void }) {
+/**
+ * Up, the score, down: one control, because they are one choice - a vote
+ * either way, or none. The score is up votes less down votes, the number
+ * the list is ordered by, and goes below zero when the room would rather
+ * not. Whichever way you voted, the whole control takes that colour, so a
+ * glance down the list says where you stand on every song.
+ *
+ * Stacked rather than side by side, so it is narrower than the single
+ * vote tile it replaced and a title keeps its room on a phone. It is a
+ * little taller than the row's content and hangs into the row's padding
+ * (`-my-1.5`) rather than making every row taller; each arrow's hit area
+ * reaches past its own edge into that padding too, so a thumb gets more
+ * than the arrow it can see.
+ */
+function Votes({
+  song,
+  onVote,
+}: {
+  song: FloorSong;
+  onVote: (id: number, kind: "up" | "down", on: boolean) => void;
+}) {
   const pending = song.id < 0;
+  const tone = song.votedUp
+    ? "border-(--champagne)/55 bg-(--champagne)/12 text-(--champagne)"
+    : song.votedDown
+      ? "border-(--rose)/55 bg-(--rose)/12 text-(--rose)"
+      : "border-(--line-strong) bg-white/[0.04] text-(--moon)";
+  const arrow =
+    "dance-press relative flex h-7 w-full cursor-pointer items-center justify-center after:absolute after:-inset-x-1.5 disabled:cursor-default";
   return (
-    <button
-      type="button"
-      disabled={pending}
-      aria-pressed={song.votedUp}
-      aria-label={`${song.votedUp ? "Take back your vote for" : "Vote for"} ${song.title}. ${song.upVotes} ${song.upVotes === 1 ? "vote" : "votes"}.`}
-      onClick={() => onVote(song.id, !song.votedUp)}
-      className={`dance-press flex h-14 w-14 shrink-0 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-2xl border disabled:cursor-default ${
-        song.votedUp
-          ? "border-transparent bg-(--champagne) text-(--on-champagne)"
-          : "border-(--line-strong) bg-white/[0.04] text-(--moon) hover:bg-white/[0.08]"
-      }`}
+    <div
+      role="group"
+      aria-label={`Votes for ${song.title}`}
+      className={`-my-1.5 flex w-12 shrink-0 flex-col items-center rounded-full border py-px transition-colors duration-200 ${tone}`}
     >
-      <ChevronUp size={20} strokeWidth={2.5} aria-hidden className="-mb-0.5" />
-      <span key={song.upVotes} className="dance-pop text-[0.875rem] leading-none font-bold tabular-nums">
-        {song.upVotes}
+      <button
+        type="button"
+        disabled={pending}
+        aria-pressed={song.votedUp}
+        aria-label={song.votedUp ? `Take back your vote for ${song.title}` : `Vote for ${song.title}`}
+        onClick={() => onVote(song.id, "up", !song.votedUp)}
+        className={`${arrow} after:-top-2.5 after:bottom-0 ${song.votedUp ? "" : "hover:text-(--champagne)"}`}
+      >
+        <ArrowBigUp size={22} strokeWidth={1.75} fill={song.votedUp ? "currentColor" : "none"} aria-hidden />
+      </button>
+      <span className="text-[0.9375rem] leading-4 font-bold tabular-nums">
+        <span className="sr-only">Score </span>
+        <span key={song.score} className="dance-pop inline-block">
+          {song.score < 0 ? `\u2212${-song.score}` : song.score}
+        </span>
       </span>
-    </button>
+      <button
+        type="button"
+        disabled={pending}
+        aria-pressed={song.votedDown}
+        aria-label={song.votedDown ? `Take back your vote against ${song.title}` : `Vote down ${song.title}`}
+        onClick={() => onVote(song.id, "down", !song.votedDown)}
+        className={`${arrow} after:top-0 after:-bottom-2.5 ${song.votedDown ? "" : "hover:text-(--rose)"}`}
+      >
+        <ArrowBigDown size={22} strokeWidth={1.75} fill={song.votedDown ? "currentColor" : "none"} aria-hidden />
+      </button>
+    </div>
   );
 }
 
@@ -688,7 +743,14 @@ function HowItWorks({ floor }: { floor: DanceFloor }) {
           Ask for up to {floor.maxWaiting} songs at a time. Asking counts as your vote, and you get a
           slot back as soon as one is up next.
         </li>
-        <li>Vote for the ones you want to hear. The most votes play first.</li>
+        <li>
+          Vote up the ones you want to hear and down the ones you do not. The best liked play
+          first.
+        </li>
+        <li>
+          If {floor.skipVotesNeeded} more {floor.skipVotesNeeded === 1 ? "person votes" : "people vote"} a
+          song down than up, it comes off the list.
+        </li>
         <li>
           Not feeling one? When {floor.skipVotesNeeded} {floor.skipVotesNeeded === 1 ? "person votes" : "people vote"}{" "}
           to skip it, the DJ moves on.

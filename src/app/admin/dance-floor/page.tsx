@@ -88,10 +88,11 @@ export default async function DanceFloorAdminPage() {
       <AutoRefresh />
       <PageHeader eyebrow="On the night" title="Dance floor">
         <p className="mt-3 max-w-2xl text-sm text-ink-soft">
-          Guests ask for songs and vote from their invitation links, or
-          from the QR code at the venue. The bridge on the DJ laptop hands djay Pro one request at a time and
-          presses Skip when enough of them vote a song off. A song djay
-          cannot find is dropped, and whoever wanted it can ask again.
+          Guests ask for songs and vote them up or down from their invitation
+          links, or from the QR code at the venue. The bridge on the DJ laptop
+          hands djay Pro one request at a time and presses Skip when enough of
+          them vote a song off. A song djay cannot find is dropped, and
+          whoever wanted it can ask again.
         </p>
       </PageHeader>
 
@@ -174,7 +175,7 @@ export default async function DanceFloorAdminPage() {
           {cued.length === 0 && waiting.length === 0 ? (
             <EmptyState
               title="Nothing waiting"
-              hint="Songs guests ask for appear here, most voted first."
+              hint="Songs guests ask for appear here, best liked first."
             />
           ) : (
             <div className="overflow-x-auto rounded-lg border border-hairline bg-card">
@@ -225,7 +226,9 @@ export default async function DanceFloorAdminPage() {
                         </div>
                       </td>
                       <td className="px-4 py-2.5 text-ink-soft">{who(item)}</td>
-                      <td className="figures px-4 py-2.5 text-right">{item.upVotes}</td>
+                      <td className="px-4 py-2.5 text-right">
+                        <VoteTally up={item.upVotes} down={item.downVotes} />
+                      </td>
                       <td className="px-4 py-2.5">
                         <div className="row-actions flex justify-end gap-2">
                           <ActButton kind="onAir" itemId={item.id} variant="ghost">
@@ -257,7 +260,7 @@ export default async function DanceFloorAdminPage() {
                 <li key={item.id} className="flex flex-wrap items-baseline justify-between gap-2 py-2">
                   <span className="text-ink-soft">{describeSong(item)}</span>
                   <span className="text-xs text-ink-faint">
-                    {HISTORY_LABEL[item.status] ?? item.status} · {who(item)}
+                    {historyLabel(item)} · {who(item)}
                   </span>
                 </li>
               ))}
@@ -275,6 +278,35 @@ const HISTORY_LABEL: Partial<Record<QueueRow["status"], string>> = {
   removed: "removed",
   unavailable: "not found",
 };
+
+/** A skip that never went on air was the floor voting it off the list. */
+function historyLabel(item: QueueRow): string {
+  if (item.status === "skipped" && item.startedAt === null) return "voted off the list";
+  return HISTORY_LABEL[item.status] ?? item.status;
+}
+
+/**
+ * The score the list is ordered by, with what it is made of beside it:
+ * "+3" alone hides whether that is three fans or a song the room is
+ * fighting over.
+ */
+function VoteTally({ up, down }: { up: number; down: number }) {
+  const score = up - down;
+  return (
+    // The score last, so it lines up down the column whether or not a row
+    // carries the breakdown.
+    <span className="figures inline-flex items-baseline gap-2 whitespace-nowrap">
+      {down > 0 && (
+        <span className="text-xs text-ink-faint">
+          {up} up · {down} down
+        </span>
+      )}
+      <span className={score < 0 ? "text-madder" : "text-ink"}>
+        {score > 0 ? `+${score}` : score < 0 ? `\u2212${-score}` : "0"}
+      </span>
+    </span>
+  );
+}
 
 function formatAgo(ms: number): string {
   const seconds = Math.max(0, Math.round(ms / 1000));
