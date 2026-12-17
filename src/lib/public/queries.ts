@@ -24,6 +24,7 @@ import {
   isAsker,
   tally,
   upcoming,
+  votedDown,
   waitingFor,
   type Asker,
   type AskerColumns,
@@ -394,8 +395,11 @@ export type FloorSong = {
   title: string;
   artist: string | null;
   upVotes: number;
+  downVotes: number;
   /** You have voted it up (asking for it counts). */
   votedUp: boolean;
+  /** You have voted it down. Never true alongside `votedUp`. */
+  votedDown: boolean;
   /** You asked for it. */
   mine: boolean;
   /** The album cover, found by the server (`dj-cover.ts`); null when unsure. */
@@ -429,7 +433,10 @@ export type DanceFloor = {
   /** Your songs still waiting, against `maxWaiting`. */
   yourWaiting: number;
   maxWaiting: number;
-  /** Votes that skip a song, for saying how it works between songs too. */
+  /**
+   * Votes that skip a song, for saying how it works between songs too -
+   * and the down votes that take a waiting one off the list (`votedDown`).
+   */
   skipVotesNeeded: number;
 };
 
@@ -557,7 +564,11 @@ async function readDanceFloor(asker: Asker | null, door: FloorDoor): Promise<Dan
   const mineVoted = (itemId: number, kind: Vote["kind"]) =>
     votes.some((v) => v.itemId === itemId && v.kind === kind && isMine(v));
   const ups = tally(votes, "up");
+  const downs = tally(votes, "down");
   const skips = tally(votes, "skip");
+  // Voted off but not yet written down - the couple lowered the number,
+  // say. It is gone as far as the floor is concerned, so it is gone here.
+  const off = new Set(votedDown(items, votes, floor.skipVotesNeeded));
 
   const playing = items.find((item) => item.status === "playing");
   const song = (item: FloorItem, stage: FloorSong["stage"]): FloorSong => ({
@@ -566,7 +577,9 @@ async function readDanceFloor(asker: Asker | null, door: FloorDoor): Promise<Dan
     artist: item.artist,
     coverUrl: item.coverUrl && coverAtSize(item.coverUrl, COVER_SMALL_PX),
     upVotes: ups.get(item.id) ?? 0,
+    downVotes: downs.get(item.id) ?? 0,
     votedUp: mineVoted(item.id, "up"),
+    votedDown: mineVoted(item.id, "down"),
     mine: isMine(item),
     stage,
   });
@@ -588,7 +601,9 @@ async function readDanceFloor(asker: Asker | null, door: FloorDoor): Promise<Dan
       : null,
     upNext: [
       ...items.filter((i) => i.status === "cued").sort(byId).map((i) => song(i, "next")),
-      ...upcoming(items, votes).map((i) => song(i, "waiting")),
+      ...upcoming(items, votes)
+        .filter((i) => !off.has(i.id))
+        .map((i) => song(i, "waiting")),
     ],
     yourWaiting: asker === null ? 0 : waitingFor(asker, items),
     maxWaiting: MAX_WAITING,

@@ -6,6 +6,7 @@ import type { ActionResult } from "@/lib/action-result";
 import { requireAdmin } from "@/lib/auth/session";
 import {
   addCoupleSong,
+  dropVotedDown,
   importReplyCardSongs,
   markOnAir,
   removeOrSkip,
@@ -45,6 +46,9 @@ export async function setSkipVotesNeeded(
   const parsed = thresholdSchema.safeParse({ skipVotesNeeded: formData.get("skipVotesNeeded") });
   if (!parsed.success) return { status: "error", message: parsed.error.issues[0].message };
   await updateFloor({ skipVotesNeeded: parsed.data.skipVotesNeeded });
+  // The same number takes a waiting song off the list, so lowering it can
+  // tip songs off that nobody is voting on any more.
+  await dropVotedDown();
   return done();
 }
 

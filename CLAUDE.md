@@ -1227,8 +1227,9 @@ Guests queue songs and vote from their phones on the night; djay Pro
 plays them on the DJ laptop. Three parts, and the split is the design:
 
 - **`src/lib/dj-queue.ts`** is the fifth pure, tested module and holds
-  every rule: the order (`upcoming`: up votes, then first asked; asking
-  counts as your vote), whether a request is allowed (`checkRequest`:
+  every rule: the order (`upcoming`: up votes less down votes, then
+  first asked; asking counts as your vote), when the floor has voted a
+  waiting song off (`votedDown`), whether a request is allowed (`checkRequest`:
   one active copy of a song, matched by `songKey` as on the reply card;
   nothing skipped in the last 90 minutes, though a song that played to
   the end can be asked for again at once; two waiting per household or
@@ -1415,6 +1416,25 @@ Decisions worth knowing before changing any of it:
   do not trip it.
 - The `dj_queue_items_active_song` partial unique index is the real lock
   on duplicates; `checkRequest` is what lets the page say why.
+- **Down votes sink a waiting song, and enough of them take it off.**
+  Each asker holds up, down or neither on a waiting song, and casting
+  one takes back the other; the `dj_votes_*_direction` partial unique
+  indexes are the lock, written as `kind <> 'skip'` because a value
+  added to an enum cannot be used in the transaction that adds it, and
+  the migrator runs every pending migration in one. The list orders by
+  up less down. A song comes off when its down votes reach the skip
+  threshold *and* outnumber its up votes (`votedDown`): the same number
+  as a skip because it is the same crowd saying it a few minutes
+  earlier, and the majority as well because a waiting song, unlike one
+  on air, has people still waiting for it. It ends `skipped` with no
+  `startedAt` (`transition`, `voted_down`), so it is held off the menu
+  for the skip gap and the planner's history can call it "voted off the
+  list". The vote that tips it does so as it lands, with the song's row
+  locked so two votes at once are counted in turn; `dropVotedDown`
+  catches what nobody voted on since the line moved, before every
+  bridge poll and when the couple change the threshold. Sinking alone
+  is not enough: djay is handed the top of the list one song at a time,
+  so a sunk song still plays once everything above it has.
 - **Album covers are found by the server, never sent by a guest.** A
   cover is shown on every other guest's phone, so a URL a browser could
   choose would be a picture of anyone's choosing. `fillCoversLater`

@@ -16,6 +16,8 @@ import {
   checkRequest,
   doorOf,
   floorIsOpen,
+  transition,
+  votedDown,
   type Asker,
   type RequestRefusal,
   type VoteKind,
@@ -249,43 +251,78 @@ export async function requestDanceSong(
   return { ok: true };
 }
 
+/** What became of a vote: counted, counted and enough to take the song off, or too late. */
+export type VoteOutcome = "counted" | "voted_off" | "stale";
+
 /**
- * Cast or take back a vote. An up vote only counts on a song still
+ * Cast or take back a vote. `up` and `down` only count on a song still
  * waiting in the app, a skip only on the song on air: anything else is a
  * stale page, and is quietly ignored rather than reported.
+ *
+ * Up and down are one choice with three answers, so casting one takes
+ * back the other; the `_direction` indexes on `dj_votes` refuse a row
+ * that would leave both. The song's row is locked for the length of the
+ * vote, so two guests voting at once are counted one after the other and
+ * the vote that tips a song off the list (`votedDown`) always sees the
+ * one before it.
  */
 export async function voteOnDanceSong(
   credential: DanceCredential,
   itemId: number,
   kind: VoteKind,
   on: boolean,
-): Promise<boolean> {
+): Promise<VoteOutcome> {
   const asker = await resolveDancer(credential);
-  if (asker === null) return false;
-  if (!Number.isSafeInteger(itemId) || itemId <= 0) return false;
+  if (asker === null) return "stale";
+  if (!Number.isSafeInteger(itemId) || itemId <= 0) return "stale";
 
-  const [item] = await db
-    .select({ status: djQueueItems.status })
-    .from(djQueueItems)
-    .where(eq(djQueueItems.id, itemId))
-    .limit(1);
-  const votable = kind === "up" ? "queued" : "playing";
-  if (item?.status !== votable) return false;
+  const mineOf = (kinds: VoteKind[]) =>
+    and(
+      eq(djVotes.itemId, itemId),
+      "householdId" in asker
+        ? eq(djVotes.householdId, asker.householdId)
+        : eq(djVotes.phoneKey, asker.phoneKey),
+      inArray(djVotes.kind, kinds),
+    );
 
-  const mine = and(
-    eq(djVotes.itemId, itemId),
-    "householdId" in asker
-      ? eq(djVotes.householdId, asker.householdId)
-      : eq(djVotes.phoneKey, asker.phoneKey),
-    eq(djVotes.kind, kind),
-  );
-  if (on) {
-    await db
-      .insert(djVotes)
-      .values({ itemId, ...askerColumns(asker), kind })
-      .onConflictDoNothing();
-  } else {
-    await db.delete(djVotes).where(mine);
-  }
-  return true;
+  return db.transaction(async (tx) => {
+    const [item] = await tx
+      .select({ id: djQueueItems.id, status: djQueueItems.status })
+      .from(djQueueItems)
+      .where(eq(djQueueItems.id, itemId))
+      .for("update");
+    const votable = kind === "skip" ? "playing" : "queued";
+    if (item?.status !== votable) return "stale";
+
+    if (!on) {
+      await tx.delete(djVotes).where(mineOf([kind]));
+    } else {
+      if (kind !== "skip") await tx.delete(djVotes).where(mineOf([kind === "up" ? "down" : "up"]));
+      await tx
+        .insert(djVotes)
+        .values({ itemId, ...askerColumns(asker), kind })
+        .onConflictDoNothing();
+    }
+    if (kind === "skip") return "counted";
+
+    // Taking back an up vote can tip a song off as surely as a down vote.
+    const [votes, [floor]] = await Promise.all([
+      tx
+        .select({
+          itemId: djVotes.itemId,
+          householdId: djVotes.householdId,
+          phoneKey: djVotes.phoneKey,
+          kind: djVotes.kind,
+        })
+        .from(djVotes)
+        .where(eq(djVotes.itemId, itemId)),
+      tx.select({ needed: djFloor.skipVotesNeeded }).from(djFloor).limit(1),
+    ]);
+    if (!floor || votedDown([item], votes, floor.needed).length === 0) return "counted";
+    await tx
+      .update(djQueueItems)
+      .set({ status: transition(item.status, "voted_down")!, endedAt: new Date() })
+      .where(eq(djQueueItems.id, itemId));
+    return "voted_off";
+  });
 }

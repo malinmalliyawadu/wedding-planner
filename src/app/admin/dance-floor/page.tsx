@@ -88,10 +88,14 @@ export default async function DanceFloorAdminPage() {
       <AutoRefresh />
       <PageHeader eyebrow="On the night" title="Dance floor">
         <p className="mt-3 max-w-2xl text-sm text-ink-soft">
-          Guests ask for songs and vote from their invitation links, or
-          from the QR code at the venue. The bridge on the DJ laptop hands djay Pro one request at a time and
-          presses Skip when enough of them vote a song off. A song djay
-          cannot find is dropped, and whoever wanted it can ask again.
+          Guests ask for songs and vote them up or down from their
+          invitation links, or from the QR code at the venue. The list
+          plays in order of up votes less down votes. The bridge on the DJ
+          laptop hands djay Pro one request at a time and presses Skip when
+          enough of them vote a song off; the same number of down votes
+          takes a waiting song off the list, if they outnumber its up votes.
+          A song djay cannot find is dropped, and whoever wanted it can ask
+          again.
         </p>
       </PageHeader>
 
@@ -183,7 +187,8 @@ export default async function DanceFloorAdminPage() {
                   <tr className="border-b border-hairline text-left text-xs text-ink-faint">
                     <th className="px-4 py-2 font-medium">Song</th>
                     <th className="px-4 py-2 font-medium">Asked by</th>
-                    <th className="px-4 py-2 text-right font-medium">Votes</th>
+                    <th className="px-4 py-2 text-right font-medium">Up</th>
+                    <th className="px-4 py-2 text-right font-medium">Down</th>
                     <th className="px-4 py-2" />
                   </tr>
                 </thead>
@@ -201,6 +206,7 @@ export default async function DanceFloorAdminPage() {
                         </div>
                       </td>
                       <td className="px-4 py-2.5 text-ink-soft">{who(item)}</td>
+                      <td className="px-4 py-2.5 text-right text-ink-faint">-</td>
                       <td className="px-4 py-2.5 text-right text-ink-faint">-</td>
                       <td className="px-4 py-2.5">
                         <div className="row-actions flex justify-end gap-2">
@@ -226,6 +232,11 @@ export default async function DanceFloorAdminPage() {
                       </td>
                       <td className="px-4 py-2.5 text-ink-soft">{who(item)}</td>
                       <td className="figures px-4 py-2.5 text-right">{item.upVotes}</td>
+                      <td
+                        className={`figures px-4 py-2.5 text-right ${item.downVotes > 0 ? "text-madder" : "text-ink-faint"}`}
+                      >
+                        {item.downVotes}
+                      </td>
                       <td className="px-4 py-2.5">
                         <div className="row-actions flex justify-end gap-2">
                           <ActButton kind="onAir" itemId={item.id} variant="ghost">
@@ -257,7 +268,7 @@ export default async function DanceFloorAdminPage() {
                 <li key={item.id} className="flex flex-wrap items-baseline justify-between gap-2 py-2">
                   <span className="text-ink-soft">{describeSong(item)}</span>
                   <span className="text-xs text-ink-faint">
-                    {HISTORY_LABEL[item.status] ?? item.status} · {who(item)}
+                    {historyLabel(item)} · {who(item)}
                   </span>
                 </li>
               ))}
@@ -275,6 +286,16 @@ const HISTORY_LABEL: Partial<Record<QueueRow["status"], string>> = {
   removed: "removed",
   unavailable: "not found",
 };
+
+/**
+ * A skipped song that never started was voted off the list before it
+ * played - nothing else ends a request as skipped without its going on
+ * air (`transition`).
+ */
+function historyLabel(item: QueueRow): string {
+  if (item.status === "skipped" && item.startedAt === null) return "voted off the list";
+  return HISTORY_LABEL[item.status] ?? item.status;
+}
 
 function formatAgo(ms: number): string {
   const seconds = Math.max(0, Math.round(ms / 1000));

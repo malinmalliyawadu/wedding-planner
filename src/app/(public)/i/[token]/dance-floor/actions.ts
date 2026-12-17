@@ -25,9 +25,9 @@ export async function requestSong(token: string, song: FloorSongInput): Promise<
 export async function voteOnSong(
   token: string,
   itemId: number,
-  kind: "up" | "skip",
+  kind: "up" | "down" | "skip",
   on: boolean,
 ): Promise<FloorActionResult> {
-  if (kind !== "up" && kind !== "skip") return { ok: false, message: "Unknown vote." };
+  if (kind !== "up" && kind !== "down" && kind !== "skip") return { ok: false, message: "Unknown vote." };
   return floorVoteResult(await voteOnDanceSong({ token }, itemId, kind, on === true));
 }
