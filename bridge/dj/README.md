@@ -87,7 +87,14 @@ What that means on the night:
   seconds, and so does a skip when the media key cannot do it (above);
   one job runs at a time, skips first. The bridge
   keeps checking in with the app meanwhile, so the planner still shows
-  it as connected.
+  it as connected. Three things keep the number of model turns down,
+  since each one is seconds: Claude searches with a `search_library`
+  tool that types the search and returns the results in one step; the
+  bridge sends a fresh screenshot after every batch of actions, so
+  Claude never spends a turn asking to look; and Claude is told to put
+  actions it does not need to watch into one turn. Screenshots go as
+  JPEG, a third smaller than PNG at least, because each turn resends the
+  whole job's history.
 - **The model is a choice of speed against judgement**
   (`DJ_CLAUDE_MODEL`). Every step of a job is one turn of the model, so
   a quicker one shortens every step. Looks at the decks, timed on this

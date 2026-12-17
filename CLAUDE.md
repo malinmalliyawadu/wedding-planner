@@ -1360,7 +1360,13 @@ Decisions worth knowing before changing any of it:
   `computer_toolset_20260801` (the only form Claude Opus 5.5 takes);
   zoom, scroll, middle click and hold key are switched off because the
   Mac side (screencapture, sips, osascript, cliclick) does not do them.
-  History is resent whole each turn, never pruned, and cached.
+  Turns are the cost, so the bridge saves them: a `search_library`
+  tool of its own beside the toolset types a search and returns the
+  results in one call (choosing one stays Claude's), and every batch
+  of actions that did not end by looking gets a screenshot attached to
+  its last result. History is resent whole each turn, never pruned,
+  and cached - which is why screenshots go as JPEG: a picture's cost
+  is its pixels, but its bytes are uploaded again every turn.
   `DJ_CLAUDE_MODEL` picks Opus (default) or Sonnet - same toolset,
   Sonnet's turns about a third quicker. Haiku was tried and dropped (no
   answer on two of three looks at the decks, for half a second saved),
