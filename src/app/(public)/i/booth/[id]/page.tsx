@@ -22,9 +22,17 @@ import { Refresh } from "./refresh";
  */
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Your photographs",
-};
+/**
+ * The same checks as the page, so a link that 404s is titled as one. A
+ * static title here would win over the not-found page's own and name a
+ * photograph that is not there.
+ */
+export async function generateMetadata({ params }: PageProps<"/i/booth/[id]">): Promise<Metadata> {
+  const { id } = await params;
+  if (!isBoothSessionId(id) || !(await getSiteContent())) return { title: "Not here" };
+  const photo = await getBoothPhoto(id);
+  return { title: photo?.hidden ? "Not here" : "Your photographs" };
+}
 
 export default async function BoothPhotoPage({ params }: PageProps<"/i/booth/[id]">) {
   const { id } = await params;

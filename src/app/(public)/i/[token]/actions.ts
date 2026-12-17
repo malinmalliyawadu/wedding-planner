@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { cookies } from "next/headers";
 import { z } from "zod";
 import type { ActionResult } from "@/lib/action-result";
 import { isInviteTokenShape } from "@/lib/invite-token";
@@ -11,6 +12,7 @@ import {
   normaliseSongRequests,
   type SongRequest,
 } from "@/lib/songs";
+import { SEAL_COOKIE_MAX_AGE, sealCookieName } from "./seal-cookie";
 
 /**
  * The one thing a guest can write. Reached with no authentication at all,
@@ -118,6 +120,16 @@ export async function respondToInvitation(
     };
   }
 
+  // A household that has replied has certainly opened the envelope, so
+  // say so from the server too. The envelope writes this cookie from
+  // script, and Safari caps a script-written cookie at seven days; one
+  // that has lapsed, or never stuck, would otherwise put the envelope
+  // back over the card when the page re-renders with the stamped seal.
+  (await cookies()).set(sealCookieName(parsed.data.token), "1", {
+    path: `/i/${parsed.data.token}`,
+    maxAge: SEAL_COOKIE_MAX_AGE,
+    sameSite: "lax",
+  });
   revalidatePath(`/i/${parsed.data.token}`);
   return { status: "success" };
 }

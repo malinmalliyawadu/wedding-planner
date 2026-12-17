@@ -336,11 +336,12 @@ export const getGallery = cache(async (): Promise<GalleryPhoto[]> => {
  * has not arrived (yet): the guest scans the QR within seconds of the
  * booth finishing, and the upload can be a minute behind on venue wifi.
  * Nothing at all when the site is unpublished, like every other public
- * page. A nonsense ID costs no database trip.
+ * page. A nonsense ID costs no database trip. Cached per request, because
+ * the page's title asks the same question as the page.
  */
-export async function getBoothPhoto(
+export const getBoothPhoto = cache(async (
   sessionId: string,
-): Promise<BoothPhoto | null> {
+): Promise<BoothPhoto | null> => {
   if (!isBoothSessionId(sessionId)) return null;
   if ((await getSiteContent()) === null) return null;
   const [row] = await db
@@ -354,7 +355,7 @@ export async function getBoothPhoto(
     .where(eq(photos.boothSessionId, sessionId))
     .limit(1);
   return row ?? null;
-}
+});
 
 /**
  * The storage key behind a photo id, for the route that streams it.

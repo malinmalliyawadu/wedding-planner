@@ -207,7 +207,21 @@ export function Floor({
       // lost. So it waits for the poll, which is long since back by the
       // time anyone has read the page.
       await (firstPoll.current ??= refresh());
-      const result = await action();
+      // A server action that never reaches the server rejects rather than
+      // answering, and a rejection inside a transition is thrown to the
+      // nearest error boundary - which would swap the whole floor for an
+      // error page over one dropped packet. So a failure to get there is
+      // just another "no": the optimistic tap falls away when the
+      // transition ends, and the guest is told to try again.
+      let result: FloorActionResult;
+      try {
+        result = await action();
+      } catch {
+        misses.current += 1;
+        if (misses.current >= LOST_AFTER) setConnection((now) => (now === "gone" ? now : "lost"));
+        say("Couldn't reach the DJ. Check your signal and try again.", "no");
+        return;
+      }
       if (!result.ok) say(result.message, "no");
       else if (result.message ?? success) say(result.message ?? success!);
       await refresh();
