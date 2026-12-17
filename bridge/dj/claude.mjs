@@ -674,7 +674,16 @@ export async function claudeDriver({ app, log = console.log, watchSeconds = 30, 
       try {
         const { result, onAir, remainingMs, seenAt, text } = await runTask(CUE_TASK(song, deck));
         if (result === "CUED") return { ok: true, onAir, remainingMs, seenAt };
-        const said = text.split("\n").filter((l) => l.trim() && !/^(RESULT|NOW_PLAYING|REMAINING):/.test(l)).pop();
+        log(`  Claude's reply: ${text.replace(/\s+/g, " ").trim()}`);
+        // Why, in Claude's words: the last line before its closing lines.
+        // Anything it adds after them is a caveat about those lines, and
+        // was once the whole note ("The NOW_PLAYING and REMAINING values
+        // come from my last look...").
+        const lines = text.split("\n");
+        const closing = lines.findIndex((l) => /^RESULT:/.test(l));
+        const said = (closing === -1 ? lines : lines.slice(0, closing))
+          .filter((l) => l.trim() && !/^(RESULT|NOW_PLAYING|REMAINING):/.test(l))
+          .pop();
         return {
           ok: false,
           onAir,
