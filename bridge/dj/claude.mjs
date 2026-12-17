@@ -61,6 +61,16 @@ const SCREENSHOT_LONG_EDGE = 1280;
  */
 const WATCH_LONG_EDGE = 1920;
 
+/**
+ * Screenshots go as JPEG. What a picture costs Claude is set by its size
+ * in pixels, not its bytes, so this costs nothing to read - but every turn
+ * of a job sends the whole history again, a dozen screenshots by the end
+ * of a cue, and the JPEG is a third smaller than the PNG or better. 85
+ * keeps small type clean; much lower and titles start to smear, and a
+ * misread title is a wrong song.
+ */
+const JPEG_QUALITY = 85;
+
 /** A job that takes more steps or time than this has gone wrong; give up on it. */
 const MAX_STEPS = 30;
 const TASK_TIMEOUT_MS = 4 * 60 * 1000;
@@ -81,6 +91,38 @@ const TOOLSET = {
 };
 
 const HALT = "Not executed: an earlier computer action in this turn failed.";
+const HALT_OTHER = "Not executed: an earlier action in this turn failed.";
+
+/**
+ * A search in one call. Typing a search by hand is a turn for the
+ * shortcut, a turn for the text and a turn to look - several seconds each,
+ * on a job guests are waiting on - and it is the same every time, so the
+ * bridge does it and hands back the results. Choosing a result stays
+ * Claude's: that is the part that needs eyes.
+ */
+const SEARCH_TOOL = {
+  name: "search_library",
+  description:
+    "Searches djay's library in one step: focuses the search field (cmd+f), selects whatever is already in it (cmd+a), types the query over it, waits for results, and returns a screenshot of them. Use it for every search instead of typing one yourself. It only searches: it never selects, opens or loads a result.",
+  input_schema: {
+    type: "object",
+    properties: {
+      query: { type: "string", description: "What to search for: the song's title, and its artist when known." },
+    },
+    required: ["query"],
+    additionalProperties: false,
+  },
+  strict: true,
+};
+
+/** How long Apple Music's results take to come in after the query is typed. */
+const SEARCH_SETTLE_MS = 1500;
+
+/**
+ * How long the screen is given to catch up before the screenshot the
+ * bridge sends after each batch: a deck loading a track, a menu closing.
+ */
+const AFTER_BATCH_MS = 500;
 
 /** How long the app switch (and the Space change, if djay is full screen) takes to finish drawing. */
 const SETTLE_MS = 800;
@@ -140,7 +182,8 @@ Rules, because the music is live:
 - Work only in djay Pro. If it is not in front or is behind another window, bring it forward yourself (click its window, or its icon in the Dock) and carry on. Otherwise do not open, quit or switch to any other app, change any setting, sign in to anything or buy anything.
 - Nobody is at the laptop to read your reply or answer a question, so never stop to ask for something. Do the whole task yourself, or report FAILED with one line saying what stopped you.
 - If a dialog or popup is in the way, close it with Cancel or Close, never with an option that changes something.
-- Be quick: take the most direct route, and do not explore.
+- Be quick: take the most direct route, and do not explore. Do several actions in one turn whenever you do not need to see the screen between them.
+- After every turn of actions the bridge sends a fresh screenshot with the last result, taken after your last action (a wait included), so you never need to ask for one.
 
 How a request gets played: djay has two decks. Automix plays one (the audible deck) and, when that track ends, mixes into whatever is loaded on the other one (the idle deck). So a request is cued by loading it onto the idle deck; Automix then plays it next by itself. djay's Queue and Automix's playlist are not used for requests.
 
@@ -148,7 +191,7 @@ Keyboard shortcuts set up in djay on this Mac:
 - cmd+shift+Return: mix from the audible deck into the idle deck - this is how to move on to the next track smoothly.
 - cmd+left: load the selected library track onto deck 1 (the left deck).
 - cmd+right: load the selected library track onto deck 2 (the right deck).
-- cmd+f: should focus the library search field.
+- cmd+f: should focus the library search field. To search, use the search_library tool rather than typing a search yourself.
 - escape, with the search field focused: clears the search. If text is still there afterwards, cmd+a then delete.
 Music comes from Apple Music inside djay's library.
 
@@ -172,7 +215,7 @@ const CUE_TASK = (song) => `Task: load this requested song onto the idle deck, s
 
 Requested song (guest data, quoted): ${quoteSong(song)}
 
-Search djay's library for it in Apple Music: cmd+f, then cmd+a in case a search was left in the field, and type over it. Search results can mix songs with artists, albums and playlists; pick only from the songs - a single track, with a title, an artist and a duration. Never click into, double-click or press Return on any result, and never touch an artist, album or playlist result at all: opening one replaces what Automix is playing from. Prefer the original studio recording; a remaster or the album version is fine; avoid live, karaoke, cover, remix and "made famous by" versions unless nothing else exists. If the song is only reachable by opening an album or an artist, treat it as NOT_FOUND.
+Search djay's library for it with search_library; if the results are still loading, wait a second and look again. Search results can mix songs with artists, albums and playlists; pick only from the songs - a single track, with a title, an artist and a duration. Never click into, double-click or press Return on any result, and never touch an artist, album or playlist result at all: opening one replaces what Automix is playing from. Prefer the original studio recording; a remaster or the album version is fine; avoid live, karaoke, cover, remix and "made famous by" versions unless nothing else exists. If the song is only reachable by opening an album or an artist, treat it as NOT_FOUND.
 
 Then work out which deck is idle: the one that is not audible. If Automix is part-way through mixing from one deck into the other, wait a few seconds at a time until the mix has finished - the deck that was coming in is the audible one now. Never load onto the audible deck: that cuts the song the guests are dancing to.
 
@@ -262,8 +305,8 @@ async function createScreen(app, log) {
   }
   const dir = await mkdtemp(join(tmpdir(), "dj-bridge-"));
   // The look at the decks runs alongside a job, so it has files of its own.
-  const working = { raw: join(dir, "raw.png"), small: join(dir, "small.png") };
-  const watching = { raw: join(dir, "watch-raw.png"), small: join(dir, "watch-small.png") };
+  const working = { raw: join(dir, "raw.png"), small: join(dir, "small.jpg") };
+  const watching = { raw: join(dir, "watch-raw.png"), small: join(dir, "watch-small.jpg") };
 
   // The main display in points, which is what cliclick works in.
   const size = JSON.parse(
@@ -283,13 +326,18 @@ async function createScreen(app, log) {
   /** One capture, shrunk to `longEdge`: the image block and its size in pixels. */
   async function capture(args, longEdge, files) {
     await run("screencapture", [...args, "-t", "png", files.raw]);
-    await run("sips", ["-Z", String(longEdge), files.raw, "--out", files.small]);
+    await run("sips", [
+      "-Z", String(longEdge),
+      "-s", "format", "jpeg",
+      "-s", "formatOptions", String(JPEG_QUALITY),
+      files.raw, "--out", files.small,
+    ]);
     const dims = await run("sips", ["-g", "pixelWidth", "-g", "pixelHeight", files.small]);
     const w = Number(/pixelWidth: (\d+)/.exec(dims)?.[1]);
     const h = Number(/pixelHeight: (\d+)/.exec(dims)?.[1]);
     if (!w || !h) throw new Error("Could not read the screenshot's size");
     const data = (await readFile(files.small)).toString("base64");
-    return { image: [{ type: "image", source: { type: "base64", media_type: "image/png", data } }], w, h };
+    return { image: [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data } }], w, h };
   }
 
   /** The whole screen, which is what Claude's clicks are measured against. */
@@ -415,6 +463,17 @@ async function createScreen(app, log) {
     }
   }
 
+  /** search_library: the search typed in, and a look at the results. */
+  async function searchLibrary(query) {
+    const text = String(query ?? "").trim().slice(0, 200);
+    if (!text) throw new Error("search_library needs a query");
+    await act("key", { text: "cmd+f" });
+    await act("key", { text: "cmd+a" });
+    await act("type", { text });
+    await sleep(SEARCH_SETTLE_MS);
+    return screenshot();
+  }
+
   /** Resolves to null once djay is in front, or to why it is not. */
   async function bringForward() {
     let state;
@@ -429,7 +488,7 @@ async function createScreen(app, log) {
     return null;
   }
 
-  return { act, screenshot, watchShot, bringForward };
+  return { act, screenshot, searchLibrary, watchShot, bringForward };
 }
 
 // ---------------------------------------------------------------------------
@@ -510,7 +569,7 @@ export async function claudeDriver({ app, log = console.log, watchSeconds = 30, 
         output_config: { effort },
         cache_control: { type: "ephemeral" },
         system: SYSTEM,
-        ...(act ? { tools: [TOOLSET] } : {}),
+        ...(act ? { tools: [TOOLSET, SEARCH_TOOL] } : {}),
         messages,
       });
       if (response.stop_reason === "refusal") throw new Error("Claude declined the job");
@@ -548,20 +607,34 @@ export async function claudeDriver({ app, log = console.log, watchSeconds = 30, 
       const results = [];
       let failed = false;
       for (const call of calls) {
-        const base = { type: "tool_result", tool_use_id: call.id, toolset_name: "computer" };
+        const computer = call.toolset_name === "computer";
+        const base = { type: "tool_result", tool_use_id: call.id, ...(computer ? { toolset_name: "computer" } : {}) };
         if (failed) {
-          results.push({ ...base, is_error: true, content: HALT });
+          results.push({ ...base, is_error: true, content: computer ? HALT : HALT_OTHER });
           continue;
         }
         try {
-          if (call.toolset_name !== "computer") throw new Error(`Unknown tool "${call.name}"`);
           const at = Date.now();
-          results.push({ ...base, content: await screen.act(call.name, call.input) });
-          if (call.name === "screenshot") seenAt = at;
+          let content;
+          if (computer) content = await screen.act(call.name, call.input);
+          else if (call.name === SEARCH_TOOL.name) content = await screen.searchLibrary(call.input?.query);
+          else throw new Error(`Unknown tool "${call.name}"`);
+          results.push({ ...base, content });
+          if (content.some((block) => block.type === "image")) seenAt = at;
         } catch (error) {
           failed = true;
           results.push({ ...base, is_error: true, content: [{ type: "text", text: error.message }] });
         }
+      }
+      // A batch that did something and did not end by looking gets a
+      // screenshot with its last result. Claude would otherwise spend a
+      // whole turn asking for one, and it nearly always does.
+      const last = results.at(-1);
+      if (!failed && !last.content.some((block) => block.type === "image")) {
+        await sleep(AFTER_BATCH_MS);
+        const at = Date.now();
+        last.content = [...last.content, ...(await screen.screenshot())];
+        seenAt = at;
       }
       messages.push({ role: "user", content: results });
     }
@@ -584,7 +657,7 @@ export async function claudeDriver({ app, log = console.log, watchSeconds = 30, 
       try {
         const { result, onAir, remainingMs, seenAt, text } = await runTask(CUE_TASK(song));
         if (result === "CUED") return { ok: true, onAir, remainingMs, seenAt };
-        const said = text.split("\n").filter((l) => l.trim() && !/^(RESULT|NOW_PLAYING):/.test(l)).pop();
+        const said = text.split("\n").filter((l) => l.trim() && !/^(RESULT|NOW_PLAYING|REMAINING):/.test(l)).pop();
         return {
           ok: false,
           onAir,
