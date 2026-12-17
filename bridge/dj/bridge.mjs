@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { djayDriver, probe } from "./djay.mjs";
 import { fakeDriver } from "./fake.mjs";
 import { nativeNowPlaying, pressNextTrackKey } from "./nowplaying.mjs";
+import { djayOsc } from "./osc.mjs";
 
 /**
  * The DJ bridge: the wedding app's dance floor, played through djay Pro.
@@ -21,9 +22,10 @@ import { nativeNowPlaying, pressNextTrackKey } from "./nowplaying.mjs";
  *
  * and tells the app what is on air whenever that changes. It reports what
  * it sees rather than what it did, so the DJ can take over at any moment
- * and the queue follows. What is on air comes from macOS's own Now Playing
- * (nowplaying.mjs), which djay fills in itself; only without that does the
- * driver read djay's decks.
+ * and the queue follows. What is on air comes from djay itself, over OSC
+ * (osc.mjs), which also says which deck is idle and whether a request
+ * landed; until OSC knows, from macOS's own Now Playing (nowplaying.mjs);
+ * only without either does the driver read djay's decks.
  *
  * Usage:
  *   node bridge.mjs            run the bridge
@@ -52,7 +54,9 @@ import { nativeNowPlaying, pressNextTrackKey } from "./nowplaying.mjs";
  *                        Now Playing, via `media-control` (brew install
  *                        media-control); driver: the driver reads the decks
  *   DJ_NOW_PLAYING_BUNDLE  whose Now Playing counts (default com.algoriddim.)
- *   DJ_WATCH_SECONDS     claude driver, without Now Playing: how often it
+ *   DJ_OSC_PORT          where to listen for djay's OSC (default 10000, djay's
+ *                        own default); DJ_OSC=0 to not listen at all
+ *   DJ_WATCH_SECONDS     claude driver, without OSC or Now Playing: how often it
  *                        reads the decks (default 30)
  *   DJ_WATCH_FAST_SECONDS  how often instead as a song is due to end, or
  *                        while a request waits and the time left is not
@@ -134,6 +138,18 @@ const WATCH_OVERRUN_MS = 60 * 1000;
  */
 const SKIP_RETRY_MS = { key: 8 * 1000, blindKey: 30 * 1000, driver: 20 * 1000 };
 const SKIP_ATTEMPTS = 3;
+/**
+ * How long a request waits for a mix to finish before going to the driver
+ * anyway, with no deck named. A mix takes about twenty seconds; anything
+ * much longer is someone mixing by hand with both decks running, and the
+ * driver can judge that for itself.
+ */
+const CUE_WAIT_MS = 60 * 1000;
+/**
+ * How long after a cue the bridge waits for djay to say a deck loaded it.
+ * `loaded` comes about a second and a half after the title.
+ */
+const CUE_CHECK_MS = 6 * 1000;
 
 function log(...parts) {
   console.log(new Date().toISOString().slice(11, 19), ...parts);
@@ -223,15 +239,27 @@ async function main() {
   /** Skip attempts per item: { at, count, how }, how being "key", "blindKey" or "driver". */
   const skips = new Map();
   /**
-   * macOS Now Playing, when it can be read. Then it alone says what is on
-   * air: the driver's own readings - a look at the decks, the line at the
-   * end of a job - are not used, because two sources that spell a title
-   * differently would argue about whether the song had changed.
+   * macOS Now Playing, when it can be read. Then it says what is on air
+   * unless OSC does: the driver's own readings - a look at the decks, the
+   * line at the end of a job - are not used, because two sources that
+   * spell a title differently would argue about whether the song had
+   * changed.
    */
   let native = null;
-  /** Its newest reading, not yet known to have reached the app. */
-  let nativeLatest;
-  let nativeFlushing = false;
+  /**
+   * djay's own OSC, when it is turned on. It outranks Now Playing once it
+   * knows the song on air - which it only learns when a deck loads, so
+   * not for the song already playing when the bridge started - and it is
+   * what names the idle deck for a cue and checks the cue landed.
+   */
+  let osc = null;
+  /** Whether a live source says what is on air, so job readings are not needed. */
+  const liveOnAir = () => Boolean(native) || Boolean(osc?.knowsOnAir());
+  /** The newest live reading, not yet known to have reached the app. */
+  let liveLatest;
+  let liveFlushing = false;
+  /** A request held back while a mix finishes: { id, since }. */
+  let cueHeld = null;
   /** When the decks were last read, for drivers that read them on a timer. */
   let lastWatch = 0;
   /** A look at the decks is under way. */
@@ -278,29 +306,30 @@ async function main() {
     awaitingAir = false;
   }
 
-  /** What a job saw on air, unless Now Playing is the one saying. */
+  /** What a job saw on air, unless OSC or Now Playing is the one saying. */
   async function fromJob(reading) {
-    if (!native) await report(reading);
+    if (!liveOnAir()) await report(reading);
   }
 
   /**
-   * Hands Now Playing's newest reading to the app, one at a time and in
-   * order. Also called on every poll, so a report the app missed (it was
-   * unreachable) goes again rather than waiting for the next song.
+   * Hands the newest live reading (OSC or Now Playing) to the app, one at
+   * a time and in order. Also called on every poll, so a report the app
+   * missed (it was unreachable) goes again rather than waiting for the
+   * next song.
    */
-  async function flushNative() {
-    if (nativeFlushing || nativeLatest === undefined) return;
-    nativeFlushing = true;
+  async function flushLive() {
+    if (liveFlushing || liveLatest === undefined) return;
+    liveFlushing = true;
     try {
       let reading;
       do {
-        reading = nativeLatest;
+        reading = liveLatest;
         await report(reading);
-      } while (reading !== nativeLatest);
+      } while (reading !== liveLatest);
     } catch (error) {
       log(`error: ${error.message}`);
     } finally {
-      nativeFlushing = false;
+      liveFlushing = false;
     }
   }
 
@@ -315,7 +344,9 @@ async function main() {
    */
   function keySkip(song) {
     if (skips.has(song.id)) return;
-    skips.set(song.id, { at: Date.now(), count: 1, how: native ? "key" : "blindKey" });
+    // With OSC knowing the song, a key that did nothing shows as no mix
+    // starting, so it is retried as soon as with Now Playing.
+    skips.set(song.id, { at: Date.now(), count: 1, how: native || osc?.knowsOnAir() ? "key" : "blindKey" });
     log(`skip: ${describe(song)}`);
     const press = native ? native.next() : mediaKey ? pressNextTrackKey(log) : Promise.resolve(false);
     void press.then((sent) => {
@@ -336,7 +367,10 @@ async function main() {
       // The key has been pressed (keySkip) and the song is still on: the
       // driver does it the long way.
       const tried = skips.get(ins.skip.id);
-      if (tried && tried.count < SKIP_ATTEMPTS && Date.now() - tried.at > SKIP_RETRY_MS[tried.how]) {
+      // A mix under way is the skip taking: the song goes off air when the
+      // crossfader passes halfway, which can be after the wait below.
+      const mixing = osc?.mixing() ?? false;
+      if (tried && !mixing && tried.count < SKIP_ATTEMPTS && Date.now() - tried.at > SKIP_RETRY_MS[tried.how]) {
         const song = ins.skip;
         return async () => {
           log(`skip, by the driver: ${describe(song)}`);
@@ -351,9 +385,14 @@ async function main() {
     }
     if (ins.cue) {
       const song = ins.cue;
+      const target = cueTarget(song);
+      if (target === null) return null;
       return async () => {
-        log(`cue: ${describe(song)}`);
-        const result = await driver.cue(song);
+        log(`cue: ${describe(song)}${target.deck ? ` (deck ${target.deck} is idle)` : ""}`);
+        const startedAt = Date.now();
+        const onAirDeck = osc?.onAirDeck() ?? null;
+        let result = await driver.cue(song, { deck: target.deck });
+        if (result.ok) result = await checkLanded(result, { startedAt, onAirDeck });
         if (result.ok) log("  on the deck");
         else log(`  not added, dropped from the queue: ${result.note}`);
         await api(
@@ -371,9 +410,60 @@ async function main() {
     return null;
   }
 
+  /**
+   * Which deck a request should go onto, `{ deck }` with null for "let
+   * the driver judge"; or null for "not yet": OSC says a mix is under way
+   * or a deck has only just come free, and Automix is about to load its
+   * own pick onto it. Held at most CUE_WAIT_MS, then handed over anyway.
+   */
+  function cueTarget(song) {
+    const target = osc ? osc.cueTarget() : { deck: null };
+    if (!target.wait) {
+      cueHeld = null;
+      return target;
+    }
+    const now = Date.now();
+    if (cueHeld?.id !== song.id) {
+      cueHeld = { id: song.id, since: now };
+      log(`cue: ${describe(song)} waits: ${target.wait}`);
+    }
+    if (now - cueHeld.since < CUE_WAIT_MS) return null;
+    log(`cue: ${describe(song)} has waited ${CUE_WAIT_MS / 1000}s; the driver will pick the deck`);
+    cueHeld = null;
+    return { deck: null };
+  }
+
+  /**
+   * Whether djay says a deck loaded something once the driver said it
+   * had. A cue that changed nothing - the keystroke driver cannot see, and
+   * Claude can misjudge - is a failed cue, and the request is dropped now
+   * rather than two songs later. The title is not compared: the catalogue
+   * djay searches and the one guests pick from spell songs differently,
+   * and a typed request may not spell it at all.
+   */
+  async function checkLanded(result, { startedAt, onAirDeck }) {
+    if (!osc?.live()) return result;
+    const deadline = Date.now() + CUE_CHECK_MS;
+    let loads = [];
+    for (;;) {
+      loads = osc.loadsSince(startedAt);
+      if (loads.some((load) => load.deck !== onAirDeck) || Date.now() > deadline) break;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    if (onAirDeck !== null && loads.some((load) => load.deck === onAirDeck)) {
+      log(`  WARNING: deck ${onAirDeck}, the one on air, loaded a track during the cue`);
+    }
+    const landed = loads.filter((load) => load.deck !== onAirDeck).at(-1);
+    if (!landed) {
+      return { ...result, ok: false, note: "djay's decks show nothing new loaded" };
+    }
+    log(`  djay loaded deck ${landed.deck}: ${describe(landed)}`);
+    return result;
+  }
+
   /** Whether it is time to read the decks again. */
   function watchDue(now) {
-    if (native || !driver.canReadDecks) return false;
+    if (liveOnAir() || !driver.canReadDecks) return false;
     const endingNow = endsAt !== null && now >= endsAt - WATCH_LEAD_MS && now <= endsAt + WATCH_OVERRUN_MS;
     const fast = endingNow || (endsAt === null && awaitingAir);
     return now - lastWatch >= (fast ? WATCH_FAST_MS : (driver.nowPlayingEveryMs ?? 0));
@@ -398,22 +488,36 @@ async function main() {
       log,
       bundlePrefix: process.env.DJ_NOW_PLAYING_BUNDLE || undefined,
       onReading(reading) {
-        nativeLatest = reading;
-        void flushNative();
+        // Once djay's OSC knows the song, it alone says.
+        if (osc?.knowsOnAir()) return;
+        liveLatest = reading;
+        void flushLive();
+      },
+    });
+  }
+  if (driverName !== "fake" && process.env.DJ_OSC !== "0") {
+    osc = await djayOsc({
+      port: Number(process.env.DJ_OSC_PORT ?? 10000),
+      log,
+      onReading(reading) {
+        liveLatest = reading;
+        void flushLive();
       },
     });
   }
   // Without media-control the ⏭ key can still be pressed, just blind.
   const mediaKey = process.platform === "darwin" && driverName !== "fake";
-  if (native) log("on air comes from macOS Now Playing");
-  else if (!driver.canReadDecks) {
-    log("this driver cannot read djay's decks: mark songs on air from the planner, or calibrate nowPlaying");
+  if (osc && native) log("on air comes from djay's OSC, and from macOS Now Playing until OSC knows the song");
+  else if (osc) log("on air comes from djay's OSC once it knows the song");
+  else if (native) log("on air comes from macOS Now Playing");
+  if (!native && !driver.canReadDecks) {
+    log("this driver cannot read djay's decks: until OSC knows the song, mark songs on air from the planner");
   }
 
   for (;;) {
     try {
       const ins = await api("GET");
-      if (native) void flushNative();
+      if (native || osc) void flushLive();
       if (wasDown) log("app reachable again");
       wasDown = false;
 
