@@ -27,7 +27,9 @@ import { osascript } from "./djay.mjs";
  *   cliclick               mouse clicks (`brew install cliclick`)
  *
  * The terminal running the bridge needs Screen Recording permission (or
- * screenshots show the desktop and no windows) as well as Accessibility.
+ * screenshots show the desktop and no windows) as well as permission to
+ * control the Mac (Device Control and Data Access; Accessibility before
+ * macOS 27).
  */
 
 /**

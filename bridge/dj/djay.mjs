@@ -17,9 +17,10 @@ import { readFile } from "node:fs/promises";
  * osascript as arguments, never spliced into the script, so a title with
  * a quote in it is just a title.
  *
- * The terminal running the bridge needs Accessibility permission
- * (System Settings > Privacy & Security > Accessibility), or every step
- * fails with "not allowed assistive access".
+ * The terminal running the bridge needs permission to control the Mac
+ * (System Settings > Privacy & Security > Device Control and Data Access
+ * on macOS 27, Accessibility before it), or every step fails with "not
+ * allowed to send keystrokes". `canControl` checks at startup.
  */
 
 const KEY_CODES = {
@@ -129,6 +130,21 @@ export function osascript(script, args = [], timeoutMs = 30_000) {
     });
     child.stdin.end(script);
   });
+}
+
+/**
+ * Whether the app this runs from may send keys and clicks - asked of
+ * System Events, which presses nothing to answer. Resolves to true,
+ * false, or an error message when it could not be asked at all. The
+ * first sign used to be a guest's request failing with "osascript is not
+ * allowed to send keystrokes".
+ */
+export async function canControl() {
+  try {
+    return (await osascript('tell application "System Events" to get UI elements enabled', [], 10_000)) === "true";
+  } catch (error) {
+    return error.message;
+  }
 }
 
 export async function djayDriver(configPath) {
@@ -289,8 +305,9 @@ export function probe(app = "djay Pro", { maxDepth = 14, maxNodes = 4000, rowsPe
 
 const NO_WINDOWS = [
   "djay is running, but macOS is not showing this script any of its windows.",
-  "Almost always: the app you ran this from has no Accessibility permission.",
-  "System Settings > Privacy & Security > Accessibility: turn on the terminal you are",
+  "Almost always: the app you ran this from has no permission to control the Mac.",
+  "System Settings > Privacy & Security > Device Control and Data Access (Accessibility",
+  "before macOS 27): turn on the terminal you are",
   "using (Terminal, iTerm, Warp, VS Code...), then quit it completely and reopen it.",
   "Otherwise: make sure djay has a window open and it is not minimised.",
 ].join(" ");

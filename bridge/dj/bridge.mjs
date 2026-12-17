@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { djayDriver, probe } from "./djay.mjs";
+import { canControl, djayDriver, probe } from "./djay.mjs";
 import { fakeDriver } from "./fake.mjs";
 import { nativeNowPlaying, pressNextTrackKey } from "./nowplaying.mjs";
 import { djayOsc } from "./osc.mjs";
@@ -233,6 +233,19 @@ async function main() {
 
   keepAwake();
   log(`bridge up: driver ${driver.name}, polling every ${POLL_MS}ms`);
+  // Said now, before a guest's request is the thing that finds out.
+  // Carried on regardless: what is on air and the media key's skip still
+  // work, and the planner can mark songs by hand.
+  if (process.platform === "darwin" && driverName !== "fake") {
+    const allowed = await canControl();
+    if (allowed !== true) {
+      log(
+        allowed === false
+          ? "WARNING: this terminal cannot send keys or clicks, so no request can be cued. System Settings > Privacy & Security > Device Control and Data Access (Accessibility before macOS 27): turn on this terminal app, then quit and reopen it."
+          : `WARNING: could not check whether this terminal can send keys or clicks: ${allowed}`,
+      );
+    }
+  }
 
   /** What we last told the app was on air (undefined: never said). */
   let reported;

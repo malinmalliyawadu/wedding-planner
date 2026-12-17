@@ -207,7 +207,10 @@ then turn on OSC in djay (Settings > Advanced > OSC, leaving the address
 and port as they are), and give the terminal app you run it from two
 permissions, then quit and reopen it (System Settings > Privacy & Security):
 
-- **Accessibility** - for keys and clicks.
+- **Device Control and Data Access** (called Accessibility before macOS
+  27; on 27 the Accessibility page lists only screen readers and the
+  like) - for keys and clicks. Without it every cue fails with "osascript
+  is not allowed to send keystrokes", and the bridge warns at startup.
 - **Screen & System Audio Recording** - for screenshots. Without it the
   screenshots show the desktop and no windows, and Claude is blind.
 
@@ -257,7 +260,7 @@ two phones on two invitation links.
 
 The alternative to Claude: fixed keystrokes, no screenshots, no API key,
 near-instant - and blind, so it cannot tell when a step did nothing.
-It only needs Accessibility, and nothing installed. Calibrate it before
+It only needs the keys-and-clicks permission above, and nothing installed. Calibrate it before
 trusting it:
 
 djay has no API and no AppleScript dictionary, so the bridge drives it
