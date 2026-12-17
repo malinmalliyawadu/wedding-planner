@@ -582,7 +582,7 @@ export const djItemStatusEnum = pgEnum("dj_item_status", [
   "unavailable",
 ]);
 
-export const djVoteKindEnum = pgEnum("dj_vote_kind", ["up", "skip"]);
+export const djVoteKindEnum = pgEnum("dj_vote_kind", ["up", "skip", "down"]);
 
 /** Who the floor takes requests from: `FLOOR_ACCESS` in dj-queue.ts. */
 export const djFloorAccessEnum = pgEnum("dj_floor_access", ["closed", "venue", "everyone"]);
@@ -683,6 +683,12 @@ export const djQueueItems = pgTable(
  * Exactly one of the two is set. The two unique constraints are the lock
  * on voting twice; Postgres treats nulls as distinct, so a phone's vote
  * never collides with a household's on the first, nor the other way round.
+ *
+ * The two `_direction` indexes are the lock on voting a waiting song both
+ * up and down: one row per asker per song among everything that is not a
+ * skip. Written as `<> 'skip'` rather than naming `up` and `down`, because
+ * a value added to an enum cannot be used in the transaction that adds it,
+ * and the migrator runs every pending migration in one.
  */
 export const djVotes = pgTable(
   "dj_votes",
@@ -703,6 +709,12 @@ export const djVotes = pgTable(
   (t) => [
     unique("dj_votes_household").on(t.itemId, t.householdId, t.kind),
     unique("dj_votes_phone").on(t.itemId, t.phoneKey, t.kind),
+    uniqueIndex("dj_votes_household_direction")
+      .on(t.itemId, t.householdId)
+      .where(sql`${t.kind} <> 'skip'`),
+    uniqueIndex("dj_votes_phone_direction")
+      .on(t.itemId, t.phoneKey)
+      .where(sql`${t.kind} <> 'skip'`),
     check(
       "dj_votes_one_asker",
       sql`(${t.householdId} is null) <> (${t.phoneKey} is null)`,

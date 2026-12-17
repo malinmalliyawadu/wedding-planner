@@ -4,7 +4,8 @@ import { cleanSongText, sameSongLoosely, songKey } from "./songs";
  * The dance floor's request queue, the pure half.
  *
  * Guests add songs from their phones, vote the ones they want up the
- * list, and vote to skip what is playing. djay Pro does the playing, on
+ * list and the ones they do not down it, and vote to skip what is
+ * playing. djay Pro does the playing, on
  * a Mac at the venue, and a small bridge script on that Mac is the only
  * thing that talks to it (`bridge/dj/`). Everything that decides what
  * happens next - which request goes to djay, whether a song has been
@@ -62,7 +63,11 @@ export const MAX_WAITING = 2;
  */
 export const SKIP_GAP_MS = 90 * 60 * 1000;
 
-/** Votes needed before a song is skipped, unless the couple change it. */
+/**
+ * Votes needed before a song is skipped, unless the couple change it.
+ * The same number votes a waiting song off before it plays
+ * (`votedDown`), so the couple have one number to set, not two.
+ */
 export const DEFAULT_SKIP_VOTES_NEEDED = 5;
 
 /**
@@ -148,7 +153,14 @@ export type QueueItem = {
   endedAt: Date | null;
 };
 
-export type VoteKind = "up" | "skip";
+/**
+ * `up` and `down` are what an asker thinks of a waiting song, and they
+ * hold one or the other, never both: the database's
+ * `dj_votes_*_direction` indexes are the lock, and voting one way takes
+ * back the other (`public/mutations.ts`). `skip` is a separate question,
+ * asked only of the song on air.
+ */
+export type VoteKind = "up" | "down" | "skip";
 export type Vote = AskerColumns & { itemId: number; kind: VoteKind };
 
 /** Votes of one kind, by item. */
@@ -161,27 +173,60 @@ export function tally(votes: readonly Vote[], kind: VoteKind): Map<number, numbe
   return counts;
 }
 
-export type RankedItem<I extends QueueItem = QueueItem> = I & { upVotes: number };
+export type RankedItem<I extends QueueItem = QueueItem> = I & { upVotes: number; downVotes: number };
 
 /**
- * What is waiting, in the order it will go to djay: most wanted first,
- * then first asked. Requesting a song counts as the asker's vote for it,
- * so a fresh request starts on one, not zero.
+ * What is waiting, in the order it will go to djay: the most up votes
+ * net of down votes first, then first asked. Requesting a song counts as
+ * the asker's vote for it, so a fresh request starts on one, not zero.
+ *
+ * Net, not a ratio or a share: one table's lone request is not "100%
+ * wanted", and a song half the room loves and half the room loathes
+ * should wait behind one the room merely likes.
  */
 export function upcoming<I extends QueueItem>(
   items: readonly I[],
   votes: readonly Vote[],
 ): RankedItem<I>[] {
   const ups = tally(votes, "up");
+  const downs = tally(votes, "down");
   return items
     .filter((item) => item.status === "queued")
-    .map((item) => ({ ...item, upVotes: ups.get(item.id) ?? 0 }))
+    .map((item) => ({ ...item, upVotes: ups.get(item.id) ?? 0, downVotes: downs.get(item.id) ?? 0 }))
     .sort(
       (a, b) =>
-        b.upVotes - a.upVotes ||
+        b.upVotes - b.downVotes - (a.upVotes - a.downVotes) ||
         a.createdAt.getTime() - b.createdAt.getTime() ||
         a.id - b.id,
     );
+}
+
+/**
+ * Waiting songs the floor has voted off before they play: at least as
+ * many down votes as it takes to skip a song on air, and more down votes
+ * than up. Those go the way a skipped song goes (`voted_down`), off the
+ * list and off the menu for `SKIP_GAP_MS`.
+ *
+ * The same threshold as a skip, because it is the same crowd saying the
+ * same thing a few minutes earlier. Outnumbering the up votes as well,
+ * because unlike a song on air a waiting one has people who asked for it
+ * and are still waiting - five who hate it should not take it off ten
+ * who want it. Merely sinking it is what the order is for.
+ */
+export function votedDown(
+  items: readonly Pick<QueueItem, "id" | "status">[],
+  votes: readonly Vote[],
+  votesNeeded: number,
+): number[] {
+  const ups = tally(votes, "up");
+  const downs = tally(votes, "down");
+  return items
+    .filter((item) => {
+      if (item.status !== "queued") return false;
+      const down = downs.get(item.id) ?? 0;
+      return down >= Math.max(1, votesNeeded) && down > (ups.get(item.id) ?? 0);
+    })
+    .map((item) => item.id);
 }
 
 export type RequestRefusal = "already_queued" | "just_skipped" | "waiting_limit";
@@ -231,24 +276,28 @@ export function shouldSkip(
 
 /**
  * The request the bridge should hand djay next, or null when djay is
- * already holding enough.
+ * already holding enough. A song the floor has voted off is never it,
+ * even before anything has written that down.
  */
 export function nextToCue<I extends QueueItem>(
   items: readonly I[],
   votes: readonly Vote[],
+  votesNeeded: number,
   depth: number = CUE_DEPTH,
 ): RankedItem<I> | null {
   const held = items.filter((item) => item.status === "cued").length;
   if (held >= depth) return null;
-  return upcoming(items, votes)[0] ?? null;
+  const off = new Set(votedDown(items, votes, votesNeeded));
+  return upcoming(items, votes).find((item) => !off.has(item.id)) ?? null;
 }
 
 /**
- * Something that happens to a request. The bridge causes the first three;
- * the couple cause `removed`. Going on air and coming off it are not
- * events the bridge sends one by one - see `planOnAir`.
+ * Something that happens to a request. The bridge causes the first four;
+ * the couple cause `removed`, and the floor `voted_down` (see
+ * `votedDown`). Going on air and coming off it are not events the bridge
+ * sends one by one - see `planOnAir`.
  */
-export type QueueEvent = "cued" | "cue_failed" | "started" | "ended" | "removed";
+export type QueueEvent = "cued" | "cue_failed" | "started" | "ended" | "removed" | "voted_down";
 
 /**
  * Where an event takes a request, or null when it cannot happen from
@@ -257,6 +306,11 @@ export type QueueEvent = "cued" | "cue_failed" | "started" | "ended" | "removed"
  *
  * `cue_failed` drops the request rather than holding it for someone to
  * hunt for: whoever wanted it can ask again, and nothing waits behind it.
+ *
+ * `voted_down` ends a waiting request as `skipped`, which is what it is:
+ * the floor voted it off, a little before it would have played, and it is
+ * held off the menu for the same while as one skipped on air. Only from
+ * `queued` - once djay has it, it is the skip vote's to settle.
  *
  * `started` is allowed from any waiting status, because the DJ is a
  * person and may simply play a requested song from djay's own library
@@ -275,6 +329,8 @@ export function transition(
       return status === "queued" || status === "cued" ? "playing" : null;
     case "ended":
       return status === "playing" ? "played" : null;
+    case "voted_down":
+      return status === "queued" ? "skipped" : null;
     case "removed":
       // A cued song is on djay's deck, where the app cannot reach in and
       // take it out; it is skipped when it comes on instead (`removal`).

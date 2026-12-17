@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { describeRefusal } from "@/lib/dj-queue";
-import type { SongRequestOutcome } from "@/lib/public/mutations";
+import type { SongRequestOutcome, VoteOutcome } from "@/lib/public/mutations";
 import { MAX_SONG_TEXT, type SongRequest } from "@/lib/songs";
 
 /**
@@ -10,7 +10,8 @@ import { MAX_SONG_TEXT, type SongRequest } from "@/lib/songs";
  * the two `actions.ts` files are, and each resolves its own credential.
  */
 
-export type FloorActionResult = { ok: true } | { ok: false; message: string };
+/** `message` on success is something worth saying over the page's own. */
+export type FloorActionResult = { ok: true; message?: string } | { ok: false; message: string };
 
 export type FloorSongInput = { title: string; artist: string | null; externalId: string | null };
 
@@ -34,8 +35,16 @@ export function floorRequestResult(outcome: SongRequestOutcome): FloorActionResu
 
 /**
  * A vote on a song that has just moved on is not worth an error: the page
- * refreshes and the guest sees where it went.
+ * refreshes and the guest sees where it went. A vote that takes a song off
+ * the list is worth a word, or the row would simply vanish under a thumb.
  */
-export function floorVoteResult(counted: boolean): FloorActionResult {
-  return counted ? { ok: true } : { ok: false, message: "That song has moved on." };
+export function floorVoteResult(outcome: VoteOutcome): FloorActionResult {
+  switch (outcome) {
+    case "counted":
+      return { ok: true };
+    case "voted_off":
+      return { ok: true, message: "Enough of you voted that one down - it is off the list." };
+    case "stale":
+      return { ok: false, message: "That song has moved on." };
+  }
 }

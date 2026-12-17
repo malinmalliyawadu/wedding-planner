@@ -13,6 +13,7 @@ import {
   staleCues,
   tally,
   transition,
+  votedDown,
   type OnAir,
   type QueueEvent,
   type QueueItem,
@@ -192,6 +193,24 @@ export async function recordOnAir(seen: OnAir | null): Promise<void> {
 }
 
 /**
+ * End every waiting song the floor has voted off (`votedDown`). A vote
+ * that tips a song off does this for itself as it lands; this catches the
+ * songs nobody voted on since the line moved - the couple lowered the
+ * number, or took the floor down to fewer votes needed. True when it
+ * ended anything.
+ */
+export async function dropVotedDown(now: Date = new Date()): Promise<boolean> {
+  const [{ items, votes }, floor] = await Promise.all([loadQueue(now), getFloor()]);
+  const off = votedDown(items, votes, floor.skipVotesNeeded);
+  if (off.length === 0) return false;
+  await db
+    .update(djQueueItems)
+    .set({ status: transition("queued", "voted_down")!, endedAt: now })
+    .where(and(inArray(djQueueItems.id, off), eq(djQueueItems.status, "queued")));
+  return true;
+}
+
+/**
  * Skip it: now if it is on air, when it comes on if djay already has it,
  * or simply take it off the list if it is still the app's.
  */
@@ -342,12 +361,14 @@ const asSong = (row: QueueItem): BridgeSong => ({
  * Work out what the bridge should do, and record that it asked - the
  * planner shows when the laptop was last heard from. A cue that has
  * evidently not landed is dropped first (`staleCues`), so the next
- * request is not held up behind it.
+ * request is not held up behind it, and so is anything the floor has
+ * voted off (`dropVotedDown`).
  */
 export async function bridgeInstructions(): Promise<BridgeInstructions> {
   const now = new Date();
   await updateFloor({ bridgeSeenAt: now });
 
+  const dropped = await dropVotedDown(now);
   let { items, votes } = await loadQueue(now);
   const stale = staleCues(items);
   if (stale.length > 0) {
@@ -361,13 +382,13 @@ export async function bridgeInstructions(): Promise<BridgeInstructions> {
         })
         .where(and(eq(djQueueItems.id, id), eq(djQueueItems.status, "cued")));
     }
-    ({ items, votes } = await loadQueue(now));
   }
+  if (stale.length > 0 || dropped) ({ items, votes } = await loadQueue(now));
 
   const floor = await getFloor();
   const skipVotes = tally(votes, "skip");
   const playing = items.find((item) => item.status === "playing") ?? null;
-  const next = nextToCue(items, votes);
+  const next = nextToCue(items, votes, floor.skipVotesNeeded);
 
   return {
     cue: next ? asSong(next) : null,
