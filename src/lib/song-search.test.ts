@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { coverAtSize, parseCatalogueResults } from "./song-search";
+import { coverAtSize, orderCatalogueResults, parseCatalogueResults, SEARCH_LIMIT } from "./song-search";
 
 describe("parseCatalogueResults", () => {
-  const hit = (id: number, title: string, artist = "ABBA") => ({
+  const hit = (id: number, title: string, artist = "ABBA", rank = 500000) => ({
     id,
     title,
+    rank,
     artist: { name: artist, id: 180 },
     album: {
       title: "Gold",
@@ -22,8 +23,20 @@ describe("parseCatalogueResults", () => {
         album: "Gold",
         artwork: "https://cdn.example/56.jpg",
         cover: "https://cdn.example/250.jpg",
+        popularity: 0.5,
       },
     ]);
+  });
+
+  it("counts a hit with no usable rank as never played, and caps the scale", () => {
+    const out = parseCatalogueResults({
+      data: [
+        { id: 1, title: "A", artist: { name: "X" } },
+        { id: 2, title: "B", artist: { name: "X" }, rank: "lots" },
+        { id: 3, title: "C", artist: { name: "X" }, rank: 2_000_000 },
+      ],
+    });
+    expect(out.map((s) => s.popularity)).toEqual([0, 0, 1]);
   });
 
   it("skips a malformed hit and keeps the rest", () => {
@@ -33,11 +46,11 @@ describe("parseCatalogueResults", () => {
     expect(out.map((s) => s.title)).toEqual(["Waterloo"]);
   });
 
-  it("collapses the same recording under several releases into one row", () => {
+  it("keeps every release, in the catalogue's order, for the ranking to collapse", () => {
     const out = parseCatalogueResults({
       data: [hit(1, "Dancing Queen"), hit(2, "Dancing Queen (Remastered)"), hit(3, "Waterloo")],
     });
-    expect(out.map((s) => s.externalId)).toEqual(["1", "3"]);
+    expect(out.map((s) => s.externalId)).toEqual(["1", "2", "3"]);
   });
 
   it("returns nothing for a payload it does not recognise", () => {
@@ -64,8 +77,38 @@ describe("parseCatalogueResults", () => {
 
   it("copes with a hit that has no album", () => {
     expect(parseCatalogueResults({ data: [{ id: 5, title: "T", artist: { name: "A" } }] })).toEqual([
-      { externalId: "5", title: "T", artist: "A", album: null, artwork: null, cover: null },
+      { externalId: "5", title: "T", artist: "A", album: null, artwork: null, cover: null, popularity: 0 },
     ]);
+  });
+});
+
+describe("orderCatalogueResults", () => {
+  const hit = (id: number, title: string, artist: string, rank: number) => ({
+    id,
+    title,
+    rank,
+    artist: { name: artist },
+    album: { title: "Album" },
+  });
+
+  it("puts the most played recording first, one row each, without the working", () => {
+    const out = orderCatalogueResults("dancing queen", {
+      data: [
+        hit(1, "Dancing Queen", "Bikini Bandits", 576208),
+        hit(2, "Dancing Queen", "ABBA", 497951),
+        hit(3, "Dancing Queen", "ABBA", 908295),
+      ],
+    });
+    expect(out.map((s) => [s.externalId, s.artist])).toEqual([
+      ["3", "ABBA"],
+      ["1", "Bikini Bandits"],
+    ]);
+    expect(out[0]).not.toHaveProperty("popularity");
+  });
+
+  it("offers no more than the picker shows", () => {
+    const data = Array.from({ length: 50 }, (_, i) => hit(i + 1, "Hallelujah", `Artist ${i}`, 1000 * i));
+    expect(orderCatalogueResults("hallelujah", { data })).toHaveLength(SEARCH_LIMIT);
   });
 });
 
