@@ -38,7 +38,17 @@ const song = z.object({ title: z.string(), artist: z.string().nullable() });
 const frame = z.object({
   /** Null while djay's OSC is off or silent. */
   decks: z
-    .object({ onAir: z.number().int().nullable(), mixing: z.boolean(), decks: z.array(deck) })
+    .object({
+      onAir: z.number().int().nullable(),
+      mixing: z.boolean(),
+      /**
+       * djay's crossfader, 0 (deck 1) to 1 (deck 2); null until djay has
+       * sent it. Defaults to null so a bridge from before it was sent
+       * still reads, and the screen hands over the old way.
+       */
+      crossfader: z.number().min(0).max(1).nullable().default(null),
+      decks: z.array(deck),
+    })
     .nullable(),
   /** What the bridge last told the app was on air, from whichever source said. */
   song: song.nullable(),
@@ -130,21 +140,61 @@ export function onAirDeck(f: ScreenFrame): ScreenDeck | null {
  */
 export function songOnAir(f: ScreenFrame): ScreenSong | null {
   const d = onAirDeck(f);
-  if (d?.title) return { title: d.title, artist: d.artist, album: d.album, durationS: d.durationS };
+  if (d?.title) return songOfDeck({ ...d, title: d.title });
   if (f.song) return { title: f.song.title, artist: f.song.artist, album: null, durationS: null };
   return null;
 }
 
+function songOfDeck(d: ScreenDeck & { title: string }): ScreenSong {
+  return { title: d.title, artist: d.artist, album: d.album, durationS: d.durationS };
+}
+
 /**
- * The song coming in, while a mix is under way: the playing deck that is
- * not yet on air. Only then - between mixes the idle deck may hold the
- * next song or the last one, and saying "up next" over the last one
- * would be wrong.
+ * The two decks of a mix under way, the one going out and the one coming
+ * in; null between mixes. Which is which is told from the songs, not the
+ * crossfader, because the bridge's "on air" swaps over at halfway and
+ * says nothing about direction: the deck going out is nearer the end of
+ * its song, and failing lengths, further into it. Automix brings the next
+ * song in from its start over the last twenty seconds of this one.
+ */
+export function mixDecks(f: ScreenFrame): { out: ScreenDeck; into: ScreenDeck } | null {
+  if (!f.decks?.mixing) return null;
+  const going = f.decks.decks.filter((d) => d.playing);
+  if (going.length !== 2) return null;
+  const [a, b] = going;
+  const left = (d: ScreenDeck) => (d.durationS !== null && d.timeS !== null ? d.durationS - d.timeS : null);
+  const la = left(a);
+  const lb = left(b);
+  const aOut = la !== null && lb !== null ? la <= lb : (a.timeS ?? 0) >= (b.timeS ?? 0);
+  return aOut ? { out: a, into: b } : { out: b, into: a };
+}
+
+/**
+ * The song coming in, while a mix is under way and until it is on air.
+ * Only then - between mixes the idle deck may hold the next song or the
+ * last one, and saying "up next" over the last one would be wrong; and
+ * once the mix has handed over, the other deck still playing is the song
+ * going *out*.
  */
 export function songComingIn(f: ScreenFrame): ScreenSong | null {
-  if (!f.decks?.mixing) return null;
-  const d = f.decks.decks.find((other) => other.playing && other.deck !== f.decks!.onAir && other.title);
-  return d?.title ? { title: d.title, artist: d.artist, album: d.album, durationS: d.durationS } : null;
+  const mix = mixDecks(f);
+  if (!mix || mix.into.deck === f.decks?.onAir || !mix.into.title) return null;
+  return songOfDeck({ ...mix.into, title: mix.into.title });
+}
+
+/**
+ * The deck playing `song`: the one on air if it is, else whichever deck
+ * holds it, else the one on air. The screen keeps drawing the song going
+ * out for a moment after the bridge has handed over, and its words must
+ * keep that song's time, not the next one's.
+ */
+export function deckFor(f: ScreenFrame, song: ScreenSong | null): ScreenDeck | null {
+  const air = onAirDeck(f);
+  if (!song || !f.decks) return air;
+  const key = screenSongKey(song);
+  const holds = (d: ScreenDeck) => d.title !== null && screenSongKey(songOfDeck({ ...d, title: d.title })) === key;
+  if (air && holds(air)) return air;
+  return f.decks.decks.find(holds) ?? air;
 }
 
 /**
@@ -156,7 +206,7 @@ export function songsWaiting(f: ScreenFrame): ScreenSong[] {
   if (!f.decks) return [];
   return f.decks.decks
     .filter((d) => d.deck !== f.decks!.onAir && d.title)
-    .map((d) => ({ title: d.title!, artist: d.artist, album: d.album, durationS: d.durationS }));
+    .map((d) => songOfDeck({ ...d, title: d.title! }));
 }
 
 /**
@@ -300,4 +350,79 @@ export const PHRASE_BARS = 8;
 export function phraseBegins(previous: number | null, bar: number | null): boolean {
   if (previous === null || bar === null || bar === previous) return false;
   return bar > previous && bar % PHRASE_BARS === 0;
+}
+
+/*
+ * The handover between songs.
+ *
+ * A mix is about twenty seconds of the crossfader travelling from one
+ * deck to the other, and the bridge calls the song coming in "on air"
+ * the moment it passes halfway. Swapping the screen at that instant is a
+ * cut in the middle of a crossfade. So the screen follows the crossfader
+ * instead: the song going out fades as the crossfader nears halfway,
+ * the screen is empty but for the backdrop at the handover, and the next
+ * song comes up as the crossfader passes it. When the crossfader is not what is mixing, the song
+ * on screen fades out before the next one fades in.
+ */
+
+/**
+ * How near an end the crossfader must sit as a mix begins for it to be
+ * the thing doing the mixing. Automix runs it from one end to the other;
+ * a DJ mixing on the channel faders leaves it parked in the middle, and
+ * reading that as "halfway" would blank the screen for the whole mix.
+ */
+export const FADER_END = 0.1;
+
+/** Whether a mix that began with the crossfader at `atStart` is led by it. */
+export function faderLeads(atStart: number | null): boolean {
+  return atStart !== null && (atStart <= FADER_END || atStart >= 1 - FADER_END);
+}
+
+/**
+ * How far from halfway the crossfader is when the screen is empty, and
+ * when the song on it is fully up. A short dip either side of the
+ * handover, so the song going out has left before the one coming in
+ * takes its place - and short, because a song is loud for most of the
+ * crossfader's travel, and a fade spread across all of it drags. On a
+ * twenty-second mix: about a second fading out, under a second of
+ * backdrop alone, about a second fading in. A quicker mix dips quicker.
+ */
+export const HANDOVER_GONE = 0.02;
+export const HANDOVER_FULL = 0.08;
+
+const smoothstep = (from: number, to: number, x: number) => {
+  const t = Math.min(1, Math.max(0, (x - from) / (to - from)));
+  return t * t * (3 - 2 * t);
+};
+
+/**
+ * How present the song on air is during a mix the crossfader leads: 1
+ * fully up, 0 gone. Symmetric about halfway, so it needs no telling which
+ * way the mix is going - the song on air is the deck the crossfader is
+ * nearer, and the nearer it is, the more present its song.
+ */
+export function mixPresence(crossfader: number, gone = HANDOVER_GONE, full = HANDOVER_FULL): number {
+  return smoothstep(gone, Math.max(full, gone + 0.001), Math.abs(crossfader - 0.5));
+}
+
+/**
+ * How loud `deck` is in the room, 0 to 1, by the crossfader: full until
+ * it passes halfway away from the deck, then down to nothing at the far
+ * end, near enough djay's own curve. Both decks are full at halfway, so
+ * the backdrop's pulse carries through the handover rather than dipping
+ * or jumping. A deck the crossfader does not reach is always full.
+ */
+export function deckGain(deck: number, crossfader: number): number {
+  const towards = deck === 1 ? 1 - crossfader : deck === 2 ? crossfader : 0.5;
+  return Math.min(1, Math.max(0, towards * 2));
+}
+
+/**
+ * `current` moved towards `target` over `dtMs`, closing all but 1/e of
+ * the gap every `tauMs`. Steady whatever the frame rate, and it is what
+ * turns a crossfader read four times a second into a fade.
+ */
+export function approach(current: number, target: number, dtMs: number, tauMs: number): number {
+  if (tauMs <= 0 || dtMs <= 0) return dtMs > 0 ? target : current;
+  return target + (current - target) * Math.exp(-dtMs / tauMs);
 }

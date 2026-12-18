@@ -231,9 +231,13 @@ test("the screen's frame: each deck's place in the song and the bar, and its lev
   r.send("/djay/turntable2/playback/bar", 11);
   r.send("/djay/turntable2/playback/segment/type", "chorus");
 
-  const frame = r.decks.screen(r.now);
+  let frame = r.decks.screen(r.now);
+  assert.equal(frame.crossfader, null, "until djay has said where it is");
+  r.send("/djay/mixer/crossfader", 1);
+  frame = r.decks.screen(r.now);
   assert.equal(frame.onAir, 2);
   assert.equal(frame.mixing, false);
+  assert.equal(frame.crossfader, 1);
   // Deck 1 has neither a song nor play, so it is left out.
   assert.deepEqual(
     frame.decks.map((d) => d.deck),

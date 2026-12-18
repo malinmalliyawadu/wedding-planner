@@ -1594,6 +1594,35 @@ same room at the same hour.
   only for the same song, and only from a place on screen for
   `SEEN_MS` - the card shows for a blink while a song's words load, and
   an album flying out of a card nobody saw comes from nowhere.
+- **A mix hands over with the crossfader, not at halfway.** The bridge
+  calls the incoming song on air the moment the crossfader passes 0.5,
+  and swapping the screen there was a cut in the middle of a crossfade.
+  So frames carry `crossfader`, and everything about the song drawn -
+  its scene, its corner, "Coming in" - is one layer (`.dj-screen-handover`)
+  whose opacity and scale the frame loop writes: the song going out
+  fades and drifts forward as the crossfader nears halfway, the screen is
+  empty but for the backdrop at the handover (which is when the backdrop
+  changes), and the next song grows in as it passes (`mixPresence`,
+  symmetric, so it needs no telling which way the mix runs). The song
+  drawn lags the song on air until it has faded (`drawn` in the view),
+  and its words keep its own deck's time (`deckFor`). The crossfader
+  leads only if it sat at an end as the mix began (`faderLeads`): a DJ on
+  the channel faders parks it mid-way, and reading that as halfway would
+  blank the whole mix, so then the song fades out by the clock and the
+  next fades in. A new song rests on its album, fully up, before its
+  words take over even when they are due (`albumRestMs`). The music
+  drive takes both decks as loud as the crossfader lets each be
+  (`deckGain`), so the pulse carries across rather than jumping, and a
+  segment kick counts only within one deck, never the next song's intro
+  after the last one's outro. A bridge from before `crossfader` still
+  parses and gets the clock fade.
+- **`/wall/screen?tune` puts the handover on sliders** (`tune-panel.tsx`,
+  numbers in `handover-tuning.ts`), with "Run a mix": a pretend Automix
+  mix of two real songs fed through the same path as the bridge's
+  frames, which stands in for the bridge while it runs. Tuned values
+  stay in that browser's storage and apply only with `?tune`, so an
+  experiment never reaches the projector on the night; bake the ones
+  that look right into `DEFAULT_TUNING`.
 - **The reel is transform and opacity only.** Every line is set at the
   sung size and scaled down when it is not the one being sung, keyed by
   its place in the song so it glides; slots are measured after each

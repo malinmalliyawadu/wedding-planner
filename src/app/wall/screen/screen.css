@@ -37,7 +37,8 @@
 /*
  * One backdrop (`backdrop.tsx`), or two while one crosses into the next:
  * opacity only, like everything else over a shader, and slow - the
- * arriving one runs its own intro underneath the fade.
+ * arriving one runs its own intro underneath the fade. A song's backdrop
+ * changes at the handover, when the screen is at its emptiest.
  */
 .dj-screen-backdrop {
   position: absolute;
@@ -79,6 +80,19 @@
 }
 
 /* ---------------------------------------------------------------------
+ * The handover: the song drawn - its scene, its corner, what is coming
+ * in - as one layer, whose opacity and scale the frame loop writes as the
+ * crossfader moves (`mixPresence`). One composited layer fading over the
+ * shader, never each line repainting.
+ */
+.dj-screen-handover {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 50%;
+  will-change: opacity, transform;
+}
+
+/* ---------------------------------------------------------------------
  * The three scenes - nothing on, the song, the words - share the
  * middle of the screen and cross-fade.
  */
@@ -92,9 +106,9 @@
   /* The scene leaving goes quickly, so the two never sit on top of each other half-lit. */
   transition: opacity 380ms var(--ease-out);
 }
-[data-mode="idle"] > .dj-screen-idle,
-[data-mode="song"] > .dj-screen-song,
-[data-mode="lyrics"] > .dj-screen-lyrics {
+[data-mode="idle"] .dj-screen-idle,
+[data-mode="song"] .dj-screen-song,
+[data-mode="lyrics"] .dj-screen-lyrics {
   opacity: 1;
   transition: opacity 700ms var(--ease-out) 280ms;
 }
@@ -215,7 +229,7 @@
   opacity: 0;
   transition: opacity 380ms var(--ease-out);
 }
-[data-mode="lyrics"] > .dj-screen-now {
+[data-mode="lyrics"] .dj-screen-now {
   opacity: 1;
   transition: opacity 500ms var(--ease-out);
 }
@@ -226,7 +240,7 @@
     opacity 300ms var(--ease-out),
     transform 300ms var(--ease-out);
 }
-[data-mode="lyrics"] > .dj-screen-now .dj-screen-now-text {
+[data-mode="lyrics"] .dj-screen-now .dj-screen-now-text {
   opacity: 1;
   transform: none;
   transition:
@@ -398,4 +412,124 @@
   .dj-screen-line {
     transition: opacity 300ms linear;
   }
+}
+
+/* ---------------------------------------------------------------------
+ * `?tune`: the handover on sliders, for whoever is setting the screen
+ * up. Plain and small, in the corner the full-screen hint uses, and
+ * above everything else. Not the room's register on purpose: it is a
+ * control panel, and should never be mistaken for part of the show.
+ */
+.dj-tune,
+.dj-tune-open {
+  position: absolute;
+  top: 1.25rem;
+  right: 1.25rem;
+  z-index: 10;
+  font-family: var(--font-figtree), system-ui, sans-serif;
+  font-size: 0.8125rem;
+  color: var(--moon);
+}
+.dj-tune {
+  display: grid;
+  gap: 0.625rem;
+  width: 21rem;
+  max-height: calc(100vh - 2.5rem);
+  overflow-y: auto;
+  padding: 0.875rem 1.125rem 0.625rem;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(255 255 255 / 0.2) transparent;
+  border: 1px solid rgb(255 255 255 / 0.12);
+  border-radius: 0.75rem;
+  background: rgb(12 9 16 / 0.92);
+  box-shadow: 0 1rem 3rem rgb(0 0 0 / 0.5);
+  /* The planner's slider, re-inked for the dark. */
+  --color-hairline-strong: rgb(255 255 255 / 0.22);
+  --color-card: #17121f;
+}
+.dj-tune-head,
+.dj-tune-foot,
+.dj-tune-run,
+.dj-tune-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.dj-tune-head h2 {
+  margin: 0;
+  color: var(--champagne);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+.dj-tune-row {
+  display: grid;
+  gap: 0;
+}
+.dj-tune-row-head > :first-child {
+  color: var(--moon-soft);
+}
+.dj-tune-row-head > :last-child {
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+.dj-tune-note {
+  margin: 0;
+  color: var(--moon-faint);
+  font-size: 0.75rem;
+  line-height: 1.3;
+}
+.dj-tune-readout {
+  min-height: 1.2em;
+  margin: 0;
+  color: var(--moon-soft);
+  font-size: 0.75rem;
+  line-height: 1.2;
+}
+.dj-tune-primary,
+.dj-tune-open {
+  padding: 0.5rem 0.875rem;
+  border-radius: 9999px;
+  border: 0;
+  background: var(--champagne);
+  color: #17121f;
+  font-weight: 600;
+  cursor: pointer;
+}
+.dj-tune-primary:disabled {
+  opacity: 0.55;
+  cursor: progress;
+}
+.dj-tune-check {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--moon-soft);
+  cursor: pointer;
+}
+.dj-tune-check input {
+  accent-color: var(--champagne);
+}
+.dj-tune-link {
+  padding: 0.25rem 0;
+  border: 0;
+  background: none;
+  color: var(--champagne);
+  font: inherit;
+  cursor: pointer;
+}
+.dj-tune-link:hover,
+.dj-tune-link:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.dj-tune-foot {
+  padding-top: 0.5rem;
+  border-top: 1px solid rgb(255 255 255 / 0.1);
+}
+/* The panel sits where the full-screen hint would. */
+.dj-screen-stage:has(.dj-tune, .dj-tune-open) > .dj-screen-hint {
+  display: none;
 }
