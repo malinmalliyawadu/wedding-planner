@@ -1,5 +1,5 @@
 {
-  "$comment": "How the bridge drives djay Pro, by keyboard shortcut. Automix plays from djay's Queue, and 'cue' adds a request to the end of it: Cmd-Return (Add Selection to Queue), touching no deck. 'restart' is for when djay's Queue has run dry and Automix has switched itself off: the same, then Shift-Cmd-A (Library > Automix) starts Automix, which loads it; Shift-Cmd-A is a toggle, so the bridge only runs these steps once OSC shows djay has nothing next. Shift-Cmd-Return (mixer.transitionActiveToInactive) mixes into the next deck. Cmd-F is djay's own binding for the library search (musicLibrary.find). Still to confirm by hand: that Down then selects the first song - not an artist, album or playlist, because opening one replaces what Automix plays from (see README.md, 'Calibrating') - and that Cmd-F then Escape clears the search. {query} is replaced with 'title artist'.",
+  "$comment": "How the bridge drives djay Pro, by keyboard shortcut. Automix plays the couple's Wedding playlist, and a request goes onto the idle deck: 'cue' searches the library and selects the first result, the bridge then presses the load key for the deck OSC says is idle (Cmd-Left loads deck 1, Cmd-Right deck 2: musicLibrary.load1 and load2) once no mix is running, and 'clear' empties the search after (Cmd-F is djay's own binding for the library search, musicLibrary.find; Escape is the search field's). The load keys act on whichever list has the keyboard, so 'cue' must leave the search results focused. 'restart' is for when Automix has switched itself off: Shift-Cmd-A (Library > Automix) is a toggle, so the bridge only runs it once OSC shows djay has nothing next. Shift-Cmd-Return (mixer.transitionActiveToInactive) mixes into the idle deck. Still to confirm by hand: that Down from the search field selects the first song and moves the keyboard into the results - not onto an artist, album or playlist, because opening one replaces what Automix plays from (see README.md, 'Calibrating'). {query} is replaced with 'title artist'.",
   "app": "djay Pro",
   "cue": [
     { "activate": true },
@@ -9,26 +9,15 @@
     { "paste": "{query}" },
     { "delay": 2.5 },
     { "key": "down" },
-    { "delay": 0.3 },
-    { "key": "return", "using": ["command"] },
-    { "delay": 0.3 },
+    { "delay": 0.3 }
+  ],
+  "clear": [
+    { "activate": true },
     { "keystroke": "f", "using": ["command"] },
     { "key": "escape" }
   ],
   "restart": [
     { "activate": true },
-    { "keystroke": "f", "using": ["command"] },
-    { "delay": 0.4 },
-    { "keystroke": "a", "using": ["command"] },
-    { "paste": "{query}" },
-    { "delay": 2.5 },
-    { "key": "down" },
-    { "delay": 0.3 },
-    { "key": "return", "using": ["command"] },
-    { "delay": 0.3 },
-    { "keystroke": "f", "using": ["command"] },
-    { "key": "escape" },
-    { "delay": 0.5 },
     { "keystroke": "a", "using": ["shift", "command"] }
   ],
   "skip": [

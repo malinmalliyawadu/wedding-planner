@@ -8,14 +8,11 @@ import {
   SKIP_GAP_MS,
   canSkip,
   checkRequest,
-  cueAfter,
   doorOf,
   floorIsOpen,
   isAsker,
   leaving,
   leavingAt,
-  needsFallback,
-  pickFallback,
   nextToCue,
   planOnAir,
   removal,
@@ -368,23 +365,37 @@ describe("shouldSkip", () => {
 });
 
 describe("canSkip", () => {
+  const N = 5;
+
   it("opens once djay holds the next request", () => {
-    expect(canSkip([{ status: "playing" }, { status: "cued" }])).toBe(true);
+    const on = item({ title: "On", status: "playing" });
+    const held = item({ title: "Held", status: "cued", cuedAt: minutes(0) });
+    const waiting = item({ title: "Waiting" });
+    expect(canSkip([on, held], [], N)).toBe(true);
+    // Something else waiting behind it does not matter: djay plays the held one next.
+    expect(canSkip([on, held, waiting], [], N)).toBe(true);
   });
 
-  it("stays shut while the next song is only waiting in the app", () => {
-    expect(canSkip([{ status: "playing" }, { status: "queued" }, { status: "queued" }])).toBe(false);
+  it("stays shut while a request waits to be loaded", () => {
+    const on = item({ title: "On", status: "playing" });
+    expect(canSkip([on, item({ title: "Waiting" })], [], N)).toBe(false);
   });
 
-  it("stays shut with nothing lined up at all", () => {
-    expect(canSkip([{ status: "playing" }])).toBe(false);
-    expect(canSkip([])).toBe(false);
+  it("opens with no request waiting, since the skip goes to the playlist", () => {
+    expect(canSkip([item({ title: "On", status: "playing" })], [], N)).toBe(true);
+    expect(canSkip([], [], N)).toBe(true);
   });
 
-  it("is not opened by songs that are over", () => {
-    expect(
-      canSkip([{ status: "playing" }, { status: "played" }, { status: "skipped" }, { status: "unavailable" }]),
-    ).toBe(false);
+  it("is not shut by songs that are over", () => {
+    const over = (["played", "skipped", "removed", "unavailable"] as const).map((status) =>
+      item({ title: status, status }),
+    );
+    expect(canSkip([item({ title: "On", status: "playing" }), ...over], [], N)).toBe(true);
+  });
+
+  it("is not shut by a song on its way off the list, which will not be loaded", () => {
+    const off = item({ title: "Leaving" });
+    expect(canSkip([item({ title: "On", status: "playing" }), off], many(down, off.id, 2), 2)).toBe(true);
   });
 });
 
@@ -395,10 +406,11 @@ describe("nextToCue", () => {
     expect(nextToCue([a, b], [up(b.id, 1)], 5)?.id).toBe(b.id);
   });
 
-  it("waits while djay is already holding enough", () => {
-    const held = Array.from({ length: CUE_DEPTH }, (_, i) => item({ title: `Held ${i}`, status: "cued" }));
+  it("holds one request at a time, on the idle deck", () => {
+    expect(CUE_DEPTH).toBe(1);
+    const held = item({ title: "Held", status: "cued", cuedAt: minutes(0) });
     const waiting = item({ title: "Waiting" });
-    expect(nextToCue([...held, waiting], [], 5)).toBeNull();
+    expect(nextToCue([held, waiting], [], 5)).toBeNull();
   });
 
   it("moves on past a song djay could not be given", () => {
@@ -419,77 +431,6 @@ describe("nextToCue", () => {
 
   it("has nothing to cue when nothing is waiting", () => {
     expect(nextToCue([item({ title: "On", status: "playing" })], [], 5)).toBeNull();
-  });
-
-  it("hands djay a second request while it holds one", () => {
-    expect(CUE_DEPTH).toBe(2);
-    const held = item({ title: "Held", status: "cued", cuedAt: minutes(0) });
-    const waiting = item({ title: "Waiting" });
-    expect(nextToCue([held, waiting], [], 5)?.id).toBe(waiting.id);
-  });
-});
-
-describe("needsFallback", () => {
-  it("wants a reply-card song when nothing is waiting and djay has room", () => {
-    expect(needsFallback([item({ title: "On", status: "playing" })], [], 5)).toBe(true);
-    expect(needsFallback([item({ title: "Held", status: "cued", cuedAt: minutes(0) })], [], 5)).toBe(true);
-  });
-
-  it("leaves it while a guest's request is waiting", () => {
-    expect(needsFallback([item({ title: "Waiting" })], [], 5)).toBe(false);
-  });
-
-  it("counts a song on its way off the list as nothing waiting", () => {
-    const off = item({ title: "Leaving" });
-    expect(needsFallback([off], many(down, off.id, 2), 2)).toBe(true);
-  });
-
-  it("leaves it while djay holds as many as it takes", () => {
-    const held = Array.from({ length: CUE_DEPTH }, (_, i) =>
-      item({ title: `Held ${i}`, status: "cued", cuedAt: minutes(i) }),
-    );
-    expect(needsFallback(held, [], 5)).toBe(false);
-  });
-});
-
-describe("pickFallback", () => {
-  const entries = [
-    { title: "Dancing Queen", artist: "ABBA" },
-    { title: "Jai Ho!", artist: "A. R. Rahman" },
-    { title: "Valerie", artist: "Amy Winehouse" },
-  ];
-  const row = (title: string, artist: string | null) => ({ title, artist, songKey: songKey(title, artist) });
-
-  it("takes the most asked for that has not been on", () => {
-    expect(pickFallback(entries, [])?.title).toBe("Dancing Queen");
-    expect(pickFallback(entries, [row("Dancing Queen", "ABBA")])?.title).toBe("Jai Ho!");
-  });
-
-  it("knows a song the DJ played under djay's spelling of the credits", () => {
-    const played = [row("Dancing Queen", "ABBA"), row("Jai Ho!", "A.R. Rahman & The Pussycat Dolls")];
-    expect(pickFallback(entries, played)?.title).toBe("Valerie");
-  });
-
-  it("has nothing once every song has been on", () => {
-    expect(pickFallback(entries, entries.map((e) => row(e.title, e.artist)))).toBeNull();
-    expect(pickFallback([], [])).toBeNull();
-  });
-});
-
-describe("cueAfter", () => {
-  it("sends a request to the front when djay holds none", () => {
-    expect(cueAfter([item({ title: "On", status: "playing" }), item({ title: "Waiting" })])).toBeNull();
-  });
-
-  it("puts a request behind the one djay already holds", () => {
-    const held = item({ title: "Held", status: "cued", cuedAt: minutes(2) });
-    expect(cueAfter([item({ title: "Waiting" }), held])?.id).toBe(held.id);
-  });
-
-  it("names the request cued first, which is the one djay plays next", () => {
-    const second = item({ title: "Second", status: "cued", cuedAt: minutes(5) });
-    const first = item({ title: "First", status: "cued", cuedAt: minutes(1) });
-    expect(cueAfter([second, first])?.id).toBe(first.id);
   });
 });
 

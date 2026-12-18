@@ -426,9 +426,9 @@ export type FloorNowPlaying = {
   skipVotesNeeded: number;
   votedSkip: boolean;
   /**
-   * Whether skip votes are taken yet: djay holds the next request
-   * (`canSkip`). Until then the button is shut, so the floor cannot skip
-   * into nothing.
+   * Whether skip votes are taken yet: what follows is settled
+   * (`canSkip`). While a request waits to be loaded the button is shut,
+   * so the floor cannot skip past it into a playlist song.
    */
   canSkip: boolean;
   mine: boolean;
@@ -607,7 +607,7 @@ async function readDanceFloor(asker: Asker | null, door: FloorDoor): Promise<Dan
           skipVotes: skips.get(playing.id) ?? 0,
           skipVotesNeeded: floor.skipVotesNeeded,
           votedSkip: mineVoted(playing.id, "skip"),
-          canSkip: canSkip(items),
+          canSkip: canSkip(items, votes, floor.skipVotesNeeded),
           mine: isMine(playing),
           coverUrl: playing.coverUrl && coverAtSize(playing.coverUrl, COVER_LARGE_PX),
         }

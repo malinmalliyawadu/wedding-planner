@@ -20,9 +20,8 @@ import { cleanSongText, sameSongLoosely, songKey } from "./songs";
  * Where a request is in its life.
  *
  * - `queued`: waiting in the app; votes still move it.
- * - `cued`: added to djay's Queue, so in djay's line - next, or behind
- *   the request that is. Its place is djay's now, in the order it was
- *   cued (`cuedAt`).
+ * - `cued`: loaded onto djay's idle deck, so it plays next. Out of the
+ *   votes' reach now: it is djay's.
  * - `playing`: what the bridge last saw on air.
  * - `played`, `skipped`, `removed`, `unavailable`: over. `unavailable`
  *   is a request djay could not be given; it is simply dropped, and
@@ -72,18 +71,17 @@ export const SKIP_GAP_MS = 90 * 60 * 1000;
 export const DEFAULT_SKIP_VOTES_NEEDED = 5;
 
 /**
- * How many requests djay holds at once: the one it plays next, and the
- * one behind it.
+ * How many requests djay holds at once: one, on the idle deck.
  *
- * Automix plays from djay's Queue, and the moment a mix ends it loads the
- * Queue's next song onto the deck the mix freed. Holding two means that
- * song is already a request: a song skipped as soon as it comes on is
- * followed by the next request at once, not by whatever was there while
- * the bridge spends half a minute loading one. Not more than two,
- * because a request djay holds is out of the votes' reach - djay has no
- * way to move one, so what it holds plays in the order it was given.
+ * Automix plays the couple's Wedding playlist, and mixes into whatever is
+ * on the idle deck when the song on air ends. The bridge loads a request
+ * onto that deck, over the playlist song Automix had put there, and the
+ * request plays next; Automix then refills the deck it freed from the
+ * playlist. There is nowhere in djay to hold a second request - its Queue
+ * is not what Automix plays from - and the rest are better off in the
+ * app anyway, where the votes can still move them.
  */
-export const CUE_DEPTH = 2;
+export const CUE_DEPTH = 1;
 
 /**
  * Who is asking, and voting. A guest reaches the dance floor one of two
@@ -306,19 +304,20 @@ export function shouldSkip(
 }
 
 /**
- * Whether the song on air can be skipped yet: djay holds the request that
- * follows it (`cued`). Until then skipping is shut, for the couple and the
- * floor alike, and the bridge is not asked to.
+ * Whether the song on air can be skipped yet: what follows it is settled.
+ * Either djay holds the next request on its idle deck (`cued`), or no
+ * request is waiting, and a skip goes on to the next song of the Wedding
+ * playlist. Shut only while a request waits to be loaded, for the couple
+ * and the floor alike, and the bridge is not asked to skip.
  *
  * A request reaches djay some seconds to half a minute after it is handed
- * over, and skips can come faster than that. Each one used up a song in
- * djay's line, and a skip with nothing lined up had djay mix into a song
- * of its own choosing - "Forever" came on that way, and the request on its
- * way played after it. "Something waiting in the app" is not enough: the
- * gap is exactly the time between the app having a song and djay having it.
+ * over, and skips can come faster than that. Skipped in that gap, djay
+ * mixes into the playlist song still on the idle deck, and the request
+ * plays a song later than the floor expected - the request the skip was
+ * for is the one it jumps. That is the gap this closes, and the only one.
  */
-export function canSkip(items: readonly Pick<QueueItem, "status">[]): boolean {
-  return items.some((item) => item.status === "cued");
+export function canSkip<I extends QueueItem>(items: readonly I[], votes: readonly Vote[], votesNeeded: number): boolean {
+  return items.some((item) => item.status === "cued") || nextToCue(items, votes, votesNeeded) === null;
 }
 
 /** What a guest is told while skipping is shut, on the button and in a refusal alike. */
@@ -339,69 +338,6 @@ export function nextToCue<I extends QueueItem>(
   if (held >= depth) return null;
   const off = new Set(leaving(items, votes, votesNeeded));
   return upcoming(items, votes).find((item) => !off.has(item.id)) ?? null;
-}
-
-/**
- * How long a song stays out of the reply-card top-up once it has been on
- * the list in any way - asked for, played, skipped, removed. Long enough
- * for one night, so the top-up never plays a song twice or brings back
- * one the couple took off; short enough that a rehearsal the week before
- * does not use up the list.
- */
-export const FALLBACK_MEMORY_MS = 12 * 60 * 60 * 1000;
-
-/**
- * Whether the app should add a song from the reply cards: djay has room
- * for another request and nothing the floor still wants is waiting.
- *
- * djay plays from its Queue, and when that runs dry Automix switches
- * itself off and the room goes quiet after the song on air. The songs the
- * households asked for on their reply cards are what keeps it going
- * between guests' requests - one at a time, only when nothing else is
- * waiting, so a guest's request always goes ahead of them.
- */
-export function needsFallback(
-  items: readonly QueueItem[],
-  votes: readonly Vote[],
-  votesNeeded: number,
-): boolean {
-  const held = items.filter((item) => item.status === "cued").length;
-  return held < CUE_DEPTH && nextToCue(items, votes, votesNeeded) === null;
-}
-
-/**
- * The reply-card song to add next: the first of `entries` (most-asked
- * first, as `buildPlaylist` orders them) that is not among `recent`, the
- * songs that have been on the list within `FALLBACK_MEMORY_MS`. Matched
- * by `songKey` and then `sameSongLoosely`, as what is on air is matched to
- * a request, because a song the DJ played unasked carries djay's spelling
- * of the credits rather than the catalogue's.
- */
-export function pickFallback<E extends { title: string; artist: string | null }>(
-  entries: readonly E[],
-  recent: readonly { title: string; artist: string | null; songKey: string }[],
-): E | null {
-  const keys = new Set(recent.map((row) => row.songKey));
-  return (
-    entries.find(
-      (entry) =>
-        !keys.has(songKey(entry.title, entry.artist)) && !recent.some((row) => sameSongLoosely(row, entry)),
-    ) ?? null
-  );
-}
-
-/**
- * The request the next cue goes behind in djay's line, or null when djay
- * holds none. Every request is added to the end of djay's Queue, so this
- * changes nothing about where it goes; it tells the bridge what it is
- * going behind, for its log and for knowing whether the new one is next.
- * It is the request cued earliest that djay still holds.
- */
-export function cueAfter<I extends QueueItem>(items: readonly I[]): I | null {
-  const held = items
-    .filter((item) => item.status === "cued")
-    .sort((a, b) => (a.cuedAt?.getTime() ?? 0) - (b.cuedAt?.getTime() ?? 0) || a.id - b.id);
-  return held[0] ?? null;
 }
 
 /**
@@ -433,10 +369,11 @@ export type QueueEvent =
  * skipped on air. Only from `queued` - once djay has it, it is the skip
  * vote's to settle.
  *
- * `returned` hands a cued request back to the app: djay switched Automix
- * off because its Queue ran dry, and djay empties the idle deck when it
- * does, so whatever the bridge thought it held is not there. The request
- * waits in the app again, in its old place by votes, and is cued afresh.
+ * `returned` hands a cued request back to the app: something else is on
+ * the idle deck now. Automix or the DJ loaded another song over it, or
+ * Automix switched itself off and djay emptied the deck as it did. The
+ * request waits in the app again, in its old place by votes, and is cued
+ * afresh.
  *
  * `started` is allowed from any waiting status, because the DJ is a
  * person and may simply play a requested song from djay's own library
@@ -486,13 +423,15 @@ export function removal(
  * A keystroke cannot tell you whether it worked: a search that found
  * nothing, or a dialog that took focus, looks exactly like success from
  * outside, and Claude can misjudge a screen. Left alone, a song like
- * that would sit "cued" for the rest of the night, holding one of djay's
- * two places, and the requests behind it would wait for nothing.
+ * that would sit "cued" for the rest of the night, holding djay's one
+ * place, and every request behind it would wait for nothing. With djay's
+ * OSC the bridge sees a load that did not land, or was loaded over, and
+ * says so at once (`returned`); this is for when it cannot.
  *
  * So the room is the check. Once a request is cued, the songs that start
  * before it should only be the requests cued before it - they were ahead
- * of it in djay's line. Allow one other for a crossfade djay had already
- * lined up before the bridge got there. Two others starting after it and
+ * of it in djay's line. Allow one other for a mix djay had already begun
+ * when the request landed. Two others starting after it and
  * still no sign of it means it is not coming, and it is dropped as
  * `unavailable`, the same as a cue that failed outright, so the next
  * request can go. If it was in djay after all and comes on, `planOnAir`

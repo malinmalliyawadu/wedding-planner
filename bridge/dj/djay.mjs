@@ -5,10 +5,10 @@ import { readFile } from "node:fs/promises";
  * The djay Pro driver: macOS accessibility, through `osascript`.
  *
  * djay has no API and no AppleScript dictionary, so this does what a
- * person at the laptop would - focus the search, paste the song, add the
- * top result to djay's Queue (and, when djay ran dry, start Automix),
- * press Skip - as System Events key
- * presses and clicks. Every step comes from `djay.config.json`, because
+ * person at the laptop would - focus the search, paste the song, select
+ * the top result for the bridge to load onto the idle deck, clear the
+ * search; start Automix again when it has stopped; press Skip - as System
+ * Events key presses and clicks. Every step comes from `djay.config.json`, because
  * the right ones depend on djay's version and on how its keyboard
  * shortcuts are set up on this Mac, and finding them is a job for the
  * laptop rather than for code (see README.md, "Calibrating").
@@ -148,6 +148,20 @@ export async function canControl() {
   }
 }
 
+/**
+ * Loads the library's selected song onto deck 1 or 2 with djay's own
+ * shortcuts: ⌘← is "Load to Deck 1" and ⌘→ "Load to Deck 2"
+ * (musicLibrary.load1 and load2 in its key bindings). Sent to whichever
+ * app is in front, which every driver makes djay before it selects a
+ * song. They act on whichever list has the keyboard - with the playlist
+ * focused, ⌘← loaded the playlist's selected song instead - so the song
+ * is selected by clicking it, or by Down from the search field, first.
+ */
+export async function pressLoadKey(deck) {
+  if (deck !== 1 && deck !== 2) throw new Error(`There is no deck ${deck} to load onto`);
+  await osascript(`tell application "System Events" to key code ${KEY_CODES[deck === 1 ? "left" : "right"]} using {command down}`, [], 10_000);
+}
+
 export async function djayDriver(configPath) {
   const config = JSON.parse(await readFile(configPath, "utf8"));
   const app = config.app ?? "djay Pro";
@@ -155,16 +169,37 @@ export async function djayDriver(configPath) {
   return {
     name: `djay (${app})`,
     canReadDecks: Boolean(config.nowPlaying),
-    /** Starting Automix again when djay ran dry: the `restart` steps. */
+    /** Blind: which deck is idle comes from OSC alone. */
+    seesDecks: false,
+    /** Starting Automix again when it has stopped: the `restart` steps. */
     canRestart: Array.isArray(config.restart),
 
-    async cue(song, { restart = false } = {}) {
+    /**
+     * The `cue` steps select the top result, `load` puts it on the idle
+     * deck, and the `clear` steps empty the search whatever happened.
+     */
+    async cue(song, { load }) {
       const query = [song.title, song.artist].filter(Boolean).join(" ");
       try {
-        await osascript(compile(restart ? config.restart : config.cue, app), [query]);
+        await osascript(compile(config.cue, app), [query]);
+      } catch (error) {
+        return { ok: false, refused: keysRefused(error), note: `The bridge could not search for it: ${error.message}` };
+      }
+      const loaded = await load(null);
+      try {
+        await osascript(compile(config.clear ?? [], app));
+      } catch {
+        // A search left in the field costs nothing on the deck.
+      }
+      return { ok: loaded.ok, note: loaded.note };
+    },
+
+    async restart() {
+      try {
+        await osascript(compile(config.restart, app));
         return { ok: true };
       } catch (error) {
-        return { ok: false, refused: keysRefused(error), note: `The bridge could not add it: ${error.message}` };
+        return { ok: false, refused: keysRefused(error), note: `The bridge could not start Automix: ${error.message}` };
       }
     },
 

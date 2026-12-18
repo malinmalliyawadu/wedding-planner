@@ -1363,35 +1363,48 @@ or a thumbnail, and `coarse` (fewer tiles, no shimmer) in list rows.
 
 Decisions worth knowing before changing any of it:
 
-- **Automix plays from djay's Queue, and djay holds two requests**
-  (`CUE_DEPTH`). Measured on 6.0.2: Automix's next song is the one on
-  the idle deck, and as a mix ends it loads the Queue's first song onto
-  the deck it freed, so djay's line is the idle deck, then the Queue,
-  all of it taken from the Queue. **Every request is appended to the
-  Queue (⌘↩), and nothing is ever loaded onto a deck**, so djay plays
-  them in the order they were cued. Loading onto the idle deck was the
-  first design - in theory it puts a song at the front and sends the one
-  there back to the Queue - and was dropped after djay twice put back
-  the song Automix already had and lost the request. OSC cannot see the
-  Queue, so a request that never got there is caught by `staleCues`;
-  `cue.after` (`cueAfter`) only tells the bridge what it goes behind.
-  Two rather than one because a song skipped the moment it comes on is
-  then followed by a request at once, not by whatever djay had while
-  the bridge spends half a minute adding one; not more, because what
-  djay holds is out of the votes' reach. Cued rows are shown in
-  `cuedAt` order, which is djay's.
-- **djay stops when its Queue runs dry**: Automix switches itself off,
-  the song on air plays out, and adding to the Queue does not start it
-  again. Two defences. The app adds a reply-card song (`needsFallback`,
-  `pickFallback`, `from_reply_cards`) whenever djay has room and nothing
-  the floor wants is waiting - one at a time, most asked for first,
-  nothing on the list in the last `FALLBACK_MEMORY_MS`, as nobody's
-  request and with no votes so a guest's request always goes first. And
-  the bridge watches OSC for the freed deck staying empty
-  (`nothingNext`), reports `automix_stopped` (the app hands every cued
-  request back to the list, `returned`), and puts the next one in by
-  adding it to the Queue and pressing ⇧⌘A - a toggle, so only on that
-  evidence. `DJ_KEEP_AUTOMIX=0` turns the second off.
+- **Automix plays the Wedding playlist, and a request is loaded onto
+  the idle deck** (`CUE_DEPTH` is 1). Measured on 6.0.2 with the
+  playlist as Automix's source: Automix's next song is whatever is on
+  the idle deck, and as a mix ends it refills the deck it freed from the
+  playlist. So the bridge loads a request onto the idle deck (⌘← for
+  deck 1, ⌘→ for deck 2), over the playlist song there, and it plays
+  next; the playlist carries on after it, so djay never runs dry and
+  nothing needs topping up. Loaded a minute before a mix, straight after
+  a skip, half a minute before the end and seconds before a skip's mix,
+  it played every time. **Never during a mix**: a load onto the deck
+  coming in replaces the song the room is starting to hear and plays it
+  from the top. Automix's own mix starts anywhere from 2 to about 25
+  seconds before the end, unannounced, so the bridge checks OSC again
+  just before the key goes (`idleDeck`, `mixSettling`). The rest of the
+  requests stay in the app, where the votes can still move them; djay's
+  Queue is not used.
+- **Two designs came before it, and why they went.** Loading onto the
+  idle deck while Automix played from djay's *Queue*: djay twice put
+  back the song it already had there and lost the request. Then every
+  request appended to the end of the Queue (⌘↩), touching no deck: that
+  held, but the Queue ran dry whenever nobody was asking, Automix
+  switched itself off and the room went silent, so the app topped djay
+  up from the reply cards. The playlist as the source fixes both.
+- **The load is the bridge's keystroke, not Claude's**
+  (`loadOntoIdleDeck`, and the Claude driver's `load_onto_idle_deck`
+  tool). Claude finds and selects the song; the bridge picks the deck
+  from OSC, waits out any mix, presses the key, and answers with what
+  djay says it loaded, so Claude can put right a load that went to the
+  wrong list - the load keys act on whichever list has the keyboard,
+  and with the playlist focused one loaded the playlist's song instead.
+  Two loads a cue at most (`LOADS_PER_CUE`). Without OSC the keys
+  driver cannot cue at all, and Claude's own reading of the decks is
+  taken for which one is idle.
+- **A request loaded over goes back to the list** (`cue_lost`,
+  `returned`). Anything else loading onto its deck before it comes on -
+  the DJ by hand, or Automix - is seen over OSC (`watchHeld`), and the
+  request is loaded again; after `LOSSES_PER_REQUEST` (3) it is given up
+  on as `unavailable`. If Automix switches itself off (the playlist ran
+  out, or someone stopped it), the bridge sees the freed deck stay empty
+  (`nothingNext`), reports `automix_stopped` (the app hands the cued
+  request back), and presses ⇧⌘A - a toggle, so only on that evidence.
+  `DJ_KEEP_AUTOMIX=0` turns that off.
 - **Only ever a single song is picked from djay's search.** Its Apple
   Music results mix songs with artists, albums and playlists, and
   opening one of those replaces the list Automix plays from for the
@@ -1399,6 +1412,12 @@ Decisions worth knowing before changing any of it:
   reachable through an album as not found. The search is cleared after
   every cue, by keyboard rather than by clicking: ⌘F, then Esc (djay
   has no binding of its own for it; Escape is the macOS search field's).
+  And the search must be scoped to Apple Music, never "Search in
+  Playlist" (the music-note button at the box's right-hand end): that
+  filters the playlist Automix plays from, and Automix then plays only
+  what is left - in a live test, the one remaining song twice over.
+  `search_library` reads the field's placeholder before it types and
+  refuses while it says "in Playlist" (`filtersPlaylist`).
 - **The bridge reports what it sees, not what it did.** It sends the
   song on air whenever that changes; the server ends what was playing
   (`skipped` if the couple asked or the floor voted it off, else
@@ -1410,28 +1429,28 @@ Decisions worth knowing before changing any of it:
   Playing carries Apple Music's credits and requests carry Deezer's, and
   the two disagree about artists far more than titles: Deezer's "Jai Ho!"
   is by A. R. Rahman, Apple Music's by "A.R. Rahman & The Pussycat
-  Dolls". On exact `songKey` alone the request sat in djay's one cue
-  slot while the same song played as the DJ's own choice. So `planOnAir`
+  Dolls". On exact `songKey` alone the request sat in djay's line while
+  the same song played as the DJ's own choice. So `planOnAir`
   and `coverFor` try `songKey` first and then `sameSongLoosely` in
   `songs.ts`: the same title, with one side's artist appearing word for
   word and in order inside the other's. "Already on the list" stays on
   exact `songKey`, where a false match would turn a guest away.
 - **djay has no API, so Claude drives it by computer use** (`claude.mjs`,
-  the default `DJ_DRIVER`). Each job - add this song, skip this one,
+  the default `DJ_DRIVER`). Each job - load this song, skip this one,
   what is playing - is a short task with a screenshot, and Claude ends
   its reply with `RESULT:` and `NOW_PLAYING:` lines the bridge parses.
   It was chosen over fixed keystrokes because it can *see*: an empty
-  search, a dialog in the way, a song that did not land. The price is
+  search, a dialog in the way, the wrong song on the deck. The price is
   tens of seconds a job, per-use API billing, and djay in front while it
   works - which the keystroke driver needs too, so the laptop is djay's
   for the night either way. The computer toolset is
   `computer_toolset_20260801` (the only form Claude Opus 5.5 takes);
   zoom, scroll, middle click and hold key are switched off because the
   Mac side (screencapture, sips, osascript, cliclick) does not do them.
-  A cue is about four turns (search, add, clear and check, answer),
-  which looks like the floor: a `search_library` tool of its own
-  beside the toolset types a search and returns the results in one
-  call (choosing one stays Claude's), and every batch of actions that
+  A cue is a few turns (search, select and load, clear, answer): a
+  `search_library` tool of its own beside the toolset types a search
+  and returns the results in one call (choosing one stays Claude's),
+  `load_onto_idle_deck` does the load (above), and every batch of actions that
   did not end by looking gets a screenshot attached to its last
   result. History is resent whole each turn, never pruned, and cached
   - which is why screenshots go as JPEG: a picture's cost is its
@@ -1492,7 +1511,7 @@ Decisions worth knowing before changing any of it:
   changed.
 - **Skips press the media key first, and at once.** It is pressed the
   moment the app asks, outside `busy`, because it touches no screen: a
-  skip must never wait behind a forty-second add. With Now Playing in
+  skip must never wait behind a forty-second cue. With Now Playing in
   use it is `media-control next-track`, sent only while djay holds Now
   Playing, so a browser video on the laptop is never what gets skipped.
   Without media-control the bridge posts the key event itself
@@ -1503,32 +1522,25 @@ Decisions worth knowing before changing any of it:
   mix** (`mixSettling`): Mix Now pressed mid-mix only finishes the mix,
   and the song coming in plays on - the second of two quick skips was
   lost that way. The key waits for the mix to end and Automix to load
-  the next song. A cue does not wait for a skip: it touches no deck.
-- **Nor with nothing to skip to, nor mid-add** (`skipWait` in
-  `bridge.mjs`). Skips faster than the bridge can add requests use up
-  djay's line, and a skip with the other deck empty (OSC, `idleEmpty`)
-  has djay pick a song of its own - "Forever" came on that way. So the
-  skip waits, with no limit, until the next cue fills the deck. And a
-  request can come on while Claude is still adding it, since Automix
-  takes it off the Queue straight onto a deck: its skip waits for the
-  add to finish. The cue task likewise counts a song on a deck as in
-  djay's line and adds it once only - told to find it in the Queue,
-  Claude found it gone, added it again, and the skip mixed into the
-  second copy. The app's list never moves on by itself: a skip ends a
-  song only when the bridge reports something else on air.
-- **Skipping is shut until djay holds the next request** (`canSkip`: a
-  `cued` row). Skips came faster than requests reached djay, each one
-  used up a song in its line, and a skip with nothing lined up had djay
-  pick its own. So the planner's Skip button and the guests' Vote to
-  skip are disabled, saying why, both actions refuse (`nothing_next`,
+  the next song. A load waits for the skip's mix the same way.
+- **Nor with nothing to skip to** (`skipWait` in `bridge.mjs`). A skip
+  with the other deck empty (OSC, `idleEmpty`) has djay pick a song of
+  its own - "Forever" came on that way - so the skip waits, with no
+  limit, until Automix (or the bridge restarting it) fills the deck. The
+  app's list never moves on by itself: a skip ends a song only when the
+  bridge reports something else on air.
+- **Skipping is shut while a request waits to be loaded** (`canSkip`).
+  A skip then would mix into the playlist song on the idle deck and
+  jump the request, so the planner's Skip button and the guests' Vote
+  to skip are disabled, saying why, both actions refuse (`nothing_next`,
   `not_yet`), and the bridge is not sent a skip asked for earlier
-  ("Skip when on"). Something merely waiting in the app is not enough:
-  the gap is exactly the time between the app having a song and djay
-  having it. The bridge's own OSC check above stays as the second lock,
-  for the moment djay has the request but has not loaded it.
+  ("Skip when on"). It opens once the request is `cued` on the deck,
+  and is open whenever nothing is waiting, since the skip then goes to
+  the next playlist song - a song on its way off the list (`leaving`)
+  is not waiting, as it will never be loaded.
 - **Without either, the driver reads the decks, and that is not a job.**
   Claude screenshots djay's window alone (`screencapture -l`), so it
-  works with another app in front, alongside an add or skip. Each
+  works with another app in front, alongside a cue or skip. Each
   reading carries the time left, and the bridge reads often only around
   a song's end. Readings are ordered by when they were *seen*
   (`seenAt`), so a long job finishing late cannot undo a newer look.
@@ -1539,7 +1551,7 @@ Decisions worth knowing before changing any of it:
   ends a request as `unavailable`, which holds nothing against anyone,
   so whoever wanted it asks again; there is no "needs a hand" state to
   wait in, for Claude or for a person. A blind cue can also fail
-  silently, and would then hold one of djay's two places all night, so
+  silently, and would then hold djay's one place all night, so
   `staleCues` drops a cued request the same way once two other songs
   have started since - not counting requests cued before it, which were
   ahead of it in djay's line - counted in songs, not minutes, so the
