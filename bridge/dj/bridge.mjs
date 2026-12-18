@@ -17,19 +17,28 @@ import { SEND_TIMEOUT_MS, relayScreen } from "./screen.mjs";
  * Runs on the Mac running djay. Every few seconds it asks the app what to
  * do (`GET /api/dj/bridge`) and does it:
  *
- *   - `cue`  : load this request onto djay's idle deck, report how it went
- *              (one djay cannot find is dropped; whoever wanted it asks again)
+ *   - `cue`  : put this request in djay's line, report how it went (one
+ *              djay cannot find is dropped; whoever wanted it asks again).
+ *              Automix plays from djay's Queue, so every request is
+ *              added to the end of it; nothing is loaded onto a deck
  *   - `skip` : the song on air was voted off - press the media key's
- *              next-track, or have the driver skip if that does not take
+ *              next-track once no mix is running, or have the driver skip
+ *              if that does not take
  *   - `effects`: the couple pressed an effect in the planner - play it in
  *              djay at once, over MIDI (midi.mjs, fx.config.json)
  *
  * and tells the app what is on air whenever that changes. It reports what
  * it sees rather than what it did, so the DJ can take over at any moment
  * and the queue follows. What is on air comes from djay itself, over OSC
- * (osc.mjs), which also says which deck is idle and whether a request
- * landed; until OSC knows, from macOS's own Now Playing (nowplaying.mjs);
+ * (osc.mjs), which also says when djay has run dry and whether Automix
+ * came back on; until OSC knows, from macOS's own Now Playing (nowplaying.mjs);
  * only without either does the driver read djay's decks.
+ *
+ * When djay's Queue runs dry, Automix switches itself off, and the song
+ * on air is followed by silence. OSC shows it as the idle deck staying
+ * empty; the bridge then tells the app (which takes back what it thought
+ * djay held) and puts the next request in by adding it to the Queue and
+ * starting Automix again.
  *
  * Usage:
  *   node bridge.mjs            run the bridge
@@ -73,6 +82,8 @@ import { SEND_TIMEOUT_MS, relayScreen } from "./screen.mjs";
  *                        app whose name starts with "djay" is the wrong one
  *   DJ_CONFIG            path to the djay config (default ./djay.config.json)
  *   DJ_POLL_MS           how often to ask (default 3000)
+ *   DJ_KEEP_AUTOMIX      0 to never start Automix again when djay runs dry,
+ *                        for a DJ mixing by hand (default: start it)
  *   FAKE_SONG_SECONDS    the fake driver's song length (default 20)
  *   DJ_KEEP_AWAKE        0 to let the Mac sleep (default: keep it awake)
  */
@@ -122,7 +133,7 @@ const POLL_MS = Number(process.env.DJ_POLL_MS ?? 3000);
  * The rest of the song is read at the slow rate, which only has to catch
  * the DJ changing things by hand.
  *
- * When the time left is not known, a request waiting on the idle deck is
+ * When the time left is not known, a request first in djay's line is
  * the reason to look often instead, as before.
  */
 const WATCH_FAST_MS = Number(process.env.DJ_WATCH_FAST_SECONDS ?? 5) * 1000;
@@ -137,25 +148,41 @@ const WATCH_LEAD_MS = Number(process.env.DJ_WATCH_LEAD_SECONDS ?? 20) * 1000;
 const WATCH_OVERRUN_MS = 60 * 1000;
 /**
  * Skip again if the song is still on this long after. The media key is
- * either taken at once or not at all, so its wait is short when Now
- * Playing will show the change; without it the driver has to read the
- * decks to see the song go, which takes a look of its own. A skip by the
- * driver includes the driver finding the button.
+ * taken at once or not at all, but djay's Mix Now waits for the next
+ * phrase before it starts mixing - measured at up to ten seconds - and the
+ * song goes off air partway through the mix, so even a key that took
+ * shows nothing for a while. Without Now Playing or OSC the driver has to
+ * read the decks to see the song go, which takes a look of its own. A
+ * skip by the driver includes the driver finding the button.
  */
-const SKIP_RETRY_MS = { key: 8 * 1000, blindKey: 30 * 1000, driver: 20 * 1000 };
+const SKIP_RETRY_MS = { key: 20 * 1000, blindKey: 30 * 1000, driver: 20 * 1000 };
 const SKIP_ATTEMPTS = 3;
 /**
- * How long a request waits for a mix to finish before going to the driver
- * anyway, with no deck named. A mix takes about twenty seconds; anything
- * much longer is someone mixing by hand with both decks running, and the
- * driver can judge that for itself.
+ * How long a request waits, at most, while djay's next deck is empty and
+ * it is not yet clear whether Automix is filling it or has switched off
+ * (`queueWait` in osc.mjs). Long enough for the dry-Queue check to decide
+ * either way; past it the request is added anyway, which is still right
+ * if Automix was switched off by hand and someone starts it again.
  */
 const CUE_WAIT_MS = 60 * 1000;
 /**
- * How long after a cue the bridge waits for djay to say a deck loaded it.
- * `loaded` comes about a second and a half after the title.
+ * How long after Automix is started again the bridge waits for djay to
+ * say a deck loaded the request. `loaded` comes about a second and a half
+ * after the title.
  */
 const CUE_CHECK_MS = 6 * 1000;
+/**
+ * How long a skip waits for a mix to finish before the key is pressed
+ * anyway. Pressed during a mix, djay's Mix Now only hurries the mix along:
+ * the song coming in stays on, which is the one the floor voted off when
+ * two skips come in a row. A mix takes about twenty seconds; past this
+ * it is someone mixing by hand.
+ */
+const SKIP_WAIT_MS = 60 * 1000;
+/** After a failed attempt to start Automix again, how long before the next. */
+const RESTART_RETRY_MS = 60 * 1000;
+/** After macOS refused keystrokes, how long before a cue is tried again. */
+const KEYS_RETRY_MS = 60 * 1000;
 
 function log(...parts) {
   console.log(new Date().toISOString().slice(11, 19), ...parts);
@@ -177,7 +204,13 @@ function required(name) {
  */
 let playEffects = () => {};
 
+/** The most of a failed cue's reason the app keeps; longer is cut here too. */
+const MAX_NOTE = 500;
+
 async function api(method, body, { timeoutMs = 10_000 } = {}) {
+  if (typeof body?.note === "string" && body.note.length > MAX_NOTE) {
+    body = { ...body, note: `${body.note.slice(0, MAX_NOTE - 1)}…` };
+  }
   const base = required("WEDDING_URL").replace(/\/$/, "");
   const response = await fetch(`${base}/api/dj/bridge`, {
     method,
@@ -255,7 +288,7 @@ async function main() {
     if (allowed !== true) {
       log(
         allowed === false
-          ? "WARNING: this terminal cannot send keys or clicks, so no request can be cued. System Settings > Privacy & Security > Device Control and Data Access (Accessibility before macOS 27): turn on this terminal app, then quit and reopen it."
+          ? "WARNING: this terminal may not be allowed to send keys or clicks, and then no request can be cued. System Settings > Privacy & Security > System & App Protection Override (Accessibility before macOS 27): turn on this terminal app, then quit and reopen it."
           : `WARNING: could not check whether this terminal can send keys or clicks: ${allowed}`,
       );
     }
@@ -277,7 +310,7 @@ async function main() {
    * djay's own OSC, when it is turned on. It outranks Now Playing once it
    * knows the song on air - which it only learns when a deck loads, so
    * not for the song already playing when the bridge started - and it is
-   * what names the idle deck for a cue and checks the cue landed.
+   * what says djay has run dry, and that starting Automix again worked.
    */
   let osc = null;
   /** Whether a live source says what is on air, so job readings are not needed. */
@@ -285,7 +318,7 @@ async function main() {
   /** The newest live reading, not yet known to have reached the app. */
   let liveLatest;
   let liveFlushing = false;
-  /** A request held back while a mix finishes: { id, since }. */
+  /** A request held back while djay's next deck is empty: { id, since }. */
   let cueHeld = null;
   /** When the decks were last read, for drivers that read them on a timer. */
   let lastWatch = 0;
@@ -295,8 +328,25 @@ async function main() {
   let lastSeenAt = 0;
   /** When the song on air should end, from the time left on it; null when not known. */
   let endsAt = null;
-  /** A request is on the idle deck and has not been seen on air yet. */
+  /** A request is first in djay's line and has not been seen on air yet. */
   let awaitingAir = false;
+  /** A skip held back while a mix finishes: { id, since }. */
+  let skipHeld = null;
+  /**
+   * djay has nothing to play next (OSC: the idle deck stayed empty), so
+   * Automix has switched itself off, and the next request goes in by
+   * starting it again as well as adding it to the Queue.
+   */
+  let automixOff = false;
+  /** No cue before this: macOS refused this terminal keystrokes. */
+  let keysRefusedUntil = 0;
+  /** When the bridge saw djay run dry. */
+  let dryAt = 0;
+  /** No attempt to start Automix again before this. */
+  let restartAfter = 0;
+  /** Said once per wait, not every poll. */
+  let saidWaiting = "";
+  const keepAutomix = process.env.DJ_KEEP_AUTOMIX !== "0";
   let wasDown = false;
 
   /**
@@ -328,8 +378,8 @@ async function main() {
     log(`on air: ${onAir ? describe(onAir) : "(nothing)"}`);
     await api("POST", { type: "on_air", song: onAir });
     reported = onAir;
-    // The deck only changes over by mixing into the idle one, which is
-    // where the request was, so any change means it has come on.
+    // The song on air only changes by mixing into the next one, which
+    // is where the request was, so any change means it has come on.
     awaitingAir = false;
   }
 
@@ -371,6 +421,18 @@ async function main() {
    */
   function keySkip(song) {
     if (skips.has(song.id)) return;
+    // Mix Now during a mix only finishes the mix, and the song coming in
+    // plays on: the second of two quick skips would be lost. So the key
+    // waits until the mix is over and Automix has loaded the next song.
+    if (osc?.mixSettling()) {
+      if (skipHeld?.id !== song.id) {
+        skipHeld = { id: song.id, since: Date.now() };
+        log(`skip: ${describe(song)} waits for the mix to finish`);
+      }
+      if (Date.now() - skipHeld.since < SKIP_WAIT_MS) return;
+      log(`skip: ${describe(song)} has waited ${SKIP_WAIT_MS / 1000}s for the mix; pressing anyway`);
+    }
+    skipHeld = null;
     // With OSC knowing the song, a key that did nothing shows as no mix
     // starting, so it is retried as soon as with Now Playing.
     skips.set(song.id, { at: Date.now(), count: 1, how: native || osc?.knowsOnAir() ? "key" : "blindKey" });
@@ -396,7 +458,7 @@ async function main() {
       const tried = skips.get(ins.skip.id);
       // A mix under way is the skip taking: the song goes off air when the
       // crossfader passes halfway, which can be after the wait below.
-      const mixing = osc?.mixing() ?? false;
+      const mixing = osc?.mixSettling() ?? false;
       if (tried && !mixing && tried.count < SKIP_ATTEMPTS && Date.now() - tried.at > SKIP_RETRY_MS[tried.how]) {
         const song = ins.skip;
         return async () => {
@@ -410,77 +472,177 @@ async function main() {
         };
       }
     }
+    // macOS refused a keystroke: every cue would fail the same way, and a
+    // failed cue drops its request, so the list waits in the app instead
+    // and the bridge tries again now and then.
+    if (ins.cue && Date.now() < keysRefusedUntil) return null;
     if (ins.cue) {
       const song = ins.cue;
-      const target = cueTarget(song);
-      if (target === null) return null;
-      return async () => {
-        log(`cue: ${describe(song)}${target.deck ? ` (deck ${target.deck} is idle)` : ""}`);
-        const startedAt = Date.now();
-        const onAirDeck = osc?.onAirDeck() ?? null;
-        let result = await driver.cue(song, { deck: target.deck });
-        if (result.ok) result = await checkLanded(result, { startedAt, onAirDeck });
-        if (result.ok) log("  on the deck");
-        else log(`  not added, dropped from the queue: ${result.note}`);
-        await api(
-          "POST",
-          result.ok
-            ? { type: "cued", itemId: song.id }
-            : { type: "cue_failed", itemId: song.id, note: result.note },
-        );
-        // What was on air while it was being loaded is not the request,
-        // so this comes after reporting it.
-        await fromJob(result);
-        if (result.ok) awaitingAir = true;
-      };
+      if (automixOff) return restartJob(song);
+      if (!queueReady(song)) return null;
+      return cueJob(song);
     }
     return null;
   }
 
   /**
-   * Which deck a request should go onto, `{ deck }` with null for "let
-   * the driver judge"; or null for "not yet": OSC says a mix is under way
-   * or a deck has only just come free, and Automix is about to load its
-   * own pick onto it. Held at most CUE_WAIT_MS, then handed over anyway.
+   * Every request is added to the end of djay's Queue (⌘↩), which Automix
+   * plays from: whatever it holds as up next was taken from the Queue in
+   * the same way, so the end is the right place, and the order djay plays
+   * them is the order they were cued. Nothing is loaded onto a deck.
+   * Loading onto the idle deck was the first way in, and twice in a live
+   * test djay put back the song Automix already had there and the request
+   * was lost. No deck is touched, so a mix needs no waiting out: added as
+   * one ends, Automix pulls it onto the deck it freed.
+   *
+   * OSC cannot see the Queue, so nothing but the driver's word says it
+   * landed; one that did not is dropped by `staleCues` once two songs
+   * have started without it.
    */
-  function cueTarget(song) {
-    const target = osc ? osc.cueTarget() : { deck: null };
-    if (!target.wait) {
+  function cueJob(song) {
+    return async () => {
+      log(`cue: ${describe(song)}, into djay's Queue${song.after ? ` behind ${describe(song.after)}` : ""}`);
+      const result = await driver.cue(song);
+      if (handBack(song, result)) return;
+      if (result.ok) log("  in djay's Queue");
+      else log(`  not added, dropped from the queue: ${result.note}`);
+      await api(
+        "POST",
+        result.ok ? { type: "cued", itemId: song.id } : { type: "cue_failed", itemId: song.id, note: result.note },
+      );
+      // What was on air while it was being added is not the request, so
+      // this comes after reporting it.
+      await fromJob(result);
+      if (result.ok && !song.after) awaitingAir = true;
+    };
+  }
+
+  /**
+   * A cue macOS refused keystrokes for is not the song's fault: it stays
+   * queued in the app, and cues pause for `KEYS_RETRY_MS`.
+   */
+  function handBack(song, result) {
+    if (result.ok || !result.refused) return false;
+    keysRefusedUntil = Date.now() + KEYS_RETRY_MS;
+    log(
+      `  WARNING: macOS refused this terminal keystrokes, so ${describe(song)} stays on the list and nothing is cued for ${KEYS_RETRY_MS / 1000}s. Allow this terminal to control the Mac (System Settings > Privacy & Security > System & App Protection Override on macOS 27.3, Accessibility before macOS 27), then quit and reopen it.`,
+    );
+    return true;
+  }
+
+  /** A job-less answer to `nextJob` that says once why it is waiting. */
+  function waiting(why) {
+    if (saidWaiting !== why) log(why);
+    saidWaiting = why;
+    return null;
+  }
+
+  /**
+   * Starting Automix again, with the request in its Queue: djay had run
+   * dry and switched Automix off. Adding to the Queue does not start it;
+   * starting it loads the Queue's first song onto a deck, which OSC sees,
+   * and that is the check.
+   */
+  function restartJob(song) {
+    if (!driver.canRestart) {
+      return waiting(
+        `WARNING: djay has nothing to play next, and the ${driver.name} driver cannot start Automix: put ${describe(song)} in djay's Queue and start Automix by hand`,
+      );
+    }
+    if (Date.now() < restartAfter) return null;
+    return async () => {
+      log(`cue: ${describe(song)}, into djay's Queue, and start Automix again`);
+      const startedAt = Date.now();
+      let result = await driver.cue(song, { restart: true });
+      if (handBack(song, result)) return;
+      if (result.ok) result = await checkLanded(result, startedAt);
+      if (result.ok) {
+        automixOff = false;
+        log("  Automix is going again");
+      } else {
+        restartAfter = Date.now() + RESTART_RETRY_MS;
+        log(`  WARNING: Automix did not start (${result.note}); start it in djay by hand. Trying again in ${RESTART_RETRY_MS / 1000}s`);
+      }
+      await api(
+        "POST",
+        result.ok
+          ? { type: "cued", itemId: song.id }
+          : { type: "cue_failed", itemId: song.id, note: result.note },
+      );
+      await fromJob(result);
+      if (result.ok) awaitingAir = true;
+    };
+  }
+
+  /**
+   * Watches for djay running dry: the idle deck empty for a few seconds
+   * while the other plays. Only once the app has been told what is on air,
+   * so a request that is in fact the song playing is not taken back and
+   * cued a second time. Cleared by a successful restart, or by anything
+   * loading onto a deck since - the DJ fixing it by hand. Not by the
+   * idle deck merely stopping looking empty: once the last song ends
+   * nothing is playing, which is not the same as having a next song.
+   */
+  function watchForDryQueue() {
+    if (!osc || !keepAutomix || busy) return;
+    if (automixOff) {
+      if (osc.loadsSince(dryAt).length === 0) return;
+      log("djay has a next song again");
+      automixOff = false;
+    }
+    if (!osc.nothingNext() || !osc.knowsOnAir() || liveLatest === undefined || !sameAir(liveLatest.onAir, reported)) {
+      return;
+    }
+    automixOff = true;
+    dryAt = Date.now();
+    restartAfter = 0;
+    log("WARNING: djay has nothing to play after this song: its Queue ran dry and Automix switched itself off. Starting it again with the next request.");
+    api("POST", { type: "automix_stopped" }).catch((error) => {
+      automixOff = false;
+      log(`could not tell the app djay ran dry: ${error.message}`);
+    });
+  }
+
+  /**
+   * Whether a request can be added now, or waits: djay's next deck is
+   * empty, and until it fills (Automix was only loading) or stays empty
+   * (Automix switched off, and `watchForDryQueue` takes over) adding to
+   * the Queue might be played or might not. Held at most CUE_WAIT_MS.
+   */
+  function queueReady(song) {
+    const wait = osc?.queueWait() ?? null;
+    if (wait === null) {
       cueHeld = null;
-      return target;
+      return true;
     }
     const now = Date.now();
     if (cueHeld?.id !== song.id) {
       cueHeld = { id: song.id, since: now };
-      log(`cue: ${describe(song)} waits: ${target.wait}`);
+      log(`cue: ${describe(song)} waits: ${wait}`);
     }
-    if (now - cueHeld.since < CUE_WAIT_MS) return null;
-    log(`cue: ${describe(song)} has waited ${CUE_WAIT_MS / 1000}s; the driver will pick the deck`);
+    if (now - cueHeld.since < CUE_WAIT_MS) return false;
+    log(`cue: ${describe(song)} has waited ${CUE_WAIT_MS / 1000}s; adding it to the Queue anyway`);
     cueHeld = null;
-    return { deck: null };
+    return true;
   }
 
   /**
-   * Whether djay says a deck loaded something once the driver said it
-   * had. A cue that changed nothing - the keystroke driver cannot see, and
-   * Claude can misjudge - is a failed cue, and the request is dropped now
-   * rather than two songs later. The title is not compared: the catalogue
-   * djay searches and the one guests pick from spell songs differently,
-   * and a typed request may not spell it at all.
+   * Whether djay says a deck loaded something once Automix was started
+   * again: starting it loads the Queue's first song, so a start that
+   * changed nothing is a failed one. The title is not compared: the
+   * catalogue djay searches and the one guests pick from spell songs
+   * differently, and a typed request may not spell it at all.
    */
-  async function checkLanded(result, { startedAt, onAirDeck }) {
+  async function checkLanded(result, startedAt) {
     if (!osc?.live()) return result;
     const deadline = Date.now() + CUE_CHECK_MS;
     let loads = [];
     for (;;) {
       loads = osc.loadsSince(startedAt);
-      if (loads.some((load) => load.deck !== onAirDeck) || Date.now() > deadline) break;
+      if (loads.length > 0 || Date.now() > deadline) break;
       await new Promise((resolve) => setTimeout(resolve, 250));
     }
-    if (onAirDeck !== null && loads.some((load) => load.deck === onAirDeck)) {
-      log(`  WARNING: deck ${onAirDeck}, the one on air, loaded a track during the cue`);
-    }
-    const landed = loads.filter((load) => load.deck !== onAirDeck).at(-1);
+    const landed = loads.at(-1);
     if (!landed) {
       return { ...result, ok: false, note: "djay's decks show nothing new loaded" };
     }
@@ -606,9 +768,12 @@ async function main() {
       }
 
       if (ins.skip) keySkip(ins.skip);
+      else skipHeld = null;
+      watchForDryQueue();
       const job = busy ? null : nextJob(ins);
       if (job) {
         busy = true;
+        saidWaiting = "";
         job()
           .catch((error) => log(`error: ${error.message}`))
           .finally(() => {

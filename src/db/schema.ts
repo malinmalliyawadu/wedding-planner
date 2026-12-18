@@ -698,7 +698,8 @@ export const djQueueItems = pgTable(
     /**
      * Who asked: a household through its invitation link, or a phone
      * through the venue's QR code (see `Asker` in dj-queue.ts). Both null
-     * for the couple, or a song the DJ played unasked.
+     * for the couple, a song the DJ played unasked, or one the bridge
+     * took from the reply cards (`fromReplyCards`).
      */
     householdId: integer("household_id").references(() => households.id, {
       onDelete: "set null",
@@ -711,6 +712,12 @@ export const djQueueItems = pgTable(
      * The bridge presses Skip as soon as it is on air.
      */
     skipRequested: boolean("skip_requested").notNull().default(false),
+    /**
+     * Added by the app itself when nothing else was waiting, from the
+     * songs households asked for on their reply cards: djay plays from
+     * its Queue and stops when that runs dry (see `needsFallback`).
+     */
+    fromReplyCards: boolean("from_reply_cards").notNull().default(false),
     /** Why the bridge (or Claude) could not cue it, in their words. */
     note: text("note"),
     createdAt: timestamp("created_at", { withTimezone: true })

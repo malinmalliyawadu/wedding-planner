@@ -7,9 +7,12 @@ import {
   QUEUE_STATUSES,
   SKIP_GAP_MS,
   checkRequest,
+  cueAfter,
   doorOf,
   floorIsOpen,
   isAsker,
+  needsFallback,
+  pickFallback,
   nextToCue,
   planOnAir,
   removal,
@@ -336,6 +339,77 @@ describe("nextToCue", () => {
   it("has nothing to cue when nothing is waiting", () => {
     expect(nextToCue([item({ title: "On", status: "playing" })], [], 5)).toBeNull();
   });
+
+  it("hands djay a second request while it holds one", () => {
+    expect(CUE_DEPTH).toBe(2);
+    const held = item({ title: "Held", status: "cued", cuedAt: minutes(0) });
+    const waiting = item({ title: "Waiting" });
+    expect(nextToCue([held, waiting], [], 5)?.id).toBe(waiting.id);
+  });
+});
+
+describe("needsFallback", () => {
+  it("wants a reply-card song when nothing is waiting and djay has room", () => {
+    expect(needsFallback([item({ title: "On", status: "playing" })], [], 5)).toBe(true);
+    expect(needsFallback([item({ title: "Held", status: "cued", cuedAt: minutes(0) })], [], 5)).toBe(true);
+  });
+
+  it("leaves it while a guest's request is waiting", () => {
+    expect(needsFallback([item({ title: "Waiting" })], [], 5)).toBe(false);
+  });
+
+  it("counts a waiting song the floor has voted off as nothing waiting", () => {
+    const off = item({ title: "Voted off" });
+    expect(needsFallback([off], many(down, off.id, 2), 2)).toBe(true);
+  });
+
+  it("leaves it while djay holds as many as it takes", () => {
+    const held = Array.from({ length: CUE_DEPTH }, (_, i) =>
+      item({ title: `Held ${i}`, status: "cued", cuedAt: minutes(i) }),
+    );
+    expect(needsFallback(held, [], 5)).toBe(false);
+  });
+});
+
+describe("pickFallback", () => {
+  const entries = [
+    { title: "Dancing Queen", artist: "ABBA" },
+    { title: "Jai Ho!", artist: "A. R. Rahman" },
+    { title: "Valerie", artist: "Amy Winehouse" },
+  ];
+  const row = (title: string, artist: string | null) => ({ title, artist, songKey: songKey(title, artist) });
+
+  it("takes the most asked for that has not been on", () => {
+    expect(pickFallback(entries, [])?.title).toBe("Dancing Queen");
+    expect(pickFallback(entries, [row("Dancing Queen", "ABBA")])?.title).toBe("Jai Ho!");
+  });
+
+  it("knows a song the DJ played under djay's spelling of the credits", () => {
+    const played = [row("Dancing Queen", "ABBA"), row("Jai Ho!", "A.R. Rahman & The Pussycat Dolls")];
+    expect(pickFallback(entries, played)?.title).toBe("Valerie");
+  });
+
+  it("has nothing once every song has been on", () => {
+    expect(pickFallback(entries, entries.map((e) => row(e.title, e.artist)))).toBeNull();
+    expect(pickFallback([], [])).toBeNull();
+  });
+});
+
+describe("cueAfter", () => {
+  it("sends a request to the front when djay holds none", () => {
+    expect(cueAfter([item({ title: "On", status: "playing" }), item({ title: "Waiting" })])).toBeNull();
+  });
+
+  it("puts a request behind the one djay already holds", () => {
+    const held = item({ title: "Held", status: "cued", cuedAt: minutes(2) });
+    expect(cueAfter([item({ title: "Waiting" }), held])?.id).toBe(held.id);
+  });
+
+  it("names the request cued first, which is the one djay plays next", () => {
+    const second = item({ title: "Second", status: "cued", cuedAt: minutes(5) });
+    const first = item({ title: "First", status: "cued", cuedAt: minutes(1) });
+    expect(cueAfter([second, first])?.id).toBe(first.id);
+  });
 });
 
 describe("transition", () => {
@@ -357,13 +431,16 @@ describe("transition", () => {
     ["queued", "voted_down", "skipped"],
     ["cued", "voted_down", null],
     ["playing", "voted_down", null],
+    ["cued", "returned", "queued"],
+    ["queued", "returned", null],
+    ["playing", "returned", null],
   ];
   it.each(cases)("%s --%s--> %s", (from, event, to) => {
     expect(transition(from as QueueItem["status"], event)).toBe(to);
   });
 
   it("never revives a finished song", () => {
-    const events: QueueEvent[] = ["cued", "cue_failed", "started", "ended", "removed", "voted_down"];
+    const events: QueueEvent[] = ["cued", "cue_failed", "returned", "started", "ended", "removed", "voted_down"];
     for (const status of ["played", "skipped", "removed", "unavailable"] as const) {
       for (const event of events) expect(transition(status, event)).toBeNull();
     }
@@ -523,6 +600,30 @@ describe("staleCues", () => {
     const cued = item({ title: "Next", status: "cued", cuedAt: minutes(1) });
     const before = item({ title: "Before", status: "played", startedAt: minutes(0), endedAt: minutes(2) });
     expect(staleCues([cued, before])).toEqual([]);
+  });
+
+  it("does not count the request cued before it, which djay plays first", () => {
+    const first = item({ title: "First", status: "played", cuedAt: minutes(0), startedAt: minutes(2), endedAt: minutes(5) });
+    const second = item({ title: "Second", status: "cued", cuedAt: minutes(1) });
+    const lined = item({ title: "Lined up", status: "playing", startedAt: minutes(5) });
+    expect(staleCues([first, second, lined])).toEqual([]);
+  });
+
+  it("still gives up on the second request once two others have come on", () => {
+    const first = item({ title: "First", status: "played", cuedAt: minutes(0), startedAt: minutes(2), endedAt: minutes(5) });
+    const second = item({ title: "Second", status: "cued", cuedAt: minutes(1) });
+    const a = item({ title: "A", status: "played", startedAt: minutes(5), endedAt: minutes(8) });
+    const b = item({ title: "B", status: "playing", startedAt: minutes(8) });
+    expect(staleCues([first, second, a, b])).toEqual([second.id]);
+  });
+
+  it("counts a request cued after it as a stranger", () => {
+    // Cued later means behind it in djay's line: if that one comes on
+    // first, this one was not where the bridge thought.
+    const cued = item({ title: "Next", status: "cued", cuedAt: minutes(1) });
+    const later = item({ title: "Later", status: "played", cuedAt: minutes(2), startedAt: minutes(3), endedAt: minutes(6) });
+    const b = item({ title: "B", status: "playing", startedAt: minutes(6) });
+    expect(staleCues([cued, later, b])).toEqual([cued.id]);
   });
 
   it("only looks at songs that are still cued", () => {

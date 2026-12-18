@@ -5,6 +5,7 @@ import {
   isBridgeConfigured,
   recordBridgeEffects,
   recordOnAir,
+  returnCues,
   verifyBridgeToken,
 } from "@/lib/dj-floor";
 import { MAX_EFFECTS, isEffectName } from "@/lib/dj-effects";
@@ -12,12 +13,16 @@ import { parseScreenFrame } from "@/lib/dj-screen";
 import { relayFrame, screenRelay } from "@/lib/dj-screen-relay";
 import { MAX_SONG_TEXT } from "@/lib/songs";
 
+/** How much of the bridge's reason for a failed cue is kept. */
+const MAX_NOTE = 500;
+
 /**
  * The DJ laptop's line to the queue.
  *
  * A script on the Mac running djay Pro (`bridge/dj/`) polls this every
- * few seconds. `GET` answers what to do: hand djay the next request,
- * press Skip, or play an effect the couple pressed. `POST` reports
+ * few seconds. `GET` answers what to do: put the next request in djay's
+ * line (and behind which one), press Skip, or play an effect the couple
+ * pressed. `POST` reports
  * what happened and answers with the next instructions, so a busy
  * moment costs one round trip rather than two.
  *
@@ -50,8 +55,18 @@ const report = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("cue_failed"),
     itemId: z.number().int().positive(),
-    note: z.string().trim().max(500).nullable().optional(),
+    // Cut down rather than refused: a refused report leaves the request
+    // queued, and the bridge would try the same song again and again.
+    note: z
+      .string()
+      .trim()
+      .transform((note) => note.slice(0, MAX_NOTE))
+      .nullable()
+      .optional(),
   }),
+  // djay switched Automix off (its Queue ran dry): whatever was cued is
+  // not in djay any more and goes back to the list.
+  z.object({ type: z.literal("automix_stopped") }),
   // djay's decks for the lyrics screen (dj-screen-relay.ts), stamped in
   // the app's clock; null until the bridge has measured it.
   z.object({ type: z.literal("screen"), at: z.number().finite().nullable(), frame: z.unknown() }),
@@ -116,6 +131,8 @@ export async function POST(request: Request) {
     );
   } else if (event.type === "effects") {
     await recordBridgeEffects(event.names);
+  } else if (event.type === "automix_stopped") {
+    await returnCues();
   } else if (event.type === "cued") {
     accepted = await applyEvent(event.itemId, "cued");
   } else {

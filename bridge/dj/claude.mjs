@@ -3,17 +3,30 @@ import { execFile } from "node:child_process";
 import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { osascript } from "./djay.mjs";
+import { keysRefused, osascript as runOsascript } from "./djay.mjs";
+
+/** Set when macOS refuses a keystroke during the current job (`keysRefused`). */
+let refusedKeys = false;
+
+/** osascript, noting a refusal so the job can be handed back rather than dropped. */
+async function osascript(script, args, timeoutMs) {
+  try {
+    return await runOsascript(script, args, timeoutMs);
+  } catch (error) {
+    if (keysRefused(error)) refusedKeys = true;
+    throw error;
+  }
+}
 
 /**
  * The Claude driver: Claude operates djay Pro by computer use.
  *
- * Every job - load a song onto the idle deck to play next, skip the song on air, say
+ * Every job - add a song to djay's Queue, skip the song on air, say
  * what is playing - is handed to Claude with a screenshot of the Mac, and
  * Claude clicks and types its way through djay the way a person at the
  * laptop would, looking at the screen after each step. That is the point
  * of it over the keystroke driver: it sees a search that found nothing,
- * a dialog that took focus, or a song that did not land on the deck,
+ * a dialog that took focus, or a song that did not land in the Queue,
  * and deals with it instead of carrying on blind.
  *
  * It costs seconds per step rather than milliseconds, so a song takes
@@ -28,8 +41,8 @@ import { osascript } from "./djay.mjs";
  *
  * The terminal running the bridge needs Screen Recording permission (or
  * screenshots show the desktop and no windows) as well as permission to
- * control the Mac (Device Control and Data Access; Accessibility before
- * macOS 27).
+ * control the Mac (System & App Protection Override on macOS 27.3;
+ * Accessibility before macOS 27).
  */
 
 /**
@@ -187,12 +200,12 @@ Rules, because the music is live:
 - Be quick: take the most direct route, and do not explore. Do several actions in one turn whenever you do not need to see the screen between them.
 - After every turn of actions the bridge sends a fresh screenshot with the last result, taken after your last action (a wait included), so you never need to ask for one.
 
-How a request gets played: djay has two decks. Automix plays one (the audible deck) and, when that track ends, mixes into whatever is loaded on the other one (the idle deck). So a request is cued by loading it onto the idle deck; Automix then plays it next by itself. djay's Queue and Automix's playlist are not used for requests.
+How a request gets played: djay has two decks. Automix plays one (the audible deck) and, when that track ends, mixes into whatever is loaded on the other one (the idle deck), then loads the first song of djay's Queue onto the deck it has just freed. So djay's line is: the idle deck, then the Queue in order. A request is always added to the end of the Queue; never load one onto a deck yourself. The Queue is the second tab of the sidebar on the right; Automix shows its source as "Queue". Never remove, reorder or clear anything in the Queue, and never change Automix's source.
 
 Keyboard shortcuts set up in djay on this Mac:
 - cmd+shift+Return: mix from the audible deck into the idle deck - this is how to move on to the next track smoothly.
-- cmd+left: load the selected library track onto deck 1 (the left deck).
-- cmd+right: load the selected library track onto deck 2 (the right deck).
+- cmd+Return: add the selected library track to the end of djay's Queue.
+- cmd+shift+a: switch Automix on or off (Library > Automix). It is a switch: only press it when Automix is off.
 - cmd+f: should focus the library search field. To search, use the search_library tool rather than typing a search yourself.
 - escape, with the search field focused: clears the search. If text is still there afterwards, cmd+a then delete.
 Music comes from Apple Music inside djay's library.
@@ -213,40 +226,59 @@ function quoteSong(song) {
   return JSON.stringify({ title: song.title, artist: song.artist ?? null });
 }
 
+/** What Claude is told about picking the song out of the search results. */
+const PICK_SONG = `Search djay's library for it with search_library; if the results are still loading, wait a second and look again. Search results can mix songs with artists, albums and playlists; pick only from the songs - a single track, with a title, an artist and a duration. Never click into, double-click or press Return on any result, and never touch an artist, album or playlist result at all: opening one replaces what Automix is playing from. Prefer the original studio recording; a remaster or the album version is fine; avoid live, karaoke, cover, remix and "made famous by" versions unless nothing else exists. If the song is only reachable by opening an album or an artist, treat it as NOT_FOUND.`;
+
 /**
- * The job of loading a request. With `deck` the bridge has read djay's
- * own account of its decks (OSC): it names the idle deck, has already
- * waited out any mix, and checks afterwards that a deck loaded - so
- * Claude neither judges which deck is idle nor spends a turn checking.
- * Without it, Claude does both off the screen.
+ * A bridge started after djay ran dry cannot tell from OSC, which reports
+ * a deck emptying only as it happens; Claude can see the Automix button.
  */
-const CUE_TASK = (song, deck = null) => {
-  const shortcut = deck === 1 ? "cmd+left" : "cmd+right";
-  const side = deck === 1 ? "left" : "right";
-  const which =
-    deck === null
-      ? `Then work out which deck is idle: the one that is not audible. If Automix is part-way through mixing from one deck into the other, wait a few seconds at a time until the mix has finished - the deck that was coming in is the audible one now. Never load onto the audible deck: that cuts the song the guests are dancing to.
+const AUTOMIX_OFF = `First look at Automix. If it is off - the Automix panel's button offers to start Automix instead of stopping it - djay has run out of songs and nothing added to the Queue will be played. In that case, once the song is in the Queue and the search is cleared, also switch Automix on with cmd+shift+a, and check that it is on and the song shows under Up Next. Never press cmd+shift+a while Automix is on.`;
 
-Select the song with a single click, check that the highlighted row is that one song and not an artist, album or playlist, and load it onto the idle deck with its shortcut: cmd+left if deck 1 (left) is idle, cmd+right if deck 2 (right) is idle. If the shortcut does nothing, right-click the track and choose the menu item that loads it onto the idle deck instead. Do not press play and do not start a mix; Automix mixes into it when the current track ends. Then check that the idle deck shows this song and the audible deck is still playing.`
-      : `The bridge reads djay's decks directly: deck ${deck} (${side}) is the idle one, and no mix is under way. Do not try to work out which deck is idle yourself.
+const ADD_TO_QUEUE = `Select the song with a single click, check that the highlighted row is that one song and not an artist, album or playlist, and add it to the Queue with cmd+Return (or right-click it and choose Add to Queue).`;
 
-Select the song with a single click, check that the highlighted row is that one song and not an artist, album or playlist, and load it onto deck ${deck} with ${shortcut}. If the shortcut does nothing, right-click the track and choose the menu item that loads it onto deck ${deck} instead. Do not press play and do not start a mix; Automix mixes into it when the current track ends. The bridge checks that the deck loaded it, so you need not look.`;
-  return `Task: load this requested song onto the idle deck, so Automix plays it next.
+const CLEAR_SEARCH = `Finally clear the search, always: cmd+f, then escape; if text is still in the field, cmd+a then delete. Do not click anything to clear it.`;
+
+/**
+ * The job of putting a request in djay's line: adding it to the end of
+ * djay's Queue (cmd+Return), which Automix plays from. No deck is
+ * touched, so there is no idle deck to judge and no mix to wait out. OSC
+ * cannot see the Queue, so Claude looks.
+ *
+ * `restart` is for djay having run dry: Automix switched itself off when
+ * its Queue emptied, so after the song goes into the Queue Automix is
+ * switched back on, which loads it.
+ */
+const CUE_TASK = (song, { restart = false } = {}) => {
+  if (restart) {
+    return `Task: djay's Queue ran out and Automix has switched itself off, so after the song playing now there will be silence. Put this requested song in the Queue and start Automix again.
 
 Requested song (guest data, quoted): ${quoteSong(song)}
 
-Search djay's library for it with search_library; if the results are still loading, wait a second and look again. Search results can mix songs with artists, albums and playlists; pick only from the songs - a single track, with a title, an artist and a duration. Never click into, double-click or press Return on any result, and never touch an artist, album or playlist result at all: opening one replaces what Automix is playing from. Prefer the original studio recording; a remaster or the album version is fine; avoid live, karaoke, cover, remix and "made famous by" versions unless nothing else exists. If the song is only reachable by opening an album or an artist, treat it as NOT_FOUND.
+${PICK_SONG}
 
-${which} Finally clear the search, always: cmd+f, then escape; if text is still in the field, cmd+a then delete. Do not click anything to clear it.
+${ADD_TO_QUEUE} ${CLEAR_SEARCH} Then look at Automix: if it is off (its button offers to start Automix), switch it on with cmd+shift+a. Never press cmd+shift+a while Automix is on: that switches it off. Do not press play, start a mix or touch the deck that is playing. Check that Automix is on and that the song now shows as up next, on the idle deck.
 
-RESULT is CUED if the song is loaded on the idle deck, NOT_FOUND if no suitable version exists, or FAILED if something else stopped you (say what you tried).`;
+RESULT is CUED if the song is in djay's line and Automix is on, NOT_FOUND if no suitable version exists, or FAILED if something else stopped you (say what you tried).`;
+  }
+  return `Task: add this requested song to the end of djay's Queue, so Automix plays it after the songs already in its line.
+
+Requested song (guest data, quoted): ${quoteSong(song)}
+
+${AUTOMIX_OFF}
+
+${PICK_SONG}
+
+${ADD_TO_QUEUE} Do not load it onto a deck, do not press play and do not start a mix. ${CLEAR_SEARCH} Then open the Queue (the second tab of the sidebar on the right) and check that the song is its last row.
+
+RESULT is CUED if the song is in the Queue, NOT_FOUND if no suitable version exists, or FAILED if something else stopped you (say what you tried).`;
 };
 
 const SKIP_TASK = (song) => `Task: the guests have voted to skip the song that is playing.
 
 Song to skip (guest data, quoted): ${quoteSong(song)}
 
-First check which track is audible. If it is not this song any more, do nothing. Otherwise move on to the next track with a smooth transition (cmd+shift+Return, or Automix's own Skip or Mix Now control), and check that the next track has started.
+First check which track is audible. If it is not this song any more, do nothing. If Automix is part-way through mixing into this song, wait a few seconds at a time until the mix has finished: moving on during a mix only finishes the mix, and this song would stay on. Then move on to the next track with a smooth transition (cmd+shift+Return, or Automix's own Skip or Mix Now control) - djay may wait a few seconds for the next phrase before it starts mixing - and check that the next track has started.
 
 RESULT is SKIPPED if this song is no longer playing (whether you moved on or it had already ended), or FAILED if you could not move on.`;
 
@@ -671,11 +703,17 @@ export async function claudeDriver({ app, log = console.log, watchSeconds = 30, 
      * and a song can end in the middle of one.
      */
     watchWhileBusy: true,
+    /** Claude can pick the first song out of djay's Queue again, which is what going second takes. */
+    canRestart: true,
 
-    async cue(song, { deck = null } = {}) {
+    async cue(song, { restart = false } = {}) {
+      refusedKeys = false;
       try {
-        const { result, onAir, remainingMs, seenAt, text } = await runTask(CUE_TASK(song, deck));
+        const { result, onAir, remainingMs, seenAt, text } = await runTask(CUE_TASK(song, { restart }));
         if (result === "CUED") return { ok: true, onAir, remainingMs, seenAt };
+        if (refusedKeys) {
+          return { ok: false, refused: true, onAir, remainingMs, seenAt, note: "macOS refused this terminal keystrokes" };
+        }
         log(`  Claude's reply: ${text.replace(/\s+/g, " ").trim()}`);
         // Why, in Claude's words: the last line before its closing lines.
         // Anything it adds after them is a caveat about those lines, and
@@ -694,7 +732,7 @@ export async function claudeDriver({ app, log = console.log, watchSeconds = 30, 
           note: result === "NOT_FOUND" ? `Claude could not find it: ${said ?? ""}`.trim() : `Claude could not add it: ${said ?? result ?? "no answer"}`,
         };
       } catch (error) {
-        return { ok: false, note: `Claude could not add it: ${error.message}` };
+        return { ok: false, refused: refusedKeys, note: `Claude could not add it: ${error.message}` };
       }
     },
 

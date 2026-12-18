@@ -5,8 +5,9 @@ import { readFile } from "node:fs/promises";
  * The djay Pro driver: macOS accessibility, through `osascript`.
  *
  * djay has no API and no AppleScript dictionary, so this does what a
- * person at the laptop would - focus the search, paste the song, load the
- * top result onto the idle deck, press Skip - as System Events key
+ * person at the laptop would - focus the search, paste the song, add the
+ * top result to djay's Queue (and, when djay ran dry, start Automix),
+ * press Skip - as System Events key
  * presses and clicks. Every step comes from `djay.config.json`, because
  * the right ones depend on djay's version and on how its keyboard
  * shortcuts are set up on this Mac, and finding them is a job for the
@@ -18,8 +19,8 @@ import { readFile } from "node:fs/promises";
  * a quote in it is just a title.
  *
  * The terminal running the bridge needs permission to control the Mac
- * (System Settings > Privacy & Security > Device Control and Data Access
- * on macOS 27, Accessibility before it), or every step fails with "not
+ * (System Settings > Privacy & Security > System & App Protection Override
+ * on macOS 27.3, Accessibility before macOS 27), or every step fails with "not
  * allowed to send keystrokes". `canControl` checks at startup.
  */
 
@@ -60,17 +61,8 @@ function using(step) {
  * One config step as AppleScript, inside `tell process <app>`. `{query}`
  * in a paste step becomes argv item 1.
  */
-function compileStep(step, app, { deck = null } = {}) {
+function compileStep(step, app) {
   if (step.activate) return `tell application ${literal(app)} to activate\ndelay 0.3`;
-  if (step.load !== undefined) {
-    // The idle deck comes from djay's OSC, read by the bridge; there is no
-    // way to tell it blind, and loading onto the deck on air cuts the song.
-    if (step.load !== "idle") throw new Error(`"load" can only be "idle" in djay.config.json`);
-    if (deck !== 1 && deck !== 2) {
-      throw new Error("cannot tell which deck is idle: turn on OSC in djay (Settings > Advanced)");
-    }
-    return `key code ${deck === 1 ? KEY_CODES.left : KEY_CODES.right} using {command down}`;
-  }
   if (step.delay !== undefined) return `delay ${Number(step.delay)}`;
   if (step.keystroke !== undefined) return `keystroke ${literal(step.keystroke)}${using(step)}`;
   if (step.key !== undefined) {
@@ -122,6 +114,15 @@ function compile(steps, app, context = {}) {
   ].join("\n");
 }
 
+/**
+ * Whether an error is macOS refusing this terminal keystrokes: it has no
+ * permission to control the Mac. Every cue fails the same way until that
+ * is fixed, so a cue refused like this is handed back rather than dropped.
+ */
+export function keysRefused(error) {
+  return /not allowed to send keystrokes|not allowed assistive access|\(-?1002\)|\(-1719\)/i.test(String(error?.message ?? error));
+}
+
 export function osascript(script, args = [], timeoutMs = 30_000) {
   return new Promise((resolve, reject) => {
     const child = execFile("osascript", ["-", ...args], { timeout: timeoutMs }, (error, stdout, stderr) => {
@@ -154,14 +155,16 @@ export async function djayDriver(configPath) {
   return {
     name: `djay (${app})`,
     canReadDecks: Boolean(config.nowPlaying),
+    /** Starting Automix again when djay ran dry: the `restart` steps. */
+    canRestart: Array.isArray(config.restart),
 
-    async cue(song, { deck = null } = {}) {
+    async cue(song, { restart = false } = {}) {
       const query = [song.title, song.artist].filter(Boolean).join(" ");
       try {
-        await osascript(compile(config.cue, app, { deck }), [query]);
+        await osascript(compile(restart ? config.restart : config.cue, app), [query]);
         return { ok: true };
       } catch (error) {
-        return { ok: false, note: `The bridge could not add it: ${error.message}` };
+        return { ok: false, refused: keysRefused(error), note: `The bridge could not add it: ${error.message}` };
       }
     },
 
@@ -306,7 +309,7 @@ export function probe(app = "djay Pro", { maxDepth = 14, maxNodes = 4000, rowsPe
 const NO_WINDOWS = [
   "djay is running, but macOS is not showing this script any of its windows.",
   "Almost always: the app you ran this from has no permission to control the Mac.",
-  "System Settings > Privacy & Security > Device Control and Data Access (Accessibility",
+  "System Settings > Privacy & Security > System & App Protection Override (Accessibility",
   "before macOS 27): turn on the terminal you are",
   "using (Terminal, iTerm, Warp, VS Code...), then quit it completely and reopen it.",
   "Otherwise: make sure djay has a window open and it is not minimised.",

@@ -13,6 +13,7 @@ import {
   lastEffectPress,
   loadQueue,
   recentHistory,
+  replyCardFallback,
   type QueueRow,
 } from "@/lib/dj-floor";
 import { parseAutoExcluded, parseBackdropChoice } from "@/lib/dj-backdrops";
@@ -73,7 +74,9 @@ export default async function DanceFloorAdminPage() {
       ? (names.get(item.householdId) ?? "A household")
       : item.phoneKey !== null
         ? "A phone, from the QR code"
-        : "You / the DJ";
+        : item.fromReplyCards
+          ? "The reply cards"
+          : "You / the DJ";
 
   const shareUrl = floor.shareCode ? danceShareUrl(await requestOrigin(), floor.shareCode) : null;
   const shareSvg = shareUrl
@@ -88,11 +91,17 @@ export default async function DanceFloorAdminPage() {
 
   const skipVotes = tally(votes, "skip");
   const playing = items.find((item) => item.status === "playing") ?? null;
-  const cued = items.filter((item) => item.status === "cued").sort((a, b) => a.id - b.id);
+  // In the order djay was given them, which is the order it plays them.
+  const cued = items
+    .filter((item) => item.status === "cued")
+    .sort((a, b) => (a.cuedAt?.getTime() ?? 0) - (b.cuedAt?.getTime() ?? 0) || a.id - b.id);
   const waiting = upcoming(items, votes);
 
   const bridge = bridgeHealth(floor);
   const now = new Date();
+  // What keeps djay going when nobody is asking: once these run out too,
+  // djay's Queue empties and the music stops after the song on air.
+  const fallbackLeft = waiting.length === 0 && (await replyCardFallback(now)) !== null;
 
   return (
     <>
@@ -121,8 +130,9 @@ export default async function DanceFloorAdminPage() {
             votes.
           </p>
           <p>
-            The bridge on the DJ laptop hands djay Pro one request at a time,
-            and presses Skip when enough guests vote the playing song off. The
+            The bridge on the DJ laptop keeps the next two requests in djay
+            Pro&rsquo;s queue, and presses Skip when enough guests vote the
+            playing song off. The
             same number of down votes takes a waiting song off the list, if
             they outnumber its up votes.
           </p>
@@ -299,14 +309,14 @@ export default async function DanceFloorAdminPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-hairline">
-                  {cued.map((item) => (
+                  {cued.map((item, index) => (
                     <tr key={item.id} className="group">
                       <td className="px-4 py-2.5 text-ink">
                         <div className="flex items-center gap-3">
                           <Cover url={item.coverUrl} className="size-8" />
                           <span>
                             {describeSong(item)}{" "}
-                            <Chip tone="fern">in djay</Chip>
+                            <Chip tone="fern">{index === 0 ? "next in djay" : "then, in djay"}</Chip>
                             {item.skipRequested && <Chip tone="madder">will skip</Chip>}
                           </span>
                         </div>
@@ -358,6 +368,15 @@ export default async function DanceFloorAdminPage() {
                 </tbody>
               </table>
             </div>
+          )}
+          {waiting.length === 0 && (
+            // djay plays from its own Queue, and turns Automix off when that
+            // runs out: the song on air finishes and then there is silence.
+            <p className={`mt-2 max-w-[70ch] text-sm ${fallbackLeft ? "text-ink-faint" : "text-madder"}`}>
+              {fallbackLeft
+                ? "When nobody is asking, djay is given the reply cards’ songs one at a time, most asked for first."
+                : "Every song from the reply cards has been on tonight. When djay runs out of songs it stops after the one on air, so add some yourselves."}
+            </p>
           )}
         </section>
 

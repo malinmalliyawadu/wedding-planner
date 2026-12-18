@@ -1,0 +1,1 @@
+ALTER TABLE "dj_queue_items" ADD COLUMN "from_reply_cards" boolean DEFAULT false NOT NULL;

@@ -532,10 +532,11 @@ couple run it all from that page. The QR code opens `/i/dance/<code>`,
 under `/i` like everything else a guest loads, so the public router
 needs nothing new for it. "Replace the code" on that page retires every
 printed copy at once.
-The bridge is a small Node script on the Mac running djay that hands
-djay one request at a time and presses Skip when the floor votes a song
-off. `bridge/dj/README.md` covers the laptop end, including calibrating
-it against djay.
+The bridge is a small Node script on the Mac running djay that keeps
+the next two requests in djay's Queue (Automix plays from it) and
+presses Skip when the floor votes a song off. `bridge/dj/README.md`
+covers the laptop end, including setting Automix to play from the Queue
+and calibrating the bridge against djay.
 
 1. Set `DJ_BRIDGE_TOKEN` (step 3) to something long and random and
    redeploy. The route answers `503` until it is set, and `401` to

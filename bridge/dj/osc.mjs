@@ -63,14 +63,20 @@ const SEGMENT_AFTER_DOWNBEAT_BEATS = 0.15;
 /** djay has gone quiet (OSC turned off, or djay quit) after this long without a packet. */
 const LIVE_WINDOW_MS = 3000;
 /**
- * How long a deck must have been stopped, and how long since it last
- * loaded anything, before a request may go onto it. Automix loads its own
- * next track onto the deck a mix has just freed; a request loaded in the
- * same second could land first and be replaced.
+ * How long after a mix djay is still settling: Automix loads the Queue's
+ * next song onto the deck the mix freed, and the app may not yet have
+ * heard which song came in. A skip waits it out (`mixSettling`).
  */
 const SETTLE_MS = 3000;
-/** The decks the load shortcuts reach (cmd+left, cmd+right). */
+/** The two decks Automix mixes between. */
 const LOADABLE = [1, 2];
+/**
+ * How long the deck that is not on air may sit empty while the other plays
+ * before djay is taken to have nothing to play next. Automix fills the
+ * deck a mix frees from its Queue within half a second; when the Queue
+ * has run dry it switches itself off instead, and the deck stays empty.
+ */
+const NOTHING_NEXT_MS = 5000;
 
 // ---------------------------------------------------------------------------
 // The wire format.
@@ -183,8 +189,6 @@ function emptyDeck(number) {
     announcedSegment: undefined,
     /** When the playback time last moved. */
     movedAt: 0,
-    /** When djay said it stopped. */
-    stoppedAt: 0,
     /** When it last finished loading a track. */
     loadedAt: 0,
     /** Every finished load: { title, artist, at }. */
@@ -235,6 +239,8 @@ export function createDecks() {
   let positionsAt = -Infinity;
   /** The deck last judged on air, which keeps it through a pause. */
   let onAirNumber = null;
+  /** When two loadable decks were last both playing: the tail of the latest mix. */
+  let mixSeenAt = -Infinity;
 
   const deck = (number) => {
     if (!decks.has(number)) decks.set(number, emptyDeck(number));
@@ -352,7 +358,6 @@ export function createDecks() {
         if (value === 0 || value === false) {
           // Said outright, so believed at once rather than a second later.
           d.movedAt = 0;
-          d.stoppedAt = now;
         }
         break;
       default:
@@ -366,6 +371,7 @@ export function createDecks() {
   /** Which deck is on air: a number, or null when nothing has played yet. */
   function judgeOnAir(now) {
     const going = [...decks.values()].filter((d) => playing(d, now));
+    if (going.filter((d) => LOADABLE.includes(d.number)).length > 1) mixSeenAt = now;
     if (going.length === 1) onAirNumber = going[0].number;
     else if (going.length > 1) {
       const numbers = going.map((d) => d.number);
@@ -410,6 +416,31 @@ export function createDecks() {
     /** Two decks playing at once: a mix is under way. */
     mixing(now) {
       return this.live(now) && LOADABLE.filter((n) => playing(deck(n), now)).length > 1;
+    },
+
+    /**
+     * Whether a mix is under way or ended less than `SETTLE_MS` ago, when
+     * Automix is still loading the next song onto the deck it freed and
+     * the app may not yet have heard which song came in.
+     */
+    mixSettling(now) {
+      return this.mixing(now) || now - mixSeenAt < SETTLE_MS;
+    },
+
+    /**
+     * Whether djay has nothing to play next: one deck playing, and the
+     * other said outright to be empty for `NOTHING_NEXT_MS`. With Automix
+     * playing from the Queue that means the Queue ran dry and Automix
+     * switched itself off, and the song on air will be followed by
+     * silence. An empty deck djay has not mentioned since the bridge
+     * started is not taken as empty.
+     */
+    nothingNext(now) {
+      if (!this.live(now)) return false;
+      const going = LOADABLE.filter((n) => playing(deck(n), now));
+      if (going.length !== 1) return false;
+      const other = deck(LOADABLE.find((n) => n !== going[0]));
+      return other.loaded === false && now - other.loadedAt >= NOTHING_NEXT_MS;
     },
 
     /**
@@ -465,28 +496,20 @@ export function createDecks() {
     },
 
     /**
-     * Where a request should go, as one of:
-     *
-     *   { deck: 1 | 2 }  the idle deck: not on air, stopped a while, and
-     *                    not in the middle of loading
-     *   { wait }         not yet, and why: a mix is under way, or the
-     *                    deck a mix just freed is still settling, and
-     *                    Automix is about to load its own pick onto it
-     *   { deck: null }   this cannot say - djay is not sending, nothing
-     *                    is playing (both decks are idle), or more than
-     *                    the two loadable decks are in play - so the
-     *                    driver judges for itself, as it did before OSC
+     * Why a song should not be added to djay's Queue just now, or null
+     * when it can be. The one reason: a deck is playing and the other has
+     * said it is empty. Automix fills a freed deck from the Queue within
+     * half a second, or finds the Queue empty and switches itself off,
+     * and until one or the other is clear an added song may not be
+     * played. Everything else - a mix under way, nothing playing, djay
+     * not sending - is no reason: adding touches no deck.
      */
-    cueTarget(now) {
-      if (!this.live(now)) return { deck: null };
-      if (this.mixing(now)) return { wait: "a mix is under way" };
-      const going = [...decks.values()].filter((d) => playing(d, now)).map((d) => d.number);
-      if (going.length !== 1 || !LOADABLE.includes(going[0])) return { deck: null };
-      const idle = deck(LOADABLE.find((n) => n !== going[0]));
-      if (now - Math.max(idle.stoppedAt, idle.movedAt) < SETTLE_MS || now - idle.loadedAt < SETTLE_MS) {
-        return { wait: `deck ${idle.number} has only just come free` };
-      }
-      return { deck: idle.number };
+    queueWait(now) {
+      if (!this.live(now)) return null;
+      const going = LOADABLE.filter((n) => playing(deck(n), now));
+      if (going.length !== 1) return null;
+      const other = deck(LOADABLE.find((n) => n !== going[0]));
+      return other.loaded === false ? `deck ${other.number} is empty, and Automix may have stopped` : null;
     },
 
     /** The deck on air, whether or not it has said what it is playing; null if none yet. */
@@ -578,8 +601,10 @@ export async function djayOsc({ port = 10000, log, onReading }) {
     knowsOnAir: () => decks.onAir(Date.now()) !== undefined,
     live: () => decks.live(Date.now()),
     mixing: () => decks.mixing(Date.now()),
-    cueTarget: () => decks.cueTarget(Date.now()),
+    queueWait: () => decks.queueWait(Date.now()),
     onAirDeck: () => decks.onAirDeck(Date.now()),
+    mixSettling: () => decks.mixSettling(Date.now()),
+    nothingNext: () => decks.nothingNext(Date.now()),
     loadsSince: (since) => decks.loadsSince(since),
     screen: () => decks.screen(Date.now()),
     stop() {
