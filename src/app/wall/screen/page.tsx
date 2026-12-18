@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { danceDisplay } from "@/app/(public)/_dance-floor/font";
 import { requireAdmin } from "@/lib/auth/session";
+import { parseBackdropChoice } from "@/lib/dj-backdrops";
+import { getFloor } from "@/lib/dj-floor";
 import { getSettings } from "@/lib/queries";
 import { danceQrSvg } from "../dance-qr";
 import { ScreenView } from "./screen-view";
@@ -8,8 +10,8 @@ import "@/app/(public)/_dance-floor/dance-floor.css";
 import "./screen.css";
 
 /*
- * The lyrics screen: the song on air, its words in time with it, and the
- * starfield moving to the music - for the projector in the marquee.
+ * The lyrics screen: the song on air, its words in time with it, and a
+ * backdrop moving to the music - for the projector in the marquee.
  *
  * Opened on whatever drives the projector - never the DJ laptop, which
  * djay needs in front while Claude works it. The bridge on that laptop
@@ -20,8 +22,10 @@ import "./screen.css";
  * projector wants the picture and nothing else.
  *
  * It wears the dance floor's night, not the wall's photographs: it is
- * the same room at the same hour, and the guests' phones in their hands
- * show the same stars.
+ * the same room at the same hour. Behind the words is one of a handful
+ * of React Bits backdrops in the room's colours (`dj-backdrops.ts`),
+ * chosen in the planner or per song - the starfield among them, the same
+ * stars the guests' phones show.
  */
 export const dynamic = "force-dynamic";
 
@@ -34,12 +38,16 @@ export const viewport: Viewport = { themeColor: "#000000", colorScheme: "dark" }
 
 export default async function LyricsScreenPage() {
   await requireAdmin();
-  const [settings, danceQr] = await Promise.all([getSettings(), danceQrSvg()]);
+  const [settings, danceQr, floor] = await Promise.all([getSettings(), danceQrSvg(), getFloor()]);
 
   return (
     <div className={`${danceDisplay.variable} dance dj-screen`}>
       <style>{"html,body{background-color:#000}"}</style>
-      <ScreenView couple={{ a: settings.partnerAName, b: settings.partnerBName }} danceQr={danceQr} />
+      <ScreenView
+        couple={{ a: settings.partnerAName, b: settings.partnerBName }}
+        danceQr={danceQr}
+        backdrop={parseBackdropChoice(floor.screenBackdrop)}
+      />
     </div>
   );
 }

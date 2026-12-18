@@ -15,6 +15,7 @@ import {
   recentHistory,
   type QueueRow,
 } from "@/lib/dj-floor";
+import { parseBackdropChoice } from "@/lib/dj-backdrops";
 import { effectLabel, pressState } from "@/lib/dj-effects";
 import { tally, upcoming } from "@/lib/dj-queue";
 import { requestOrigin } from "@/lib/request-origin";
@@ -24,6 +25,7 @@ import {
   ActButton,
   AddSongForm,
   AutoRefresh,
+  BackdropPicker,
   EffectsPanel,
   ShareCodeCard,
   ThresholdForm,
@@ -125,8 +127,9 @@ export default async function DanceFloorAdminPage() {
           <p>A song djay cannot find is dropped, and whoever wanted it can ask again.</p>
           <p>
             The lyrics screen is for the projector: the song on air, its
-            words in time with it where they can be found, and the stars
-            moving to the music. Open it on whatever drives the projector,
+            words in time with it where they can be found, and a backdrop
+            moving to the music - one you choose below, or a new one each
+            song. Open it on whatever drives the projector,
             not the DJ laptop, which djay needs to itself. The bridge sends
             it the decks through this site, so the bridge has to be running.
           </p>
@@ -165,6 +168,11 @@ export default async function DanceFloorAdminPage() {
           <div className="rounded-lg border border-hairline bg-card p-5">
             <ThresholdForm value={floor.skipVotesNeeded} />
           </div>
+        </section>
+
+        <section>
+          <h2 className="eyebrow mb-2 text-brass">Lyrics screen backdrop</h2>
+          <BackdropPicker backdrop={parseBackdropChoice(floor.screenBackdrop)} />
         </section>
 
         <section>

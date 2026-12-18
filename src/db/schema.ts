@@ -622,6 +622,13 @@ export const djFloor = pgTable(
       .array()
       .notNull()
       .default(sql`'{}'::text[]`),
+    /**
+     * The lyrics screen's background: a backdrop from `dj-backdrops.ts`, or
+     * `auto` to choose one per song. Text rather than an enum, read
+     * through `parseBackdropChoice`, so retiring a backdrop needs no migration
+     * and a stored one that has gone simply reads as Auto.
+     */
+    screenBackdrop: text("screen_backdrop").notNull().default("auto"),
   },
   (t) => [
     check("dj_floor_singleton", sql`${t.id} = 1`),

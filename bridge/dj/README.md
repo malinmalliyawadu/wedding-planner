@@ -436,9 +436,10 @@ macOS builds in the package, so `npm install` compiles nothing.
 ## The lyrics screen
 
 The app's `/wall/screen` is for the projector: the song on air, its
-words in time with it, and the dance floor's starfield moving to the
-music. **Open it on whatever drives the projector, not on this Mac**:
-djay has to stay in front here while Claude works it, and a browser on
+words in time with it, and a backdrop moving to the music (the couple
+pick one on the planner's dance floor page, or leave it on Auto).
+**Open it on whatever drives the projector, not on this Mac**: djay
+has to stay in front here while Claude works it, and a browser on
 a second display takes the focus the moment anyone touches it. Any
 browser on any network will do (another laptop, an iPad, a TV's
 browser), signed in to the planner like the photo wall; press F (or

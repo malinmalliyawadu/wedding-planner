@@ -18,14 +18,14 @@
  * does, from a backgrounded tab). A lost context now starts over on a
  * fresh canvas.
  *
- * And one addition: `drive`, a ref the lyrics screen (`/wall/screen`)
- * writes every frame from djay's decks, so the stars brighten with the
- * deck's level and leap into warp at the top of a phrase. Read inside
- * the render loop rather than passed as props, because a prop change is
- * a React render and this changes sixty times a second.
+ * And one addition: `drive`, the ref the lyrics screen (`/wall/screen`)
+ * writes every frame from djay's decks (`music-drive.ts`, shared with the
+ * screen's other backgrounds), so the stars brighten with the deck's
+ * level and leap into warp at the top of a phrase.
  */
 
-import { useEffect, useRef, useState, type CSSProperties, type HTMLAttributes, type RefObject } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type HTMLAttributes } from "react";
+import { driveGlow, drivePace, takeKick, type MusicDriveRef } from "@/components/react-bits/music-drive";
 
 const MAX_LAYERS = 8;
 const MAX_COLORS = 4;
@@ -265,14 +265,6 @@ const finish = (gl: WebGL2RenderingContext, program: WebGLProgram): Linked | nul
   return { program, uniforms };
 };
 
-/**
- * The music, as the starfield hears it. `glow` and `speed` multiply the
- * props' own values (1 leaves them as set); `kick` is a warp to leap
- * into, about 0 to 1.6 like a click's, and is spent as it is read - the
- * writer sets it and the next frame takes it.
- */
-export type GalaxyDrive = { glow: number; speed: number; kick: number };
-
 export type GalaxyProps = Omit<HTMLAttributes<HTMLDivElement>, "style" | "className"> & {
   focal?: [number, number];
   rotation?: [number, number];
@@ -301,7 +293,8 @@ export type GalaxyProps = Omit<HTMLAttributes<HTMLDivElement>, "style" | "classN
   backgroundColor?: string;
   opacity?: number;
   dpr?: number;
-  drive?: RefObject<GalaxyDrive | null>;
+  /** The music: brightness from the level and beat, flight from the level, and a kick as a warp to leap into. */
+  drive?: MusicDriveRef;
   className?: string;
   style?: CSSProperties;
 };
@@ -530,14 +523,12 @@ export function Galaxy({
       }
       const flight = (s.starSpeed / 10) * (s.reverse ? -1 : 1);
       const driven = s.drive?.current;
-      state.glow = driven ? Math.max(0, driven.glow) : 1;
-      if (driven && driven.kick > 0) {
-        if (motion > 0) state.boost = Math.min(1.6, Math.max(state.boost, driven.kick));
-        driven.kick = 0;
-      }
+      state.glow = driveGlow(driven);
+      const kick = takeKick(driven);
+      if (kick > 0 && motion > 0) state.boost = Math.min(1.6, Math.max(state.boost, kick));
       state.time += dt * motion;
       state.gloss += dt * flight * motion;
-      state.depth += dt * flight * s.speed * motion * (1 + state.boost * 14) * (driven ? Math.max(0, driven.speed) : 1);
+      state.depth += dt * flight * s.speed * motion * (1 + state.boost * 14) * drivePace(driven);
       state.angle += dt * s.rotationSpeed * motion;
       state.boost *= Math.exp(-dt * 1.3);
       if (state.boost < 0.001) state.boost = 0;

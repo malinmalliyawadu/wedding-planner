@@ -35,6 +35,38 @@
   pointer-events: none;
 }
 /*
+ * One backdrop (`backdrop.tsx`), or two while one crosses into the next:
+ * opacity only, like everything else over a shader, and slow - the
+ * arriving one runs its own intro underneath the fade.
+ */
+.dj-screen-backdrop {
+  position: absolute;
+  inset: 0;
+}
+.dj-screen-backdrop[data-arriving] {
+  animation: dj-screen-backdrop-in 1.6s var(--ease-out) both;
+}
+.dj-screen-backdrop[data-leaving] {
+  animation: dj-screen-backdrop-out 1.2s ease-in both;
+}
+@keyframes dj-screen-backdrop-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes dj-screen-backdrop-out {
+  to {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dj-screen-backdrop[data-arriving],
+  .dj-screen-backdrop[data-leaving] {
+    animation-duration: 0.01s;
+  }
+}
+
+/*
  * A projector's picture has no bezel: it ends where the light does. So
  * the night darkens towards the edges, and the picture reads as a pool
  * of light on the canvas rather than a rectangle pinned to it.
@@ -172,10 +204,48 @@
   margin: 0;
 }
 
+/*
+ * Under the words. Mounted for as long as the song is on, and shown with
+ * the words, so the album has a place to fly to and from (`flyCover`):
+ * it lands first, and the title follows it in.
+ */
 .dj-screen-now {
   left: 4vw;
   max-width: 50vw;
-  animation: dance-fade-in 600ms var(--ease-out) both;
+  opacity: 0;
+  transition: opacity 380ms var(--ease-out);
+}
+[data-mode="lyrics"] > .dj-screen-now {
+  opacity: 1;
+  transition: opacity 500ms var(--ease-out);
+}
+.dj-screen-now-text {
+  opacity: 0;
+  transform: translateX(-1vw);
+  transition:
+    opacity 300ms var(--ease-out),
+    transform 300ms var(--ease-out);
+}
+[data-mode="lyrics"] > .dj-screen-now .dj-screen-now-text {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 600ms var(--ease-out) 750ms,
+    transform 700ms var(--ease-out) 750ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dj-screen-now-text {
+    transform: none;
+  }
+}
+/* The album on its way between the song card and the corner. */
+.dj-screen-flyer {
+  position: fixed;
+  z-index: 2;
+  margin: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
+  will-change: transform;
 }
 .dj-screen-now-art {
   flex: none;

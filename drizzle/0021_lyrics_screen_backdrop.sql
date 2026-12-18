@@ -1,0 +1,1 @@
+ALTER TABLE "dj_floor" ADD COLUMN "screen_backdrop" text DEFAULT 'auto' NOT NULL;

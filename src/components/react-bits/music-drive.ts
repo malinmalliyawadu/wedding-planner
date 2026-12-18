@@ -1,0 +1,47 @@
+import type { RefObject } from "react";
+
+/**
+ * The music, as a background hears it. The lyrics screen (`/wall/screen`)
+ * writes it every frame from djay's on-air deck, and each background reads
+ * it inside its own render loop - never as props, because a prop change is
+ * a React render and this changes sixty times a second.
+ *
+ * Every background maps it its own way (a ring breathes, a tunnel speeds
+ * up), but from the same three numbers, so a new one plugs in without the
+ * screen learning anything about it. A background with no drive behaves
+ * exactly as upstream: these are additions, never a change to the default.
+ */
+export type MusicDrive = {
+  /** The deck's loudness, 0 (silent or stopped) to 1, rising fast and falling slowly like a meter's needle. */
+  level: number;
+  /** A flash on each beat of djay's grid: 1 on the beat, falling away before the next. 0 with no grid. */
+  beat: number;
+  /**
+   * A surge to leap into, 0 to about 1.6: the top of an eight-bar phrase,
+   * or a change of section. Spent as it is read - the screen sets it and
+   * the background's next frame takes it, through `takeKick`.
+   */
+  kick: number;
+};
+
+export type MusicDriveRef = RefObject<MusicDrive | null>;
+
+/** Brightness to multiply by: about 0.55 in silence, up to 2.55 on a loud beat. */
+export function driveGlow(drive: MusicDrive | null | undefined): number {
+  if (!drive) return 1;
+  return 0.55 + drive.level * 1.1 + drive.beat * drive.level * 0.9;
+}
+
+/** Pace to multiply by: 0.35 in silence, 1.95 at full level. */
+export function drivePace(drive: MusicDrive | null | undefined): number {
+  if (!drive) return 1;
+  return 0.35 + drive.level * 1.6;
+}
+
+/** The waiting kick, if any, and spends it. 0 when there is none. */
+export function takeKick(drive: MusicDrive | null | undefined): number {
+  if (!drive || !(drive.kick > 0)) return 0;
+  const kick = drive.kick;
+  drive.kick = 0;
+  return kick;
+}

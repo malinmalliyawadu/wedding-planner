@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { Galaxy, type GalaxyDrive } from "@/app/(public)/_dance-floor/galaxy";
 import { MirrorBall } from "@/app/(public)/_dance-floor/mirror-ball";
+import type { MusicDrive } from "@/components/react-bits/music-drive";
+import { backdropFor, parseBackdropChoice, type Backdrop as BackdropName, type BackdropChoice } from "@/lib/dj-backdrops";
 import {
   addClockSample,
   beatFlash,
@@ -34,9 +35,7 @@ import type { LyricLine, Lyrics } from "@/lib/lyrics";
 import { describeSong } from "@/lib/songs";
 import type { ScreenLyricsResponse } from "./lyrics/route";
 import { useIdle } from "../use-idle";
-
-/** The room's own lights, as on the guests' phones (`room.tsx`). */
-const STARS = ["#fbf4ea", "#f3d9a4", "#f2a7b4", "#e3d6ff"];
+import { Backdrop } from "./backdrop";
 /**
  * How often to read the app's clock, once it has been read a few times
  * quickly. The clock is all this asks for: frames arrive on their own,
@@ -69,11 +68,17 @@ type Scene = {
   /** djay's OSC among them, so positions are known. */
   djay: boolean;
   song: ScreenSong | null;
+  /**
+   * The song's tempo as it went on air, for Auto's choice of backdrop.
+   * Not compared: a tempo nudged mid-song is not a new picture, so the
+   * scene keeps the reading it had when the song arrived.
+   */
+  bpm: number | null;
   comingIn: ScreenSong | null;
   waiting: ScreenSong[];
 };
 
-const NO_SCENE: Scene = { bridge: false, djay: false, song: null, comingIn: null, waiting: [] };
+const NO_SCENE: Scene = { bridge: false, djay: false, song: null, bpm: null, comingIn: null, waiting: [] };
 
 function sameScene(a: Scene, b: Scene): boolean {
   const key = (s: ScreenSong | null) => (s ? screenSongKey(s) : "");
@@ -110,21 +115,32 @@ function shownAt(held: Held, nowMs: number): { timeS: number | null; barPhase: n
 export function ScreenView({
   couple,
   danceQr,
+  backdrop: initialChoice,
 }: {
   couple: { a: string; b: string };
   /** The dance floor's venue QR code as SVG markup, when it is open. */
   danceQr: string | null;
+  /** The backdrop the couple chose in the planner when the page loaded; kept current by the clock's answers. */
+  backdrop: BackdropChoice;
 }) {
   const idle = useIdle(IDLE_MS);
   const frameRef = useRef<Held | null>(null);
   const [scene, setScene] = useState<Scene>(NO_SCENE);
   const [reachable, setReachable] = useState(true);
+  // Whether the first question to the app has been answered (or given
+  // up on). The backdrop waits for it: the answer says what is on air, and
+  // drawing the room's starfield for that moment would only compile one
+  // shader to cross out of the next.
+  const [settled, setSettled] = useState(false);
   const [entries, setEntries] = useState<Record<string, Entry>>({});
   // Kept with the lines it was worked out for, so a new song's first
   // render never shows the last song's line number against its words.
   const [seen, setSeen] = useState<{ lines: LyricLine[] | null; view: LyricView }>({ lines: null, view: NO_VIEW });
-  const drive = useRef<GalaxyDrive>({ glow: 1, speed: 1, kick: 0 });
+  const drive = useRef<MusicDrive>({ level: 0, beat: 0, kick: 0 });
+  const [choice, setChoice] = useState<BackdropChoice>(initialChoice);
   const coverRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const nowRef = useRef<HTMLDivElement>(null);
 
   // The feed. The bridge sends djay's decks to the app the moment
   // anything changes and a few times a second besides, and the app pushes
@@ -172,6 +188,7 @@ export function ScreenView({
         bridge: true,
         djay: frame.decks !== null,
         song: songOnAir(frame),
+        bpm: deck?.bpm ?? null,
         comingIn: songComingIn(frame),
         waiting: songsWaiting(frame),
       };
@@ -186,8 +203,11 @@ export function ScreenView({
       try {
         const response = await fetch("/wall/screen/decks", { cache: "no-store", signal: controller.signal });
         // A session that has ended answers with the sign-in page.
-        const answer = response.ok && !response.redirected ? parseScreenAnswer(await response.json()) : null;
+        const json: unknown = response.ok && !response.redirected ? await response.json() : null;
+        const answer = parseScreenAnswer(json);
         if (!answer) throw new Error("not an answer");
+        // The answer is an object once it parses; the couple's choice rides beside the frame.
+        setChoice(parseBackdropChoice((json as { backdrop?: unknown }).backdrop));
         samples = addClockSample(samples, clockSample(sentAt, Date.now(), answer.now));
         lastAnswer = performance.now();
         setReachable(true);
@@ -203,6 +223,7 @@ export function ScreenView({
         clearTimeout(giveUp);
       }
       asked += 1;
+      if (!stopped) setSettled(true);
       if (!stopped) clockTimer = setTimeout(askClock, asked < CLOCK_QUICK_TIMES ? CLOCK_QUICK_MS : CLOCK_MS);
     };
 
@@ -300,7 +321,7 @@ export function ScreenView({
   }, [lines]);
 
   // The frame loop: where the song is, which line that makes, and the
-  // music into the stars. React hears only when the line changes.
+  // music into the backdrop. React hears only when the line changes.
   useEffect(() => {
     let raf = 0;
     let level = 0;
@@ -329,12 +350,12 @@ export function ScreenView({
       }
 
       // Quick to rise and slow to fall, like a meter's needle, so a kick
-      // drum lifts the stars and the gaps between do not drop them.
+      // drum lifts the backdrop and the gaps between do not drop it.
       const target = moving ? levelFromDb(deck.meterDb) : 0;
       level += (target - level) * (target > level ? 0.35 : 0.06);
       const flash = moving ? beatFlash(at.barPhase) : 0;
-      drive.current.glow = 0.55 + level * 1.1 + flash * level * 0.9;
-      drive.current.speed = 0.35 + level * 1.6;
+      drive.current.level = level;
+      drive.current.beat = flash;
       if (moving && phraseBegins(lastBar, at.bar) && level > 0.25) drive.current.kick = 0.45 + level * 0.5;
       if (moving && deck.segment !== null && lastSegment !== null && deck.segment !== lastSegment) {
         drive.current.kick = 1.1;
@@ -348,26 +369,47 @@ export function ScreenView({
     return () => cancelAnimationFrame(raf);
   }, []);
 
+  // The backdrop: what the couple chose, or on Auto one for this song,
+  // chosen once as it goes on air (`backdropFor`). Worked out while
+  // rendering, against the one before, rather than in an effect, so a
+  // new song's first frame already has its backdrop.
+  const [shown, setShown] = useState<{ choice: BackdropChoice; songKey: string | null; backdrop: BackdropName }>(() => ({
+    choice,
+    songKey,
+    backdrop: backdropFor({ choice, songKey, bpm: scene.bpm, previous: null }),
+  }));
+  if (shown.choice !== choice || shown.songKey !== songKey) {
+    setShown({ choice, songKey, backdrop: backdropFor({ choice, songKey, bpm: scene.bpm, previous: shown.backdrop }) });
+  }
+
   const view = seen.lines === lines ? seen.view : NO_VIEW;
   const cover = entry?.status === "ready" ? entry.cover : null;
   const singing = lines !== null && (view.current || view.upcoming);
   const mode = !scene.song ? "idle" : singing ? "lyrics" : "song";
 
+  // The album between the song card and the corner, flown rather than
+  // cross-faded: down into the corner as the words start, back up if they
+  // stop mid-song. Only for the same song - a new one's cover must not
+  // fly out of the last one's place - and only from a place that has been
+  // on screen: the card shows for a blink while a song's words load, and
+  // an album flying out of a card nobody saw comes from nowhere.
+  const was = useRef({ mode, songKey, since: 0 });
+  useLayoutEffect(() => {
+    const before = was.current;
+    const now = performance.now();
+    was.current = { mode, songKey, since: now };
+    if (before.songKey !== songKey || now - before.since < SEEN_MS || !stageRef.current) return;
+    const card = coverRef.current?.querySelector<HTMLElement>(".dj-screen-cover-art");
+    const corner = nowRef.current?.querySelector<HTMLElement>(".dj-screen-now-art");
+    if (!card || !corner) return;
+    if (before.mode === "song" && mode === "lyrics") return flyCover(stageRef.current, card, corner);
+    if (before.mode === "lyrics" && mode === "song") return flyCover(stageRef.current, corner, card);
+  }, [mode, songKey]);
+
   return (
-    <div className="dj-screen-stage" data-idle={idle ? "" : undefined} data-mode={mode}>
+    <div ref={stageRef} className="dj-screen-stage" data-idle={idle ? "" : undefined} data-mode={mode}>
       <div className="dj-screen-room" aria-hidden>
-        <Galaxy
-          className="dance-stars"
-          starColors={STARS}
-          density={1.15}
-          glowIntensity={0.32}
-          flareIntensity={0.55}
-          starSpeed={0.5}
-          mouseInteraction={false}
-          mouseRepulsion={false}
-          clickWarp={false}
-          drive={drive}
-        />
+        {settled && <Backdrop backdrop={shown.backdrop} drive={drive} />}
       </div>
 
       <section className="dj-screen-layer dj-screen-idle" aria-hidden={mode !== "idle"}>
@@ -382,7 +424,8 @@ export function ScreenView({
         {lines && <Reel key={songKey} lines={lines} view={view} />}
       </section>
 
-      {mode === "lyrics" && scene.song && <NowPlaying song={scene.song} cover={cover} />}
+      {/* Mounted with the song, not with the words, so the album has somewhere to fly to and from. */}
+      {scene.song && <NowPlaying song={scene.song} cover={cover} shown={mode === "lyrics"} nowRef={nowRef} />}
       {mode !== "idle" && scene.comingIn && <ComingIn song={scene.comingIn} />}
       {mode !== "idle" && danceQr && <QrCorner danceQr={danceQr} />}
 
@@ -459,6 +502,82 @@ function Reel({ lines, view }: { lines: LyricLine[]; view: LyricView }) {
   );
 }
 
+/**
+ * How long the album takes between the song card and the corner, and how
+ * it moves: easing in as well as out, so the trip reads as a move across
+ * the screen rather than a jump that then settles.
+ */
+const FLY_MS = 1000;
+/** How long the album must have sat in one place to fly from it: past its layer's fade-in delay, and then some. */
+const SEEN_MS = 700;
+const FLY_EASE = "cubic-bezier(0.45, 0, 0.15, 1)";
+
+/**
+ * Flies the album from where it was to where it now belongs. The two
+ * places are different elements in layers that cross-fade, so a copy
+ * makes the trip on top of both, while the two real ones stay hidden -
+ * then the copy goes and the one at the destination is simply there.
+ *
+ * The copy starts the same size as where it leaves from and is scaled
+ * on to where it lands: transform and opacity, like everything over the
+ * shader. The corner's radius rides along, divided by the scale so it
+ * lands matching the corner's own rather than shrunk to a point - a
+ * repaint of one small square, for under a second, at a change of scene.
+ *
+ * Returns the clean-up, so a change mid-flight starts again from where
+ * things now are rather than finishing a trip that no longer applies.
+ */
+function flyCover(stage: HTMLElement, from: HTMLElement, to: HTMLElement): (() => void) | undefined {
+  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return undefined;
+  const start = from.getBoundingClientRect();
+  const end = to.getBoundingClientRect();
+  if (!start.width || !end.width) return undefined;
+  const scale = end.width / start.width;
+
+  const copy = from.cloneNode(true) as HTMLElement;
+  copy.classList.add("dj-screen-flyer");
+  copy.setAttribute("aria-hidden", "true");
+  Object.assign(copy.style, {
+    left: `${start.left}px`,
+    top: `${start.top}px`,
+    width: `${start.width}px`,
+    height: `${start.height}px`,
+  });
+  stage.appendChild(copy);
+
+  // A radius in pixels is scaled with the box, so it is set to land on
+  // the destination's own; a round one (the mirror ball) scales true.
+  const fromRadius = getComputedStyle(from).borderTopLeftRadius;
+  const toRadius = getComputedStyle(to).borderTopLeftRadius;
+  const radii =
+    fromRadius.endsWith("px") && toRadius.endsWith("px")
+      ? { from: fromRadius, to: `${parseFloat(toRadius) / scale}px` }
+      : null;
+  const flight = copy.animate(
+    [
+      { transform: "none", ...(radii && { borderRadius: radii.from }) },
+      {
+        transform: `translate(${end.left - start.left}px, ${end.top - start.top}px) scale(${scale})`,
+        ...(radii && { borderRadius: radii.to }),
+      },
+    ],
+    { duration: FLY_MS, easing: FLY_EASE, fill: "forwards" },
+  );
+  const hidden = [from, to].map((el) =>
+    el.animate([{ opacity: 0 }, { opacity: 0 }], { duration: FLY_MS, fill: "forwards" }),
+  );
+  const land = () => {
+    copy.remove();
+    hidden.forEach((animation) => animation.cancel());
+  };
+  flight.onfinish = land;
+  return () => {
+    flight.onfinish = null;
+    flight.cancel();
+    land();
+  };
+}
+
 function CoverArt({ cover, className }: { cover: string | null; className?: string }) {
   return cover ? (
     // A plain <img>: the cover is the catalogue's, on its CDN, and
@@ -496,11 +615,23 @@ function SongCard({
 }
 
 /** Under the words: what they belong to. */
-function NowPlaying({ song, cover }: { song: ScreenSong; cover: string | null }) {
+function NowPlaying({
+  song,
+  cover,
+  shown,
+  nowRef,
+}: {
+  song: ScreenSong;
+  cover: string | null;
+  shown: boolean;
+  nowRef: RefObject<HTMLDivElement | null>;
+}) {
+  // Shown and hidden by the stage's mode in CSS; hidden from a screen
+  // reader with it, since the song card is saying the same thing.
   return (
-    <div className="dj-screen-corner dj-screen-now">
+    <div ref={nowRef} className="dj-screen-corner dj-screen-now" aria-hidden={!shown}>
       <CoverArt cover={cover} className="dj-screen-now-art" />
-      <div className="min-w-0">
+      <div className="dj-screen-now-text min-w-0">
         <p className="dj-screen-now-title dance-display">{song.title}</p>
         {song.artist && <p className="dj-screen-now-artist">{song.artist}</p>}
       </div>

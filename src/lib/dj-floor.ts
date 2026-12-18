@@ -39,6 +39,7 @@ const DEFAULT_FLOOR: FloorSettings = {
   bridgeSeenAt: null,
   shareCode: null,
   bridgeEffects: [],
+  screenBackdrop: "auto",
 };
 
 export async function getFloor(): Promise<FloorSettings> {
@@ -48,7 +49,7 @@ export async function getFloor(): Promise<FloorSettings> {
 
 export async function updateFloor(
   values: Partial<
-    Pick<FloorSettings, "access" | "skipVotesNeeded" | "bridgeSeenAt" | "shareCode" | "bridgeEffects">
+    Pick<FloorSettings, "access" | "skipVotesNeeded" | "bridgeSeenAt" | "shareCode" | "bridgeEffects" | "screenBackdrop">
   >,
 ): Promise<void> {
   await db
