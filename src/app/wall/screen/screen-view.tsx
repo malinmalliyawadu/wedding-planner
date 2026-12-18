@@ -6,10 +6,14 @@ import { RESTING_DRIVE, type MusicDrive } from "@/components/react-bits/music-dr
 import {
   autoPool,
   backdropFor,
+  backdropOf,
+  isLeftOut,
   parseAutoExcluded,
   parseBackdropChoice,
-  type Backdrop as BackdropName,
+  roomLook,
+  type AutoExclusion,
   type BackdropChoice,
+  type LookRef,
 } from "@/lib/dj-backdrops";
 import {
   addClockSample,
@@ -224,8 +228,8 @@ export function ScreenView({
   danceQr: string | null;
   /** The backdrop the couple chose in the planner when the page loaded; kept current by the clock's answers. */
   backdrop: BackdropChoice;
-  /** The backdrops left out of Auto when the page loaded; kept current the same way. */
-  autoExcluded: BackdropName[];
+  /** The backdrops and looks left out of Auto when the page loaded; kept current the same way. */
+  autoExcluded: AutoExclusion[];
   /** The wall's photographs by id, newest first, for the photo wall; kept current by asking again. */
   album: Album;
 }) {
@@ -251,7 +255,7 @@ export function ScreenView({
   const [seen, setSeen] = useState<{ lines: LyricLine[] | null; view: LyricView }>({ lines: null, view: NO_VIEW });
   const drive = useRef<MusicDrive>({ ...RESTING_DRIVE });
   const [choice, setChoice] = useState<BackdropChoice>(initialChoice);
-  const [excluded, setExcluded] = useState<BackdropName[]>(initialExcluded);
+  const [excluded, setExcluded] = useState<AutoExclusion[]>(initialExcluded);
   // Whether the app has been deployed again since this page loaded.
   const [newDeploy, setNewDeploy] = useState(false);
   // The planner's sound delay, read as each frame arrives, and whether the
@@ -691,10 +695,11 @@ export function ScreenView({
     return () => cancelAnimationFrame(raf);
   }, []);
 
-  // The backdrop: what the couple chose, or on Auto one for this song,
-  // chosen once as it goes on air (`backdropFor`). Worked out while
-  // rendering, against the one before, rather than in an effect, so a
-  // new song's first frame already has its backdrop.
+  // The backdrop, in one of its looks: what the couple chose, or on
+  // Auto one for this song, chosen once as it goes on air
+  // (`backdropFor`). Worked out while rendering, against the one
+  // before, rather than in an effect, so a new song's first frame
+  // already has its backdrop.
   //
   // The photo wall's photographs are taken up at the same moment: new
   // ones join at the next song, when the screen is between songs and the
@@ -702,29 +707,27 @@ export function ScreenView({
   // once with nothing on air. One the couple have hidden leaves at once,
   // whatever is playing.
   //
-  // Leaving backdrops out of Auto changes nothing on screen unless the
-  // one up is among them, when it goes at once rather than at the next
-  // song. Only an exclusion counts: an album shrinking below a wall's
-  // worth mid-song still leaves the song its backdrop.
+  // Leaving backdrops or looks out of Auto changes nothing on screen
+  // unless the one up is among them, when it goes at once rather than
+  // at the next song. Only an exclusion counts: an album shrinking below
+  // a wall's worth mid-song still leaves the song its backdrop.
   const [shown, setShown] = useState<{
     choice: BackdropChoice;
     songKey: string | null;
     album: Album;
-    backdrop: BackdropName;
+    look: LookRef;
   }>(() => ({
     choice,
     songKey,
     album,
-    backdrop: backdropFor({ choice, songKey, bpm: scene.bpm, previous: null, albumSize: album.length, excluded }),
+    look: backdropFor({ choice, songKey, bpm: scene.bpm, previous: null, albumSize: album.length, excluded }),
   }));
   const songChanged = shown.choice !== choice || shown.songKey !== songKey;
   const albumChanged = shown.album !== album && (songKey === null || shown.album.some((id) => !album.includes(id)));
   // Out of the pool because it was left out - and only while the pool has
   // something else, or a stored list leaving everything out would re-pick forever.
   const leftOut =
-    choice === "auto" &&
-    excluded.includes(shown.backdrop) &&
-    !autoPool(excluded, album.length).includes(shown.backdrop);
+    choice === "auto" && isLeftOut(shown.look, excluded) && !autoPool(excluded, album.length).includes(shown.look);
   if (songChanged || albumChanged || leftOut) {
     setShown({
       choice,
@@ -732,12 +735,12 @@ export function ScreenView({
       album,
       // A hidden photograph mid-song changes the wall, never which
       // backdrop the song has - unless it was the last one there was.
-      backdrop:
+      look:
         songChanged || leftOut || songKey === null
-          ? backdropFor({ choice, songKey, bpm: scene.bpm, previous: shown.backdrop, albumSize: album.length, excluded })
-          : shown.backdrop === "photos" && album.length === 0
-            ? "starfield"
-            : shown.backdrop,
+          ? backdropFor({ choice, songKey, bpm: scene.bpm, previous: shown.look, albumSize: album.length, excluded })
+          : backdropOf(shown.look) === "photos" && album.length === 0
+            ? roomLook("starfield")
+            : shown.look,
     });
   }
 
@@ -774,7 +777,7 @@ export function ScreenView({
       data-beat-test={beatTest.on ? "" : undefined}
     >
       <div className="dj-screen-room" aria-hidden>
-        {settled && <Backdrop backdrop={shown.backdrop} album={shown.album} drive={drive} />}
+        {settled && <Backdrop look={shown.look} album={shown.album} drive={drive} />}
       </div>
 
       {/* Everything about the song drawn, faded and scaled as one by the handover. */}

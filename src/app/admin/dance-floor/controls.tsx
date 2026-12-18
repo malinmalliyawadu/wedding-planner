@@ -11,18 +11,29 @@ import {
   type ReactNode,
 } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Copy, Disc3, Download, Lock, Minus, Plus, QrCode, RefreshCw } from "lucide-react";
+import { Check, ChevronRight, Copy, Disc3, Download, Lock, Minus, Plus, QrCode, RefreshCw } from "lucide-react";
 import { Confirm } from "@/components/confirm";
 import { Slider } from "@/components/slider";
 import { Button, Field, IconButton, inputClass } from "@/components/ui";
 import { idleResult, type ActionResult } from "@/lib/action-result";
 import {
   BACKDROPS,
-  BACKDROP_CHOICES,
   BACKDROP_INFO,
+  BACKDROP_LOOKS,
+  LOOK_REFS,
   MIN_ALBUM_PHOTOS,
+  backdropOf,
+  isLeftOut,
+  isLookRef,
+  leavesAutoNothing,
+  looksOf,
+  splitLook,
+  withLeftOut,
+  type AutoExclusion,
   type Backdrop,
   type BackdropChoice,
+  type LookInfo,
+  type LookRef,
 } from "@/lib/dj-backdrops";
 import { FLOOR_ACCESS, type FloorAccess } from "@/lib/dj-queue";
 import { MOVEMENT_DEFAULT_PERCENT, MOVEMENT_MAX_PERCENT, SOUND_DELAY_MAX_MS, SOUND_DELAY_MIN_MS } from "@/lib/dj-screen";
@@ -182,18 +193,26 @@ const AUTO = {
     "A new one each song, from those ticked below: calm under a slow song, lively under a fast one, and the starfield between songs.",
 };
 
+const PICKER_OPTIONS: readonly ("auto" | Backdrop)[] = ["auto", ...BACKDROPS];
+
+/** Which card a choice ticks: a look ticks its backdrop's. */
+const cardOf = (choice: BackdropChoice): "auto" | Backdrop =>
+  choice === "auto" ? "auto" : isLookRef(choice) ? backdropOf(choice) : choice;
+
 /**
  * What moves behind the words on the lyrics screen. The screen asks every
  * couple of seconds, so a change here reaches the projector almost at
  * once - and on Auto it changes with the song. A radio group by the APG
  * pattern, like the access switch: arrows move and choose, Tab leaves.
+ * A backdrop with looks gets a second group under the cards, for a new
+ * look each song or one of them every time.
  */
 export function BackdropPicker({
   backdrop,
   autoExcluded,
 }: {
   backdrop: BackdropChoice;
-  autoExcluded: Backdrop[];
+  autoExcluded: AutoExclusion[];
 }) {
   const [shown, setShown] = useOptimistic(backdrop);
   const [pending, startTransition] = useTransition();
@@ -201,8 +220,9 @@ export function BackdropPicker({
   const [excluded, setExcluded] = useOptimistic(autoExcluded);
   const [poolPending, startPoolTransition] = useTransition();
   const [poolError, setPoolError] = useState<string | null>(null);
+  const card = cardOf(shown);
 
-  function savePool(next: Backdrop[]) {
+  function savePool(next: AutoExclusion[]) {
     setPoolError(null);
     startPoolTransition(async () => {
       setExcluded(next);
@@ -222,16 +242,11 @@ export function BackdropPicker({
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    const step =
-      event.key === "ArrowRight" || event.key === "ArrowDown"
-        ? 1
-        : event.key === "ArrowLeft" || event.key === "ArrowUp"
-          ? -1
-          : 0;
+    const step = arrowStep(event.key);
     if (step === 0) return;
     event.preventDefault();
-    const index = BACKDROP_CHOICES.indexOf(shown);
-    const next = BACKDROP_CHOICES[(index + step + BACKDROP_CHOICES.length) % BACKDROP_CHOICES.length];
+    const index = PICKER_OPTIONS.indexOf(card);
+    const next = PICKER_OPTIONS[(index + step + PICKER_OPTIONS.length) % PICKER_OPTIONS.length];
     choose(next);
     event.currentTarget.querySelector<HTMLElement>(`[data-backdrop="${next}"]`)?.focus();
   }
@@ -245,10 +260,11 @@ export function BackdropPicker({
         onKeyDown={onKeyDown}
         className="grid grid-cols-2 gap-2 lg:grid-cols-4"
       >
-        {BACKDROP_CHOICES.map((option) => {
-          const checked = option === shown;
+        {PICKER_OPTIONS.map((option) => {
+          const checked = option === card;
           const info = option === "auto" ? AUTO : BACKDROP_INFO[option];
           const skipped = option !== "auto" && excluded.includes(option);
+          const looks = option === "auto" ? 1 : BACKDROP_LOOKS[option].length;
           return (
             <button
               key={option}
@@ -257,7 +273,7 @@ export function BackdropPicker({
               aria-checked={checked}
               tabIndex={checked ? 0 : -1}
               data-backdrop={option}
-              onClick={() => choose(option)}
+              onClick={() => (checked ? undefined : choose(option))}
               className={`flex min-w-0 flex-col items-start gap-1 rounded-md border px-3 py-2.5 text-left transition-colors duration-150 sm:px-3.5 sm:py-3 ${
                 option === "auto" ? "col-span-2 lg:col-span-1" : ""
               } ${
@@ -275,7 +291,21 @@ export function BackdropPicker({
               >
                 {info.description}
               </span>
-              {skipped && <span className="eyebrow mt-auto pt-1 text-[0.625rem] text-ink-faint">Not in Auto</span>}
+              {(looks > 1 || skipped) && (
+                <span className="eyebrow mt-auto flex flex-wrap gap-x-2 pt-1 text-[0.625rem] text-ink-faint">
+                  {looks > 1 && (
+                    <span>
+                      {checked && isLookRef(shown) ? (
+                        splitLook(shown).look.label
+                      ) : (
+                        <span className="figures">{looks}</span>
+                      )}{" "}
+                      {checked && isLookRef(shown) ? "look" : "looks"}
+                    </span>
+                  )}
+                  {skipped && <span>Not in Auto</span>}
+                </span>
+              )}
             </button>
           );
         })}
@@ -285,7 +315,96 @@ export function BackdropPicker({
           {error}
         </p>
       )}
+      {card !== "auto" && BACKDROP_LOOKS[card].length > 1 && (
+        <LookPicker backdrop={card} shown={shown} pending={pending} onChoose={choose} />
+      )}
       <AutoPool excluded={excluded} pending={poolPending} error={poolError} onChange={savePool} />
+    </div>
+  );
+}
+
+/** -1, 1 or 0 for a key in an APG radio group: arrows either way move, anything else is not ours. */
+function arrowStep(key: string): number {
+  return key === "ArrowRight" || key === "ArrowDown" ? 1 : key === "ArrowLeft" || key === "ArrowUp" ? -1 : 0;
+}
+
+/** A look's mood, said where it differs from its backdrop's - the one thing a look's name may not tell you. */
+function moodNote(backdrop: Backdrop, look: LookInfo): string | null {
+  if (look.mood === BACKDROP_INFO[backdrop].mood) return null;
+  return look.mood === "calm" ? "slow songs" : look.mood === "lively" ? "fast songs" : "any song";
+}
+
+/**
+ * The chosen backdrop's looks: a new one each song, or one of them
+ * every time. The room's look is the backdrop as the screen has always
+ * drawn it; the rest are React Bits' presets, in their own colours.
+ */
+function LookPicker({
+  backdrop,
+  shown,
+  pending,
+  onChoose,
+}: {
+  backdrop: Backdrop;
+  shown: BackdropChoice;
+  pending: boolean;
+  onChoose: (next: BackdropChoice) => void;
+}) {
+  const options: BackdropChoice[] = [backdrop, ...looksOf(backdrop)];
+  const label = BACKDROP_INFO[backdrop].label;
+
+  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    const step = arrowStep(event.key);
+    if (step === 0) return;
+    event.preventDefault();
+    const index = options.indexOf(shown);
+    const next = options[(index + step + options.length) % options.length];
+    onChoose(next);
+    event.currentTarget.querySelector<HTMLElement>(`[data-look="${next}"]`)?.focus();
+  }
+
+  return (
+    <div className="mt-4 rounded-lg border border-hairline bg-card p-5">
+      <p id="look-picker-label" className="text-sm font-medium text-ink">
+        Looks for {label}
+      </p>
+      <p className="mt-1 max-w-prose text-sm text-ink-soft">
+        Room is how the screen has always drawn it, in the room&rsquo;s own lights. The rest are React Bits&rsquo;
+        presets, in their own colours.
+      </p>
+      <div
+        role="radiogroup"
+        aria-labelledby="look-picker-label"
+        aria-busy={pending}
+        onKeyDown={onKeyDown}
+        className="mt-4 flex flex-wrap gap-2"
+      >
+        {options.map((option) => {
+          const checked = option === shown;
+          const look = isLookRef(option) ? splitLook(option).look : null;
+          const note = look ? moodNote(backdrop, look) : null;
+          return (
+            <button
+              key={option}
+              type="button"
+              role="radio"
+              aria-checked={checked}
+              tabIndex={checked ? 0 : -1}
+              data-look={option}
+              onClick={() => onChoose(option)}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm transition-colors duration-150 pointer-coarse:min-h-11 pointer-coarse:text-base ${
+                checked
+                  ? "border-brass/50 bg-brass-tint/60 text-ink"
+                  : "border-hairline bg-card text-ink-soft hover:border-hairline-strong hover:text-ink"
+              }`}
+            >
+              {checked && <Check className="size-3.5 shrink-0 text-brass" aria-hidden />}
+              {look ? look.label : "A new one each song"}
+              {note && <span className="text-xs text-ink-faint">{note}</span>}
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -296,13 +415,43 @@ const MOOD_GROUPS = [
   { mood: "any", label: "Any song" },
 ] as const;
 
+/** A tick, round like the chips it sits in: on, off, or partly on. */
+function Tick({ state }: { state: boolean | "mixed" }) {
+  return (
+    <span
+      aria-hidden
+      className={`grid size-4 place-items-center rounded-full border transition-colors duration-150 ${
+        state === true
+          ? "border-brass bg-brass text-card"
+          : state === "mixed"
+            ? "border-brass text-brass"
+            : "border-ink-faint/50"
+      }`}
+    >
+      {state === true && <Check className="size-3" strokeWidth={3} />}
+      {state === "mixed" && <Minus className="size-3" strokeWidth={3} />}
+    </span>
+  );
+}
+
+function chipClass(on: boolean, refused: boolean): string {
+  return `inline-flex items-center gap-1.5 rounded-full border py-1.5 pr-3 pl-2 text-sm transition-colors duration-150 pointer-coarse:min-h-11 pointer-coarse:text-base ${
+    on
+      ? "border-brass/50 bg-brass-tint/60 text-ink"
+      : "border-hairline bg-card text-ink-faint hover:border-hairline-strong hover:text-ink-soft"
+  } ${refused ? "cursor-not-allowed" : ""}`;
+}
+
 /**
- * Which backdrops Auto may choose from, grouped the way Auto chooses:
- * lively ones under fast songs, calm ones under slow songs, and the
+ * What Auto may choose from, grouped the way Auto chooses: lively
+ * backdrops under fast songs, calm ones under slow songs, and the
  * starfield and the photo wall under anything. A tick per backdrop
  * rather than a list of switches, because the question is "which of
- * these", asked of more than thirty.
- * The last one ticked cannot be unticked: Auto needs something to show.
+ * these", asked of more than thirty; a backdrop with some of its looks
+ * left out is partly ticked. The looks themselves, nearly two hundred
+ * of them, wait behind a disclosure, because most nights nobody needs
+ * them one by one.
+ * Nothing can be unticked that would leave Auto nothing to show.
  */
 function AutoPool({
   excluded,
@@ -310,15 +459,22 @@ function AutoPool({
   error,
   onChange,
 }: {
-  excluded: Backdrop[];
+  excluded: AutoExclusion[];
   pending: boolean;
   error: string | null;
-  onChange: (next: Backdrop[]) => void;
+  onChange: (next: AutoExclusion[]) => void;
 }) {
-  const included = BACKDROPS.length - excluded.length;
+  const included = LOOK_REFS.filter((ref) => !isLeftOut(ref, excluded)).length;
 
-  function toggle(backdrop: Backdrop) {
-    onChange(excluded.includes(backdrop) ? excluded.filter((b) => b !== backdrop) : [...excluded, backdrop]);
+  /** The list with `target` put in or left out, or null when that would leave Auto nothing. */
+  function after(target: AutoExclusion, leftOut: boolean): AutoExclusion[] | null {
+    const next = withLeftOut(excluded, target, leftOut);
+    return leavesAutoNothing(next) ? null : next;
+  }
+
+  function backdropState(backdrop: Backdrop): boolean | "mixed" {
+    const on = looksOf(backdrop).filter((ref) => !isLeftOut(ref, excluded)).length;
+    return on === 0 ? false : on === BACKDROP_LOOKS[backdrop].length ? true : "mixed";
   }
 
   return (
@@ -335,7 +491,7 @@ function AutoPool({
         </div>
         <div className="flex items-center gap-3 text-sm">
           <span className="figures text-ink-soft">
-            {included} of {BACKDROPS.length}
+            {included} of {LOOK_REFS.length} looks
           </span>
           <Button size="sm" variant="ghost" disabled={excluded.length === 0} onClick={() => onChange([])}>
             Tick all
@@ -350,38 +506,35 @@ function AutoPool({
               <legend className="eyebrow mb-2 text-ink-faint">{label}</legend>
               <div className="flex flex-wrap gap-2">
                 {members.map((backdrop) => {
-                  const on = !excluded.includes(backdrop);
-                  const last = on && included === 1;
+                  const state = backdropState(backdrop);
+                  // A partly ticked backdrop ticks fully; a ticked one unticks.
+                  const next = after(backdrop, state === true);
+                  const looks = BACKDROP_LOOKS[backdrop].length;
+                  const on = looksOf(backdrop).filter((ref) => !isLeftOut(ref, excluded)).length;
                   return (
                     <button
                       key={backdrop}
                       type="button"
                       role="checkbox"
-                      aria-checked={on}
-                      aria-disabled={last || undefined}
+                      aria-checked={state}
+                      aria-disabled={next === null || undefined}
                       title={
-                        last
+                        next === null
                           ? "Auto needs at least one"
                           : backdrop === "photos"
                             ? `Only once the album has ${MIN_ALBUM_PHOTOS} photographs`
                             : undefined
                       }
-                      onClick={() => !last && toggle(backdrop)}
-                      className={`inline-flex items-center gap-1.5 rounded-full border py-1.5 pr-3 pl-2 text-sm transition-colors duration-150 pointer-coarse:min-h-11 pointer-coarse:text-base ${
-                        on
-                          ? "border-brass/50 bg-brass-tint/60 text-ink"
-                          : "border-hairline bg-card text-ink-faint hover:border-hairline-strong hover:text-ink-soft"
-                      } ${last ? "cursor-not-allowed" : ""}`}
+                      onClick={() => next && onChange(next)}
+                      className={chipClass(state !== false, next === null)}
                     >
-                      <span
-                        aria-hidden
-                        className={`grid size-4 place-items-center rounded-full border transition-colors duration-150 ${
-                          on ? "border-brass bg-brass text-card" : "border-ink-faint/50"
-                        }`}
-                      >
-                        {on && <Check className="size-3" strokeWidth={3} />}
-                      </span>
+                      <Tick state={state} />
                       {BACKDROP_INFO[backdrop].label}
+                      {state === "mixed" && (
+                        <span className="figures text-xs text-ink-faint">
+                          {on}/{looks}
+                        </span>
+                      )}
                     </button>
                   );
                 })}
@@ -390,6 +543,43 @@ function AutoPool({
           );
         })}
       </div>
+      <details className="group mt-5 border-t border-hairline pt-1">
+        <summary className="flex cursor-pointer items-center gap-2 py-2 text-sm text-ink-soft hover:text-ink pointer-coarse:min-h-11">
+          <ChevronRight className="size-4 transition-transform duration-150 group-open:rotate-90" aria-hidden />
+          Looks one by one
+        </summary>
+        <div className="mt-2 flex flex-col gap-4">
+          {BACKDROPS.filter((backdrop) => BACKDROP_LOOKS[backdrop].length > 1).map((backdrop) => (
+            <fieldset key={backdrop}>
+              <legend className="eyebrow mb-2 text-ink-faint">{BACKDROP_INFO[backdrop].label}</legend>
+              <div className="flex flex-wrap gap-2">
+                {BACKDROP_LOOKS[backdrop].map((look) => {
+                  const ref: LookRef = `${backdrop}:${look.id}`;
+                  const on = !isLeftOut(ref, excluded);
+                  const next = after(ref, on);
+                  const note = moodNote(backdrop, look);
+                  return (
+                    <button
+                      key={ref}
+                      type="button"
+                      role="checkbox"
+                      aria-checked={on}
+                      aria-disabled={next === null || undefined}
+                      title={next === null ? "Auto needs at least one" : undefined}
+                      onClick={() => next && onChange(next)}
+                      className={chipClass(on, next === null)}
+                    >
+                      <Tick state={on} />
+                      {look.label}
+                      {note && <span className="text-xs text-ink-faint">{note}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            </fieldset>
+          ))}
+        </div>
+      </details>
       {error && (
         <p role="alert" className="mt-3 text-sm text-madder">
           {error}

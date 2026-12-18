@@ -1714,6 +1714,33 @@ same room at the same hour.
   is ticked or not. Leaving out the backdrop on screen replaces it at once, not
   at the next song. Ticks send the whole list, so two quick taps cannot
   toggle against each other.
+- **Every backdrop has looks**: the room's own (as above, in the
+  room's four lights) and React Bits' presets for it, the "Preset"
+  menu on each demo page - 218 looks in all. The registry ships none
+  of them, so `src/components/react-bits/presets.ts` is a copy of the
+  site's demo modules (how to refresh it is in its header), keyed by
+  the screen's backdrop names. Satin, Colour Bends and Splash have no
+  presets upstream. Presets bring their own colours, which the couple
+  asked for: the room's palette is the room look's, not a rule for the
+  screen. **`wearLook` (`src/lib/dj-looks.ts`, pure and tested) lays a
+  preset over the room's tuning** rather than replacing it: colours
+  are the preset's, shape only what the preset changes, a number both
+  changed composes (scaled for a magnitude, added for an angle), and a
+  switch the room set stays the room's. That is what keeps the room's
+  reasons - its dimmed glow, the orb sized to frame the words, the
+  lightning spread either side of them - inside every look, so the
+  words stay readable without tuning 185 presets one by one;
+  `LOOK_TWEAKS` is there for any that still need a hand. A look is
+  stored as `backdrop:look` (`tunnel:warp`). The couple can choose
+  Auto, a backdrop - a new look each song, one its tempo suits - or a
+  single look; Auto picks a backdrop first and then one of its looks,
+  or the backdrops with eight presets would be shown eight times as
+  often as Satin, and never shows the same backdrop twice running in
+  any look. A look carries its backdrop's mood unless its preset says
+  otherwise (`LOOK_MOODS`: a tunnel's "Calm" suits a ballad). What Auto
+  leaves out can be a whole backdrop or single looks (`withLeftOut`
+  keeps the list canonical); a stored choice or list from before looks
+  named only backdrops and means what it did.
 - **`src/components/react-bits/` is where the registry installs**
   (`components.json`; `npx shadcn@latest add @react-bits/<Name>-TS-TW`,
   or the shadcn MCP server in `.mcp.json`). Each is upstream with two
