@@ -36,6 +36,7 @@ import {
   type ScreenSong,
 } from "@/lib/dj-screen";
 import { RELAY_STALE_MS } from "@/lib/dj-screen-relay";
+import { easeEnergy, followSection, sectionEnergy, type SectionState } from "@/lib/dj-sections";
 import type { LyricLine, Lyrics } from "@/lib/lyrics";
 import { describeSong } from "@/lib/songs";
 import type { ScreenLyricsResponse } from "./lyrics/route";
@@ -198,7 +199,7 @@ export function ScreenView({
   // Kept with the lines it was worked out for, so a new song's first
   // render never shows the last song's line number against its words.
   const [seen, setSeen] = useState<{ lines: LyricLine[] | null; view: LyricView }>({ lines: null, view: NO_VIEW });
-  const drive = useRef<MusicDrive>({ level: 0, beat: 0, kick: 0 });
+  const drive = useRef<MusicDrive>({ level: 0, beat: 0, kick: 0, energy: 1 });
   const [choice, setChoice] = useState<BackdropChoice>(initialChoice);
   const coverRef = useRef<HTMLDivElement>(null);
   const handoverRef = useRef<HTMLDivElement>(null);
@@ -400,7 +401,7 @@ export function ScreenView({
     let raf = 0;
     let level = 0;
     let lastBar: number | null = null;
-    let lastSegment: { deck: number; segment: string | number } | null = null;
+    let section: SectionState | null = null;
     let lastView = NO_VIEW;
     let lastLines: LyricLine[] | null = null;
     let lastT: number | null = null;
@@ -503,15 +504,22 @@ export function ScreenView({
       drive.current.level = level;
       drive.current.beat = flash;
       const bar = moving && latest ? shownAt(latest, nowMs).bar : null;
-      if (moving && phraseBegins(lastBar, bar) && level > 0.25) drive.current.kick = 0.45 + level * 0.5;
-      // A new part of the same song. The next song's intro after the last
-      // one's outro is not one: that is the handover, and is not a burst.
-      const segment = moving && deck.segment !== null ? { deck: deck.deck, segment: deck.segment } : null;
-      if (segment && lastSegment && segment.deck === lastSegment.deck && segment.segment !== lastSegment.segment) {
-        drive.current.kick = 1.1;
+      // The song's shape, from djay's sections (`dj-sections.ts`): how
+      // fast the backdrop moves, eased, and how hard a new section lands.
+      // While djay names sections they are the kicks, and the eight-bar
+      // phrase is only for a song it has not analysed: the two would
+      // burst on the same bar line, the phrase a frame ahead.
+      const followed = followSection(
+        section,
+        moving ? { deck: deck.deck, segment: deck.segment, upcoming: deck.upcomingSegment, bar } : null,
+      );
+      section = followed.state;
+      drive.current.energy = easeEnergy(drive.current.energy, sectionEnergy(section, bar), dt);
+      if (moving && section === null && phraseBegins(lastBar, bar) && level > 0.25) {
+        drive.current.kick = 0.45 + level * 0.5;
       }
+      if (followed.kick !== null) drive.current.kick = followed.kick;
       lastBar = bar;
-      lastSegment = segment;
 
       if (coverRef.current) coverRef.current.style.transform = `scale(${1 + flash * level * 0.03})`;
     };

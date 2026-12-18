@@ -229,7 +229,7 @@ test("the screen's frame: each deck's place in the song and the bar, and its lev
   r.send("/djay/mixer/turntable1/meter", -300);
   r.send("/djay/turntable2/playback/barPhase", 2.25);
   r.send("/djay/turntable2/playback/bar", 11);
-  r.send("/djay/turntable2/playback/segment/type", "chorus");
+  r.send("/djay/turntable2/playback/segment/type", "Chorus");
 
   let frame = r.decks.screen(r.now);
   assert.equal(frame.crossfader, null, "until djay has said where it is");
@@ -254,7 +254,7 @@ test("the screen's frame: each deck's place in the song and the bar, and its lev
   assert.equal(d.bar, 11);
   assert.equal(d.meterDb, -7.5);
   assert.equal(d.playing, true);
-  assert.equal(d.segment, "chorus");
+  assert.equal(d.segment, "Chorus");
   assert.equal(d.upcomingSegment, null);
 });
 
