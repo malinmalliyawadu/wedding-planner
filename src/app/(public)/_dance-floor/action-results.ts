@@ -44,7 +44,7 @@ export function floorVoteResult(outcome: VoteOutcome): FloorActionResult {
     case "counted":
       return { ok: true };
     case "leaving":
-      return { ok: true, message: "That one is down to 0 - it comes off when the next song starts, unless it is voted back up." };
+      return { ok: true, message: "That is enough votes against - it comes off when the next song starts, unless it is voted back up." };
     case "stale":
       return { ok: false, message: "That song has moved on - the list is up to date now." };
     case "not_yet":

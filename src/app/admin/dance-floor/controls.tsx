@@ -977,7 +977,7 @@ export function ThresholdForm({ value }: { value: number }) {
     <form action={formAction} className="flex flex-wrap items-end gap-3">
       <Field
         label="Votes to skip"
-        hint="One per invitation link, and one per phone from the QR code. Skipping opens once djay has the next song lined up."
+        hint="One per invitation link, and one per phone from the QR code. Skipping is shut while a request waits to go onto djay's deck. As many votes against, and more against than for, take a waiting song off at the next song."
       >
         <input
           name="skipVotesNeeded"

@@ -119,12 +119,12 @@ test("a deck already playing when the bridge starts has no title to give", () =>
   r.advance(2000);
   assert.equal(r.decks.live(r.now), true);
   assert.equal(r.decks.onAir(r.now), undefined);
-  // A deck djay has not mentioned is not taken as empty.
-  assert.equal(r.decks.queueWait(r.now), null);
   assert.equal(r.decks.onAirDeck(r.now), 1);
+  // The deck not on air is still the one a request goes onto.
+  assert.equal(r.decks.idleDeck(r.now), 2);
 });
 
-test("an Automix mix: on air at the crossfader's halfway, and adding to the Queue never waits on it", () => {
+test("an Automix mix: on air at the crossfader's halfway, and no deck is idle until it is over", () => {
   const r = rig();
   r.load(1, "Manchild", "Sabrina Carpenter", 213);
   r.play(1);
@@ -135,14 +135,14 @@ test("an Automix mix: on air at the crossfader's halfway, and adding to the Queu
 
   r.load(2, "Creative", "Twi Shorts", 200);
   r.advance(4000);
-  assert.equal(r.decks.queueWait(r.now), null);
+  assert.equal(r.decks.idleDeck(r.now), 2);
   assert.equal(r.decks.skipWait(r.now), null, "a song is loaded to skip to");
 
   // The mix: deck 2 comes in and the crossfader travels across.
   r.play(2);
   r.advance(500);
   assert.equal(r.decks.mixing(r.now), true);
-  assert.equal(r.decks.queueWait(r.now), null, "adding touches no deck, so a mix is no reason to wait");
+  assert.equal(r.decks.idleDeck(r.now), null, "loading onto the deck coming in would cut the song the room hears");
   r.send("/djay/mixer/crossfader", 0.4);
   r.advance(100);
   assert.equal(r.decks.onAir(r.now).onAir.title, "Manchild");
@@ -156,7 +156,7 @@ test("an Automix mix: on air at the crossfader's halfway, and adding to the Queu
   r.load(1, "Love Galore (feat. Travis Scott)", "SZA", 275);
   r.advance(1000);
   assert.equal(r.decks.mixing(r.now), false);
-  assert.equal(r.decks.queueWait(r.now), null);
+  assert.equal(r.decks.idleDeck(r.now), 1, "the freed deck is the idle one now");
   assert.equal(r.decks.onAir(r.now).onAir.title, "Creative");
 });
 
@@ -185,15 +185,20 @@ test("a pause keeps the song on air, and silence from djay forgets it", () => {
   const later = r.now + 5000;
   assert.equal(r.decks.live(later), false);
   assert.equal(r.decks.onAir(later), undefined);
-  assert.equal(r.decks.queueWait(later), null);
+  assert.equal(r.decks.idleDeck(later), null, "no deck is known to be idle without djay's word");
 });
 
-test("with nothing playing, a song can be added", () => {
+test("a pause keeps the idle deck, and before anything plays there is none", () => {
   const r = rig();
   r.load(1, "A", "X", 200);
   r.load(2, "B", "Y", 200);
   r.advance(4000);
-  assert.equal(r.decks.queueWait(r.now), null);
+  assert.equal(r.decks.idleDeck(r.now), null, "neither deck has been on air yet");
+  r.play(2);
+  r.advance(2000);
+  r.play(2, false);
+  r.advance(2000);
+  assert.equal(r.decks.idleDeck(r.now), 1);
 });
 
 test("loading a track or jumping to a cue point is not play", () => {
@@ -241,7 +246,7 @@ test("a mix settles for a moment after it ends, while Automix loads the freed de
   assert.equal(r.decks.mixSettling(r.now), false);
 });
 
-test("nothing next: the freed deck stays empty because djay's Queue ran dry", () => {
+test("nothing next: the freed deck stays empty because Automix switched itself off", () => {
   const r = rig();
   r.load(1, "Subha Hone Na De", "Mohit Chauhan", 300);
   r.load(2, "Run Away With Me", "Carly Rae Jepsen", 250);
@@ -250,12 +255,12 @@ test("nothing next: the freed deck stays empty because djay's Queue ran dry", ()
   r.play(2);
   r.advance(2000);
   // As measured on 6.0.2: the deck that played out is emptied, and with
-  // the Queue empty Automix switches off rather than loading anything.
+  // nothing left to play Automix switches off rather than loading anything.
   r.play(1, false);
   r.empty(1);
   r.advance(1000);
   assert.equal(r.decks.nothingNext(r.now), false, "Automix may still be loading it");
-  assert.match(r.decks.queueWait(r.now), /deck 1 is empty/, "an added song might not be played");
+  assert.equal(r.decks.idleDeck(r.now), 1, "a request can fill the empty deck");
   assert.match(r.decks.skipWait(r.now), /nothing to skip to/, "skipping now hands djay nothing to move on to");
   r.advance(4500);
   assert.equal(r.decks.nothingNext(r.now), true);
@@ -264,7 +269,6 @@ test("nothing next: the freed deck stays empty because djay's Queue ran dry", ()
   r.load(1, "Love Galore (feat. Travis Scott)", "SZA", 275);
   r.advance(100);
   assert.equal(r.decks.nothingNext(r.now), false);
-  assert.equal(r.decks.queueWait(r.now), null);
   assert.equal(r.decks.skipWait(r.now), null, "the skip can go now");
 });
 

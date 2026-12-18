@@ -20,9 +20,9 @@ const MAX_NOTE = 500;
  * The DJ laptop's line to the queue.
  *
  * A script on the Mac running djay Pro (`bridge/dj/`) polls this every
- * few seconds. `GET` answers what to do: put the next request in djay's
- * line (and behind which one), press Skip, or play an effect the couple
- * pressed. `POST` reports
+ * few seconds. `GET` answers what to do: load the next request onto
+ * djay's idle deck, press Skip, or play an effect the couple pressed.
+ * `POST` reports
  * what happened and answers with the next instructions, so a busy
  * moment costs one round trip rather than two.
  *
@@ -64,8 +64,13 @@ const report = z.discriminatedUnion("type", [
       .nullable()
       .optional(),
   }),
-  // djay switched Automix off (its Queue ran dry): whatever was cued is
-  // not in djay any more and goes back to the list.
+  // Something else was loaded onto the idle deck over this request before
+  // it played - Automix, or the DJ by hand. It goes back to the list and
+  // is loaded again.
+  z.object({ type: z.literal("cue_lost"), itemId: z.number().int().positive() }),
+  // djay switched Automix off (the playlist ran out, or someone stopped
+  // it): whatever was cued is not in djay any more and goes back to the
+  // list.
   z.object({ type: z.literal("automix_stopped") }),
   // djay's decks for the lyrics screen (dj-screen-relay.ts), stamped in
   // the app's clock; null until the bridge has measured it.
@@ -135,6 +140,8 @@ export async function POST(request: Request) {
     await returnCues();
   } else if (event.type === "cued") {
     accepted = await applyEvent(event.itemId, "cued");
+  } else if (event.type === "cue_lost") {
+    accepted = await applyEvent(event.itemId, "returned");
   } else {
     accepted = await applyEvent(event.itemId, "cue_failed", event.note ?? null);
   }

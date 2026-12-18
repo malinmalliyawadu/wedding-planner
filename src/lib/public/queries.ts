@@ -412,7 +412,7 @@ export type FloorSong = {
    */
   stage: "next" | "waiting";
   /**
-   * Voted down to 0 (`leaving`): it comes off when the next song starts,
+   * Voted off (`leaving`): it comes off when the next song starts,
    * unless someone votes it back up first. Only ever on a waiting song.
    */
   leaving: boolean;
@@ -426,9 +426,9 @@ export type FloorNowPlaying = {
   skipVotesNeeded: number;
   votedSkip: boolean;
   /**
-   * Whether skip votes are taken yet: djay holds the next request
-   * (`canSkip`). Until then the button is shut, so the floor cannot skip
-   * into nothing.
+   * Whether skip votes are taken yet: what follows is settled
+   * (`canSkip`). While a request waits to be loaded the button is shut,
+   * so the floor cannot skip past it into a playlist song.
    */
   canSkip: boolean;
   mine: boolean;
@@ -576,9 +576,9 @@ async function readDanceFloor(asker: Asker | null, door: FloorDoor): Promise<Dan
   const ups = tally(votes, "up");
   const downs = tally(votes, "down");
   const skips = tally(votes, "skip");
-  // Down to 0 and going at the next song - shown, and marked, so whoever
+  // Voted off and going at the next song - shown, and marked, so whoever
   // wants it can still vote it back up.
-  const going = new Set(leaving(items, votes));
+  const going = new Set(leaving(items, votes, floor.skipVotesNeeded));
 
   const playing = items.find((item) => item.status === "playing");
   const song = (item: FloorItem, stage: FloorSong["stage"]): FloorSong => ({
@@ -607,7 +607,7 @@ async function readDanceFloor(asker: Asker | null, door: FloorDoor): Promise<Dan
           skipVotes: skips.get(playing.id) ?? 0,
           skipVotesNeeded: floor.skipVotesNeeded,
           votedSkip: mineVoted(playing.id, "skip"),
-          canSkip: canSkip(items),
+          canSkip: canSkip(items, votes, floor.skipVotesNeeded),
           mine: isMine(playing),
           coverUrl: playing.coverUrl && coverAtSize(playing.coverUrl, COVER_LARGE_PX),
         }
