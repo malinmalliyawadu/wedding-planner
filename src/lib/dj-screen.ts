@@ -259,16 +259,37 @@ export function runOn(
 export const SOUND_DELAY_MIN_MS = -500;
 export const SOUND_DELAY_MAX_MS = 2500;
 
+/**
+ * The couple's two dials for how the backdrop moves, set in the planner
+ * as percentages of how it was built: `beatPercent` scales the push on
+ * every beat, `dropPercent` the hold before a drop and the surge after
+ * it. 100 is as built, 0 switches it off, and 200 is the most: twice the
+ * push, a hold that falls still in half the bar, twice the surge.
+ * Anything past that tears the picture along rather than moving it.
+ */
+export const MOVEMENT_MAX_PERCENT = 200;
+export const MOVEMENT_DEFAULT_PERCENT = 100;
+
+const percent = z.number().int().min(0).max(MOVEMENT_MAX_PERCENT).catch(MOVEMENT_DEFAULT_PERCENT);
 const settings = z.object({
   delayMs: z.number().int().min(SOUND_DELAY_MIN_MS).max(SOUND_DELAY_MAX_MS).catch(0),
   beatTest: z.boolean().catch(false),
+  beatPercent: percent,
+  dropPercent: percent,
 });
 export type ScreenSettings = z.infer<typeof settings>;
+
+const DEFAULT_SETTINGS: ScreenSettings = {
+  delayMs: 0,
+  beatTest: false,
+  beatPercent: MOVEMENT_DEFAULT_PERCENT,
+  dropPercent: MOVEMENT_DEFAULT_PERCENT,
+};
 
 /** The planner's settings for the screen as `/wall/screen/decks` sends them, with the defaults for anything missing. */
 export function parseScreenSettings(json: unknown): ScreenSettings {
   const parsed = settings.safeParse(json && typeof json === "object" ? json : {});
-  return parsed.success ? parsed.data : { delayMs: 0, beatTest: false };
+  return parsed.success ? parsed.data : DEFAULT_SETTINGS;
 }
 
 /**
@@ -379,6 +400,25 @@ export function beatFlash(barPhase: number | null): number {
   if (barPhase === null) return 0;
   const through = barPhase - Math.floor(barPhase);
   return (1 - through) ** 3;
+}
+
+/** A beat's push other than the bar's first, as a share of the downbeat's. */
+export const OFFBEAT_ACCENT = 0.6;
+
+/**
+ * A push on each beat, for movement rather than light: 1 on the bar's
+ * first beat and `OFFBEAT_ACCENT` on the other three, falling to nothing
+ * by the next. Sharper than `beatFlash` - fifth power, so most of the
+ * push is spent in the first fifth of the beat - because a backdrop
+ * spends it as speed, and a lurch that lingers reads as a surge rather
+ * than as a step on the beat.
+ */
+export function beatPulse(barPhase: number | null): number {
+  if (barPhase === null) return 0;
+  const beat = Math.floor(barPhase);
+  const through = barPhase - beat;
+  const accent = ((beat % 4) + 4) % 4 === 0 ? 1 : OFFBEAT_ACCENT;
+  return accent * (1 - through) ** 5;
 }
 
 /**

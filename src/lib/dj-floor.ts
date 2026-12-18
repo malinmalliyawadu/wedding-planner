@@ -42,6 +42,8 @@ const DEFAULT_FLOOR: FloorSettings = {
   screenBackdrop: "auto",
   screenDelayMs: 0,
   screenBeatTest: false,
+  screenBeatPercent: 100,
+  screenDropPercent: 100,
 };
 
 export async function getFloor(): Promise<FloorSettings> {
@@ -61,6 +63,8 @@ export async function updateFloor(
       | "screenBackdrop"
       | "screenDelayMs"
       | "screenBeatTest"
+      | "screenBeatPercent"
+      | "screenDropPercent"
     >
   >,
 ): Promise<void> {

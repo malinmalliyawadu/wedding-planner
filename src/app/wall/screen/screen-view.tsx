@@ -2,12 +2,13 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { MirrorBall } from "@/app/(public)/_dance-floor/mirror-ball";
-import type { MusicDrive } from "@/components/react-bits/music-drive";
+import { RESTING_DRIVE, type MusicDrive } from "@/components/react-bits/music-drive";
 import { backdropFor, parseBackdropChoice, type Backdrop as BackdropName, type BackdropChoice } from "@/lib/dj-backdrops";
 import {
   addClockSample,
   approach,
   beatFlash,
+  beatPulse,
   clockOffset,
   clockSample,
   deckFor,
@@ -40,7 +41,11 @@ import { RELAY_STALE_MS } from "@/lib/dj-screen-relay";
 import {
   asHeard,
   easeEnergy,
+  dropHold,
+  energyOnSection,
   followSection,
+  parseSection,
+  sectionBeat,
   sectionEnergy,
   type SectionReading,
   type SectionState,
@@ -228,13 +233,16 @@ export function ScreenView({
   // Kept with the lines it was worked out for, so a new song's first
   // render never shows the last song's line number against its words.
   const [seen, setSeen] = useState<{ lines: LyricLine[] | null; view: LyricView }>({ lines: null, view: NO_VIEW });
-  const drive = useRef<MusicDrive>({ level: 0, beat: 0, kick: 0, energy: 1 });
+  const drive = useRef<MusicDrive>({ ...RESTING_DRIVE });
   const [choice, setChoice] = useState<BackdropChoice>(initialChoice);
   // The planner's sound delay, read as each frame arrives, and whether the
   // beat test is up. Both kept current by the clock's answers.
   const delayRef = useRef(0);
   const [beatTest, setBeatTest] = useState<{ on: boolean; delayMs: number }>({ on: false, delayMs: 0 });
   const beatTestOn = useRef(false);
+  // The planner's dials for how the backdrop moves, as fractions of as
+  // built: the push on each beat, and a drop's hold and surge.
+  const movement = useRef({ beat: 1, drop: 1 });
   const beatRef = useRef<HTMLDivElement>(null);
   const coverRef = useRef<HTMLDivElement>(null);
   const handoverRef = useRef<HTMLDivElement>(null);
@@ -320,6 +328,7 @@ export function ScreenView({
         const settings = parseScreenSettings(json);
         delayRef.current = settings.delayMs;
         beatTestOn.current = settings.beatTest;
+        movement.current = { beat: settings.beatPercent / 100, drop: settings.dropPercent / 100 };
         setBeatTest((current) =>
           current.on === settings.beatTest && current.delayMs === settings.delayMs
             ? current
@@ -534,16 +543,21 @@ export function ScreenView({
       // song to the other across the mix instead of switching at halfway.
       let loudness = 0;
       let flash = 0;
+      let push = 0;
       if (fader !== null && latest && decks) {
         for (const d of decks.decks) {
           if (!d.playing) continue;
           const gain = deckGain(d.deck, fader);
+          const deckPhase = runOn(d, nowMs - latest.at).barPhase;
           loudness = Math.max(loudness, gain * deckLevel(d));
-          flash = Math.max(flash, gain * beatFlash(runOn(d, nowMs - latest.at).barPhase));
+          flash = Math.max(flash, gain * beatFlash(deckPhase));
+          push = Math.max(push, gain * beatPulse(deckPhase));
         }
       } else if (moving && latest) {
+        const deckPhase = shownAt(latest, nowMs).barPhase;
         loudness = deckLevel(deck);
-        flash = beatFlash(shownAt(latest, nowMs).barPhase);
+        flash = beatFlash(deckPhase);
+        push = beatPulse(deckPhase);
       }
       // How hard the music is going, not where the beat is: that is the
       // flash's, from djay's grid. A single meter reading is no guide to
@@ -568,7 +582,31 @@ export function ScreenView({
       );
       const followed = followSection(section, heard);
       section = followed.state;
-      drive.current.energy = easeEnergy(drive.current.energy, sectionEnergy(section, bar), dt);
+      drive.current.energy = energyOnSection(
+        easeEnergy(drive.current.energy, sectionEnergy(section, bar), dt),
+        followed.kick === null ? null : (section?.section ?? null),
+        movement.current.drop,
+      );
+      // The beat as movement, as much of it as the section earns, and the
+      // breath held before a drop (`dropHold`). The bridge's segmentBar is
+      // the start of the section djay is in; while `asHeard` is still
+      // drawing the one before, it is instead where that one ends - and
+      // when what follows is the drop, that is the drop's bar, exactly.
+      const held = moving && heard !== null && heard.segment !== deck.segment;
+      const hold =
+        moving && !reduced?.matches && place?.barPhase != null && bar !== null
+          ? dropHold(
+              section,
+              held ? null : deck.segmentBar,
+              held && parseSection(deck.segment) === "Drop" ? deck.segmentBar : null,
+              bar + place.barPhase / 4,
+              movement.current.drop,
+            )
+          : 0;
+      drive.current.hold = hold;
+      drive.current.pulse = reduced?.matches
+        ? 0
+        : push * sectionBeat(section, bar) * level * movement.current.beat * (1 - hold);
       if (moving && section === null && phraseBegins(lastBar, bar) && level > 0.25) {
         drive.current.kick = 0.45 + level * 0.5;
       }

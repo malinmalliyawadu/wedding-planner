@@ -17,7 +17,7 @@ import {
 import { isEffectName } from "@/lib/dj-effects";
 import { BACKDROP_CHOICES, type BackdropChoice } from "@/lib/dj-backdrops";
 import { FLOOR_ACCESS, type FloorAccess } from "@/lib/dj-queue";
-import { SOUND_DELAY_MAX_MS, SOUND_DELAY_MIN_MS } from "@/lib/dj-screen";
+import { MOVEMENT_MAX_PERCENT, SOUND_DELAY_MAX_MS, SOUND_DELAY_MIN_MS } from "@/lib/dj-screen";
 import { cleanSongText } from "@/lib/songs";
 
 /**
@@ -57,6 +57,27 @@ export async function setSoundDelay(delayMs: number): Promise<ActionResult> {
     return { status: "error", message: `Between ${SOUND_DELAY_MIN_MS} and ${SOUND_DELAY_MAX_MS} ms.` };
   }
   await updateFloor({ screenDelayMs: parsed.data });
+  return done();
+}
+
+const movementSchema = z.object({
+  dial: z.enum(["beat", "drop"]),
+  percent: z.number().int().min(0).max(MOVEMENT_MAX_PERCENT),
+});
+
+/**
+ * One of the two dials for how the lyrics screen's backdrop moves - the
+ * push on each beat, or the hold and surge of a drop - as a percentage
+ * of how it was built. The screen picks it up within a couple of seconds.
+ */
+export async function setScreenMovement(dial: "beat" | "drop", percent: number): Promise<ActionResult> {
+  await requireAdmin();
+
+  const parsed = movementSchema.safeParse({ dial, percent });
+  if (!parsed.success) return { status: "error", message: `Between 0 and ${MOVEMENT_MAX_PERCENT}%.` };
+  await updateFloor(
+    parsed.data.dial === "beat" ? { screenBeatPercent: parsed.data.percent } : { screenDropPercent: parsed.data.percent },
+  );
   return done();
 }
 

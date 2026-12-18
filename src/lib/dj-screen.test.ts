@@ -12,6 +12,8 @@ import {
   addClockSample,
   approach,
   beatFlash,
+  beatPulse,
+  OFFBEAT_ACCENT,
   deckFor,
   deckGain,
   faderLeads,
@@ -26,6 +28,8 @@ import {
   lyricView,
   parseScreenAnswer,
   parseScreenFrame,
+  MOVEMENT_DEFAULT_PERCENT,
+  MOVEMENT_MAX_PERCENT,
   parseScreenSettings,
   phraseBegins,
   SOUND_DELAY_MAX_MS,
@@ -247,6 +251,17 @@ describe("the music into the stars", () => {
     expect(beatFlash(null)).toBe(0);
   });
 
+  it("pushes hardest on the bar's first beat and spends it early", () => {
+    expect(beatPulse(0)).toBe(1);
+    expect(beatPulse(1)).toBe(OFFBEAT_ACCENT);
+    expect(beatPulse(3)).toBe(OFFBEAT_ACCENT);
+    // Most of the push is over a fifth of the way through the beat.
+    expect(beatPulse(0.2)).toBeLessThan(0.33);
+    expect(beatPulse(0.2)).toBeLessThan(beatFlash(0.2));
+    expect(beatPulse(0.999)).toBeLessThan(1e-9);
+    expect(beatPulse(null)).toBe(0);
+  });
+
   it("surges at the top of an eight-bar phrase and nowhere else", () => {
     expect(phraseBegins(15, 16)).toBe(true);
     expect(phraseBegins(16, 16)).toBe(false);
@@ -265,12 +280,22 @@ describe("the music into the stars", () => {
 
 describe("the planner's settings for the screen", () => {
   it("reads the sound delay and the beat test, and defaults what is missing or out of range", () => {
-    expect(parseScreenSettings({ delayMs: 120, beatTest: true, backdrop: "auto" })).toEqual({ delayMs: 120, beatTest: true });
-    expect(parseScreenSettings({ delayMs: -300 })).toEqual({ delayMs: -300, beatTest: false });
-    expect(parseScreenSettings({ delayMs: SOUND_DELAY_MAX_MS + 1, beatTest: "yes" })).toEqual({ delayMs: 0, beatTest: false });
+    const dials = { beatPercent: 100, dropPercent: 100 };
+    expect(parseScreenSettings({ delayMs: 120, beatTest: true, backdrop: "auto" })).toEqual({ delayMs: 120, beatTest: true, ...dials });
+    expect(parseScreenSettings({ delayMs: -300 })).toEqual({ delayMs: -300, beatTest: false, ...dials });
+    expect(parseScreenSettings({ delayMs: SOUND_DELAY_MAX_MS + 1, beatTest: "yes" })).toEqual({ delayMs: 0, beatTest: false, ...dials });
     expect(parseScreenSettings({ delayMs: SOUND_DELAY_MIN_MS - 1 }).delayMs).toBe(0);
     expect(parseScreenSettings({ delayMs: 12.5 }).delayMs).toBe(0);
-    expect(parseScreenSettings(null)).toEqual({ delayMs: 0, beatTest: false });
+    expect(parseScreenSettings(null)).toEqual({ delayMs: 0, beatTest: false, ...dials });
+  });
+
+  it("reads the movement dials, as built when one is missing or out of range", () => {
+    expect(parseScreenSettings({ beatPercent: 0, dropPercent: MOVEMENT_MAX_PERCENT })).toMatchObject({ beatPercent: 0, dropPercent: 200 });
+    expect(parseScreenSettings({ beatPercent: MOVEMENT_MAX_PERCENT + 10, dropPercent: -5 })).toMatchObject({
+      beatPercent: MOVEMENT_DEFAULT_PERCENT,
+      dropPercent: MOVEMENT_DEFAULT_PERCENT,
+    });
+    expect(parseScreenSettings({ beatPercent: 55.5 }).beatPercent).toBe(MOVEMENT_DEFAULT_PERCENT);
   });
 });
 

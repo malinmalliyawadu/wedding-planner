@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { driveGlow, drivePace, takeKick, type MusicDriveRef } from './music-drive';
+import { driveGlow, drivePace, driveSwell, takeKick, type MusicDriveRef } from './music-drive';
 
 type Motion = 'pulse' | 'ripple' | 'breathe';
 type Pass = 'glow' | 'compose' | 'line';
@@ -34,7 +34,7 @@ export interface MagicRingsProps {
   intro?: boolean;
   theme?: 'dark' | 'light';
   maxDevicePixelRatio?: number;
-  /** The music (`music-drive.ts`): the rings breathe with the level and beat, and a kick sends out a burst. */
+  /** The music (`music-drive.ts`): the rings breathe with the level, swell on the beat, and a kick sends out a burst. */
   drive?: MusicDriveRef;
   className?: string;
   style?: CSSProperties;
@@ -619,6 +619,8 @@ const MagicRings = ({
     let clock = 0;
     /** `driveGlow`, as of this frame. */
     let musicGlow = 1;
+    /** `driveSwell`, as of this frame: the rings' swell on the beat. */
+    let musicSwell = 1;
     let raf = 0;
     let last = 0;
     let visible = true;
@@ -727,7 +729,7 @@ const MagicRings = ({
       const count = s.ringCount;
       const hover = spring.hover;
       const still = reduced ? 0 : 1;
-      const scale = 1 + (s.hoverScale - 1) * hover * still;
+      const scale = (1 + (s.hoverScale - 1) * hover * still) * musicSwell;
       const mouseX = spring.x * still;
       const mouseY = spring.y * still;
       const leanX = s.tilt - mouseY * s.parallax * 260;
@@ -879,6 +881,7 @@ const MagicRings = ({
       clock += dt;
       const driven = s.drive?.current;
       musicGlow = driveGlow(driven);
+      musicSwell = reduced ? 1 : driveSwell(driven, 0.08);
       if (takeKick(driven) > 0 && !reduced) {
         bursts.push({ start: clock, radius: Math.max(0.04, s.baseRadius * 0.45) });
         if (bursts.length > MAX_BURSTS) bursts.shift();

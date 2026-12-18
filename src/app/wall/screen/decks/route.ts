@@ -14,8 +14,9 @@ export const runtime = "nodejs";
  * one here only keeps the words going if that stream cannot get through.
  *
  * It also carries what the couple set for the screen in the planner -
- * the background (`dj-backdrops.ts`), the sound delay and the beat test
- * (`parseScreenSettings` in `dj-screen.ts`) - so a change there reaches
+ * the background (`dj-backdrops.ts`), the sound delay, the beat test and
+ * the two dials for how the backdrop moves (`parseScreenSettings` in
+ * `dj-screen.ts`) - so a change there reaches
  * the projector at the next question without a stream of its own.
  *
  * Guarded here rather than by a layout, because a route handler renders
@@ -34,6 +35,8 @@ export async function GET() {
       backdrop: parseBackdropChoice(floor.screenBackdrop),
       delayMs: floor.screenDelayMs,
       beatTest: floor.screenBeatTest,
+      beatPercent: floor.screenBeatPercent,
+      dropPercent: floor.screenDropPercent,
     },
     { headers: { "Cache-Control": "no-store" } },
   );

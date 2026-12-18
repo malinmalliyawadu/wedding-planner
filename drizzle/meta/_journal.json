@@ -162,6 +162,13 @@
       "when": 1797566585673,
       "tag": "0022_lyrics_screen_sound_delay",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797574371199,
+      "tag": "0023_lyrics_screen_movement",
+      "breakpoints": true
     }
   ]
 }

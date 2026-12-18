@@ -1653,9 +1653,10 @@ same room at the same hour.
   silence; `levelFromDb`), eased by the clock rather than per frame,
   `beat`, a flash on each beat from djay's own grid (`barPhase`), and
   `kick` at the top of each eight-bar phrase and on a new section,
-  spent by whichever frame reads it (`takeKick`), and `energy`, the
-  section's pace (below). Every backdrop maps them its own way through
-  `driveGlow` and `drivePace` - a ring breathes, a tunnel speeds up -
+  spent by whichever frame reads it (`takeKick`), `energy`, the
+  section's pace (below), and `pulse` and `hold`, the beat and the
+  breath before a drop (below). Every backdrop maps them its own way through
+  `driveGlow`, `drivePace` and `driveSwell` - a ring breathes, a tunnel speeds up -
   and the kick is
   each one's click effect: a burst ring, a surge down the tunnel, a
   warp, a swirl, a swell. Brightness props are set below upstream's
@@ -1683,12 +1684,52 @@ same room at the same hour.
   missing sections are 1 and the old 1.1 kick, so a song djay has not
   analysed moves exactly as before. Nothing names a section on screen:
   the projector shows the shape of the song, not a label for it.
+- **The beat moves the backdrop; it never lights it.** Every backdrop
+  advances its picture by `drivePace`, so the beat goes in there:
+  `pulse` (`beatPulse` in `dj-screen.ts`, the bar's first beat hardest)
+  is a burst of speed on each beat of djay's grid, spent within a fifth
+  of the beat, so the picture steps forward on the beat rather than
+  surging. Through a drop it makes the picture about a quarter faster on
+  average and three times as fast at the top of a downbeat. How much of it a section gets is
+  `SECTION_BEAT` (`sectionBeat`): all of it in a drop, none in a
+  breakdown, a break or the song's two ends - the kick drum has usually
+  gone with them, and a picture stepping to a beat nobody can hear is a
+  metronome - and it climbs through a build with the pace. Backdrops
+  with a size - the rings, the threads' and the waves' height, the
+  ferrofluid's spikes - also swell with it (`driveSwell`). No database
+  of beats or sections is used, or worth using: Spotify's audio analysis
+  closed to new apps in November 2024, AcousticBrainz has shut, the rest
+  give one tempo per song, and any of them describes *a* recording where
+  djay's analysis is of the one on the deck, at its real position.
+- **The couple set how hard both move**, at `/admin/dance-floor`: a
+  Beat and a Drop dial (`dj_floor.screen_beat_percent` and
+  `screen_drop_percent`, 0 to `MOVEMENT_MAX_PERCENT`, 100 as built),
+  reaching the projector on the clock's answer like the backdrop and
+  the sound delay. Beat scales `pulse`; Drop scales both the hold (above
+  100 the backdrop falls fully still sooner in the bar) and how far the
+  surge leaps above the drop's own pace. Percentages rather than the
+  constants themselves, so the constants stay where the reasoning for
+  them is written and a dial can never be set to something meaningless.
+- **The drop holds its breath, then lets go** (`dropHold`,
+  `DROP_SURGE`). Over the last bar before a drop the backdrop nearly
+  stops (`HOLD_PACE`) and draws in (`driveSwell` runs backwards), and
+  the beat goes quiet with it; on the drop's downbeat it leaps to 1.9
+  times its pace with the drop's kick and falls back over about four
+  bars on `ENERGY_FALL_TAU_MS`, rather than bursting for one frame. djay
+  says a drop is next but not when, so the drop is guessed to land on
+  the next eight-bar line from where the bridge saw the build begin
+  (`segmentBar`); a sixteen-bar build draws in at its midpoint and
+  carries on, which reads as the fill builds have there. With a sound
+  delay the frame naming the drop arrives before its bar is drawn, and
+  then the drop's bar is known exactly: while `asHeard` is still
+  drawing the build, `segmentBar` is where it ends.
 - **The second round never brightens with the music**, after the
   couple found a beat-driven pulse of light too much. They take
   `drivePace`, a shape that follows the level (the bars heave, the
-  ferrofluid's spikes rise - `level` is already a needle, so neither
-  twitches on the beat) and the kick as their click effect. Grid alone
-  hears every beat, as a small ripple. Anything placed per beat or kick
+  ferrofluid's spikes rise - `level` is already a needle, so the
+  loudness never twitches them; the beat is its own push, off the grid)
+  and the kick as their click effect. Grid alone also hears every beat
+  as a small ripple. Anything placed per beat or kick
   lands across the whole picture on `spreadPoint`'s evenly spread run,
   not at one spot and not at random.
 - **The words carry their own shade**: a layered dark `text-shadow` and

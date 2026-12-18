@@ -18,7 +18,7 @@ import { Button, Field, IconButton, inputClass } from "@/components/ui";
 import { idleResult, type ActionResult } from "@/lib/action-result";
 import { BACKDROP_CHOICES, BACKDROP_INFO, type BackdropChoice } from "@/lib/dj-backdrops";
 import { FLOOR_ACCESS, type FloorAccess } from "@/lib/dj-queue";
-import { SOUND_DELAY_MAX_MS, SOUND_DELAY_MIN_MS } from "@/lib/dj-screen";
+import { MOVEMENT_DEFAULT_PERCENT, MOVEMENT_MAX_PERCENT, SOUND_DELAY_MAX_MS, SOUND_DELAY_MIN_MS } from "@/lib/dj-screen";
 import {
   addSong,
   fireEffect,
@@ -28,6 +28,7 @@ import {
   setOnAir,
   setBeatTest,
   setScreenBackdrop,
+  setScreenMovement,
   setSkipVotesNeeded,
   setSoundDelay,
   skipOrRemove,
@@ -485,6 +486,138 @@ export function ScreenTiming({ delayMs, beatTest }: { delayMs: number; beatTest:
                 className="underline-offset-2 hover:text-ink hover:underline pointer-coarse:min-h-11"
               >
                 Back to 0
+              </button>
+            )}
+          </span>
+          <span>{dirty ? "Saving…" : null}</span>
+        </div>
+      )}
+      {error && (
+        <p role="alert" className="mt-2 text-sm text-madder">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** The movement dials move in steps of this many percent. */
+const MOVEMENT_STEP_PERCENT = 10;
+
+/**
+ * How the lyrics screen's backdrop moves to the music: the push on every
+ * beat, and the hold and surge of a drop, each as a percentage of how it
+ * was built. Meant to be moved while watching the projector; the screen
+ * follows within a couple of seconds.
+ */
+export function ScreenMovement({ beatPercent, dropPercent }: { beatPercent: number; dropPercent: number }) {
+  return (
+    <div className="divide-y divide-hairline rounded-lg border border-hairline bg-card">
+      <MovementDial
+        dial="beat"
+        label="Beat"
+        hint="How far the backdrop jumps forward on each beat. Hardest in a drop, none in a breakdown. Never brighter, only movement."
+        percent={beatPercent}
+      />
+      <MovementDial
+        dial="drop"
+        label="Drop"
+        hint="How still the backdrop goes in the bar before a drop, and how hard it takes off when the drop lands."
+        percent={dropPercent}
+      />
+    </div>
+  );
+}
+
+function MovementDial({
+  dial,
+  label,
+  hint,
+  percent,
+}: {
+  dial: "beat" | "drop";
+  label: string;
+  hint: string;
+  percent: number;
+}) {
+  const [value, setValue] = useState(percent);
+  // A move here not yet saved, or being saved.
+  const [dirty, setDirty] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Taken from the server when it changes there, except while a move here
+  // is waiting to be saved, as with the sound delay.
+  const [seen, setSeen] = useState(percent);
+  if (percent !== seen) {
+    setSeen(percent);
+    if (!dirty) setValue(percent);
+  }
+
+  useEffect(() => () => {
+    if (timer.current !== null) clearTimeout(timer.current);
+  }, []);
+
+  function move(next: number) {
+    const clamped = Math.min(MOVEMENT_MAX_PERCENT, Math.max(0, next));
+    setValue(clamped);
+    setDirty(true);
+    setError(null);
+    if (timer.current !== null) clearTimeout(timer.current);
+    timer.current = setTimeout(async () => {
+      timer.current = null;
+      const result = await setScreenMovement(dial, clamped);
+      if (timer.current === null) setDirty(false);
+      if (result.status === "error") setError(result.message);
+    }, DELAY_SAVE_MS);
+  }
+
+  const shown = value === 0 ? "Off" : `${value}%`;
+  return (
+    <div className="p-5">
+      <p className="text-sm font-medium text-ink">
+        {label}
+      </p>
+      <p className="mt-1 max-w-prose text-sm text-ink-soft">{hint}</p>
+      <div className="mt-4 flex items-center gap-3">
+        <IconButton
+          label={`${label} ${MOVEMENT_STEP_PERCENT}% less`}
+          onClick={() => move(value - MOVEMENT_STEP_PERCENT)}
+          disabled={value <= 0}
+        >
+          <Minus className="size-4" aria-hidden />
+        </IconButton>
+        <div className="min-w-0 flex-1">
+          <Slider
+            value={value / MOVEMENT_STEP_PERCENT}
+            max={MOVEMENT_MAX_PERCENT / MOVEMENT_STEP_PERCENT}
+            origin={MOVEMENT_DEFAULT_PERCENT / MOVEMENT_STEP_PERCENT}
+            tone="brass"
+            label={label}
+            valueText={shown}
+            onChange={(steps) => move(steps * MOVEMENT_STEP_PERCENT)}
+          />
+        </div>
+        <IconButton
+          label={`${label} ${MOVEMENT_STEP_PERCENT}% more`}
+          onClick={() => move(value + MOVEMENT_STEP_PERCENT)}
+          disabled={value >= MOVEMENT_MAX_PERCENT}
+        >
+          <Plus className="size-4" aria-hidden />
+        </IconButton>
+        <span className="figures w-20 shrink-0 text-right text-sm text-ink" aria-live="polite">
+          {shown}
+        </span>
+      </div>
+      {(value !== MOVEMENT_DEFAULT_PERCENT || dirty) && (
+        <div className="mt-1 flex items-center justify-between gap-3 text-xs text-ink-faint">
+          <span>
+            {value !== MOVEMENT_DEFAULT_PERCENT && (
+              <button
+                type="button"
+                onClick={() => move(MOVEMENT_DEFAULT_PERCENT)}
+                className="underline-offset-2 hover:text-ink hover:underline pointer-coarse:min-h-11"
+              >
+                Back to {MOVEMENT_DEFAULT_PERCENT}%
               </button>
             )}
           </span>

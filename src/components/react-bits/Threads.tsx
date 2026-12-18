@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, type HTMLAttributes } from 'react';
-import { driveGlow, drivePace, takeKick, type MusicDriveRef } from './music-drive';
+import { driveGlow, drivePace, driveSwell, takeKick, type MusicDriveRef } from './music-drive';
 
 export interface ThreadsProps extends Omit<HTMLAttributes<HTMLDivElement>, 'color'> {
   color?: string | [number, number, number];
@@ -24,7 +24,7 @@ export interface ThreadsProps extends Omit<HTMLAttributes<HTMLDivElement>, 'colo
   fade?: number;
   opacity?: number;
   paused?: boolean;
-  /** The music (`music-drive.ts`): the threads flow and brighten with the level, and a kick swells their waves. */
+  /** The music (`music-drive.ts`): the threads flow and brighten with the level, their waves jump on the beat, and a kick swells them. */
   drive?: MusicDriveRef;
 }
 
@@ -366,7 +366,9 @@ const Threads = ({
       /** `driveGlow`, as of this frame. */
       glow: 1,
       /** A kick's swell of the waves, decaying. */
-      swell: 0
+      swell: 0,
+      /** `driveSwell`, as of this frame: the waves' jump on the beat. */
+      beat: 1
     };
     let raf = 0;
     let last = 0;
@@ -449,7 +451,7 @@ const Threads = ({
       gl.uniform1f(lineUniforms.uTime, state.time);
       gl.uniform2f(lineUniforms.uResolution, w, h);
       gl.uniform2f(lineUniforms.uFrame, length, across);
-      gl.uniform1f(lineUniforms.uAmplitude, s.amplitude * (1 + state.swell));
+      gl.uniform1f(lineUniforms.uAmplitude, s.amplitude * (1 + state.swell) * state.beat);
       gl.uniform1f(lineUniforms.uDistance, s.distance);
       gl.uniform2f(lineUniforms.uMouse, mouse[0], mouse[1]);
       gl.uniform1f(lineUniforms.uCount, s.lineCount);
@@ -496,6 +498,7 @@ const Threads = ({
       const kick = takeKick(driven);
       if (kick > 0 && moving) state.swell = Math.max(state.swell, kick * 0.35);
       state.swell *= Math.exp(-dt * 1.5);
+      state.beat = moving ? driveSwell(driven, 0.3) : 1;
       if (moving) state.time += dt * s.speed * drivePace(driven);
       const follow = 1 - Math.exp(-dt * 3);
       state.mouse[0] += (state.targetMouse[0] - state.mouse[0]) * follow;
