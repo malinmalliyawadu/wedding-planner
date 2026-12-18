@@ -46,7 +46,7 @@ export default async function RunSheetPage() {
         title="Run sheet"
         actions={items.length > 0 ? addItem : undefined}
       >
-        <p className="mt-3 max-w-2xl text-sm text-ink-soft">
+        <p className="mt-3 max-w-[70ch] text-sm text-ink-soft">
           One canonical timeline for{" "}
           {settings.weddingDate
             ? formatDateShort(settings.weddingDate)
@@ -236,7 +236,7 @@ export default async function RunSheetPage() {
                     </p>
                   )}
                   {item.detail && (
-                    <p className="mt-1 max-w-2xl text-xs text-ink-soft">
+                    <p className="mt-1 max-w-[70ch] text-xs text-ink-soft">
                       {item.detail}
                     </p>
                   )}

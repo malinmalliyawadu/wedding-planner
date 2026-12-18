@@ -87,7 +87,7 @@ export default async function DanceFloorAdminPage() {
     <>
       <AutoRefresh />
       <PageHeader eyebrow="On the night" title="Dance floor">
-        <p className="mt-3 max-w-2xl text-sm text-ink-soft">
+        <p className="mt-3 max-w-[70ch] text-sm text-ink-soft">
           Guests ask for songs and vote them up or down from their
           invitation links, or from the QR code at the venue. The list
           plays in order of up votes less down votes. The bridge on the DJ

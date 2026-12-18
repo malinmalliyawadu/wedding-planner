@@ -41,7 +41,7 @@ export default async function PlaylistPage() {
       </div>
 
       <PageHeader eyebrow="The public side" title="The playlist">
-        <p className="mt-3 max-w-2xl text-sm text-ink-soft">
+        <p className="mt-3 max-w-[70ch] text-sm text-ink-soft">
           Every song asked for on a reply card, the most requested first,
           with who asked for it. A song two households both picked is
           listed once, however differently they spelled it.

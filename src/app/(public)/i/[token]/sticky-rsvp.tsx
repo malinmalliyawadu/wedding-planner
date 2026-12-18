@@ -50,7 +50,7 @@ export function StickyRsvp() {
         href="#rsvp"
         tabIndex={visible ? undefined : -1}
         aria-hidden={!visible}
-        className="inline-flex min-h-12 w-full max-w-sm items-center justify-center rounded-full bg-ink px-6 text-sm font-medium text-paper shadow-overlay"
+        className="inline-flex min-h-12 w-full max-w-sm items-center justify-center rounded-full bg-ink px-6 text-[0.8125rem] font-semibold tracking-caps text-paper uppercase shadow-overlay"
       >
         Reply to your invitation
       </a>

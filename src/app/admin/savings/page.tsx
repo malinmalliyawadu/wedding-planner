@@ -74,7 +74,7 @@ export default async function SavingsPage() {
   return (
     <>
       <PageHeader eyebrow="Getting there" title="Savings">
-        <p className="mt-3 max-w-2xl text-sm text-ink-soft">
+        <p className="mt-3 max-w-[70ch] text-sm text-ink-soft">
           Money in against money out, projected from today to{" "}
           {formatDateShort(settings.weddingDate)}. What matters is not the
           total saved but whether the balance holds up on every day a payment

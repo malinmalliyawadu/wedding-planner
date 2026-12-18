@@ -70,7 +70,7 @@ export default async function TimelinePage() {
         title="Timeline"
         actions={taskRows.length > 0 ? addTask : undefined}
       >
-        <p className="mt-3 max-w-2xl text-sm text-ink-soft">
+        <p className="mt-3 max-w-[70ch] text-sm text-ink-soft">
           Everything counted backwards from{" "}
           {formatDateShort(settings.weddingDate)}. Lead times are the usual
           conventions, not rules — move anything that does not suit you.
@@ -239,7 +239,7 @@ function TaskRow({
           {task.category && <span>{task.category}</span>}
         </p>
         {task.notes && (
-          <p className="mt-1 max-w-2xl text-xs text-ink-soft italic">
+          <p className="mt-1 max-w-[70ch] text-xs text-ink-soft italic">
             {task.notes}
           </p>
         )}

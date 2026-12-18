@@ -69,7 +69,7 @@ export default async function SeatingPage() {
   return (
     <>
       <PageHeader eyebrow="Where everyone sits" title="Seating">
-        <p className="mt-3 max-w-2xl text-sm text-ink-soft">
+        <p className="mt-3 max-w-[70ch] text-sm text-ink-soft">
           The solver seats everyone who has said yes, minding capacity and the
           rules below. Drag anyone to a table to pin them where they are; the
           solver will work around them. Anything it cannot satisfy is listed

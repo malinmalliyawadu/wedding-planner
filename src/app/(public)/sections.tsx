@@ -267,7 +267,7 @@ export function Section({
         </h2>
         <Ornament motif={motif} className="mt-5" />
         {intro && (
-          <p className="formula mx-auto mt-5 max-w-lg text-[1.15rem] leading-relaxed text-ink-soft sm:text-[1.25rem]">
+          <p className="formula mx-auto mt-5 max-w-lg text-[1.15rem] leading-relaxed text-pretty text-ink-soft sm:text-[1.25rem]">
             {intro}
           </p>
         )}

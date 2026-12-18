@@ -31,7 +31,7 @@ export default async function SiteContentPage() {
       </div>
 
       <PageHeader eyebrow="The public side" title="What the invitation says">
-        <p className="mt-3 max-w-2xl text-sm text-ink-soft">
+        <p className="mt-3 max-w-[70ch] text-sm text-ink-soft">
           The schedule guests see is not here - it comes from the run
           sheet, from whichever moments are ticked as guest-facing, so the
           two can never drift apart.

@@ -9,7 +9,7 @@ export default function ImportVenuesPage() {
   return (
     <>
       <PageHeader eyebrow="Where it happens" title="Import venues">
-        <p className="mt-3 max-w-2xl text-sm text-ink-soft">
+        <p className="mt-3 max-w-[70ch] text-sm text-ink-soft">
           Bring a shortlist over from a spreadsheet. Column names are
           matched loosely, so a file researched for the purpose usually
           imports as it stands - and every column this cannot turn into a

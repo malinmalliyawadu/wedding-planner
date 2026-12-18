@@ -383,7 +383,7 @@ function ProgressCard({
         />
       </div>
 
-      <p className="mt-3 max-w-2xl text-xs text-ink-soft">
+      <p className="mt-3 max-w-[70ch] text-xs text-ink-soft">
         {ranking.comparisonsMade === 0 ? (
           <>
             Nothing answered yet. The order below is every venue level on
@@ -615,7 +615,7 @@ function Caveats({
       <h2 className="eyebrow text-brass">What this order cannot tell you yet</h2>
 
       {split && (
-        <p className="mt-3 max-w-2xl text-xs leading-relaxed text-ink-soft">
+        <p className="mt-3 max-w-[70ch] text-xs leading-relaxed text-ink-soft">
           Your answers make{" "}
           <span className="figures text-ink">{ranking.islands.length}</span>{" "}
           separate groups that have never been compared with each other -
@@ -633,7 +633,7 @@ function Caveats({
       )}
 
       {uncompared > 0 && (
-        <p className="mt-3 max-w-2xl text-xs leading-relaxed text-ink-soft">
+        <p className="mt-3 max-w-[70ch] text-xs leading-relaxed text-ink-soft">
           <span className="figures text-ink">{uncompared}</span> venue
           {uncompared === 1 ? " has" : "s have"} not been in a single
           comparison, so {uncompared === 1 ? "it sits" : "they sit"} in the
@@ -678,7 +678,7 @@ function Contested({
           {ranking.contested.length}
         </span>
       </h2>
-      <p className="mt-2 max-w-2xl text-xs leading-relaxed text-ink-soft">
+      <p className="mt-2 max-w-[70ch] text-xs leading-relaxed text-ink-soft">
         Pairs you picked opposite winners of. One of you having a view where the
         other could not split them is not counted - these are the straight
         contradictions, and they are worth ten minutes of talking each.

@@ -139,7 +139,7 @@ export function VenueComparison({
           </dl>
         </div>
 
-        <p className="mt-4 max-w-2xl text-xs text-ink-soft">
+        <p className="mt-4 max-w-[70ch] text-xs text-ink-soft">
           {comparison.spreadCents > 0 ? (
             <>
               Choosing the cheaper end of this list is worth{" "}
@@ -170,7 +170,7 @@ export function VenueComparison({
           // arrived at from the other end: that gap can be filled with a
           // defensible number and this one cannot, so this one is left
           // open and the venue waits at the bottom until you ring them.
-          <p className="mt-3 max-w-2xl text-xs text-ink-soft">
+          <p className="mt-3 max-w-[70ch] text-xs text-ink-soft">
             <span className="figures text-ink">{unquotedCount}</span> of these
             {unquotedCount === 1 ? " has" : " have"} no hire fee yet, so
             {unquotedCount === 1 ? " its total is" : " their totals are"} the
@@ -186,7 +186,7 @@ export function VenueComparison({
           // a tenth of the price of a homestead, when the real difference
           // is who invoices you for the dinner - so the caterer is priced
           // in, and said out loud rather than buried in the arithmetic.
-          <p className="mt-3 max-w-2xl text-xs text-ink-soft">
+          <p className="mt-3 max-w-[70ch] text-xs text-ink-soft">
             {assumedCount === 1
               ? "One of these quotes no per-head rate, so its total prices"
               : `${assumedCount} of these quote no per-head rate, so their totals price`}{" "}
@@ -303,7 +303,7 @@ export function VenueComparison({
         </table>
       </div>
 
-      <p className="mt-3 max-w-3xl text-xs text-ink-soft">
+      <p className="mt-3 max-w-[70ch] text-xs text-ink-soft">
         Compared at <span className="figures">{counts.adults}</span> adults and{" "}
         <span className="figures">{counts.children}</span> children. Infants are
         free and sit on laps, so they count towards neither the bill nor the
@@ -313,7 +313,7 @@ export function VenueComparison({
         free, the address, and the notes in full.
       </p>
 
-      <p className="mt-2 max-w-3xl text-xs text-ink-soft">
+      <p className="mt-2 max-w-[70ch] text-xs text-ink-soft">
         {ranking.comparisonsMade === 0 ? (
           <>
             Nothing is ranked yet, so <span className="figures">#</span> is

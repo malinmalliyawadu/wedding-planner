@@ -288,7 +288,7 @@ export default async function InvitationPage({
             <p className="formula text-[1.6rem] text-ink sm:text-[1.8rem]">
               Dear {invitation.householdName},
             </p>
-            <p className="formula mt-5 text-[1.3rem] leading-relaxed whitespace-pre-line text-ink-soft sm:text-[1.45rem]">
+            <p className="formula mt-5 text-[1.3rem] leading-relaxed text-pretty whitespace-pre-line text-ink-soft sm:text-[1.45rem]">
               {site.welcomeMessage}
             </p>
             <p className="engraved mt-8 text-[0.8rem] text-ink-faint">
@@ -521,7 +521,7 @@ export default async function InvitationPage({
         {site.giftNote && (
           <Section id="gifts" eyebrow="You have asked" title="Gifts" motif="gift">
             <Rise className="mx-auto max-w-xl text-center">
-              <p className="formula text-[1.3rem] leading-relaxed whitespace-pre-line text-ink-soft sm:text-[1.4rem]">
+              <p className="formula text-[1.3rem] leading-relaxed text-pretty whitespace-pre-line text-ink-soft sm:text-[1.4rem]">
                 {site.giftNote}
               </p>
             </Rise>

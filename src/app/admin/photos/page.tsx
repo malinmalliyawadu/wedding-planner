@@ -40,7 +40,7 @@ export default async function PhotosPage() {
           </Link>
         }
       >
-        <p className="mt-3 max-w-2xl text-sm text-ink-soft">
+        <p className="mt-3 max-w-[70ch] text-sm text-ink-soft">
           Hiding a photograph takes it off the album and off the wall
           straight away. Nothing is ever deleted here, so a mis-tap costs
           you nothing.

@@ -8,8 +8,14 @@ const marcellus = Marcellus({
   variable: "--font-marcellus",
 });
 
+/*
+ * Both styles: notes in the planner (a dietary line, a placeholder date)
+ * are set in italic, and without the italic face the browser slants the
+ * upright one instead. Only the faces a page uses are downloaded.
+ */
 const figtree = Figtree({
   subsets: ["latin"],
+  style: ["normal", "italic"],
   variable: "--font-figtree",
 });
 

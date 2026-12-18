@@ -47,7 +47,7 @@ export default async function VenuesPage() {
           </>
         }
       >
-        <p className="mt-4 max-w-2xl text-sm text-ink-soft">
+        <p className="mt-4 max-w-[70ch] text-sm text-ink-soft">
           What each place costs at your guest count, whether everyone fits and
           whether the date is free. The comparison stops at facts on purpose -
           how somewhere feels is in the notes, and no column here should look

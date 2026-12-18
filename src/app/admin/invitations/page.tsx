@@ -199,7 +199,7 @@ export default async function InvitationsPage({
           </>
         }
       >
-        <p className="mt-3 max-w-2xl text-sm text-ink-soft">
+        <p className="mt-3 max-w-[70ch] text-sm text-ink-soft">
           Every household gets its own link. The link is the only thing
           standing between a stranger and your guest list, so send it to
           people rather than posting it anywhere.

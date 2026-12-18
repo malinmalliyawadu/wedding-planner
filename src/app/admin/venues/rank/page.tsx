@@ -37,7 +37,7 @@ export default async function VenueRankPage() {
         title="Ranking"
         actions={<VenueDialog />}
       >
-        <p className="mt-4 max-w-2xl text-sm text-ink-soft">
+        <p className="mt-4 max-w-[70ch] text-sm text-ink-soft">
           <span className="figures text-ink">{list.length}</span> venues is more
           than anyone can hold in their head, and rating them out of five would
           only produce a column of threes. So this asks the one question you can

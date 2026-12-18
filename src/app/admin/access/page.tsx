@@ -36,7 +36,7 @@ export default async function AccessPage() {
         title="Access"
         actions={<AddPasskey suggestion={suggestDeviceName()} />}
       >
-        <p className="mt-3 max-w-2xl text-sm text-ink-soft">
+        <p className="mt-3 max-w-[70ch] text-sm text-ink-soft">
           A passkey is your face or your fingerprint on a device you already
           carry - nothing to remember and nothing to type. Add one for each
           device the two of you plan on. The app password stays as the way
@@ -179,7 +179,7 @@ export default async function AccessPage() {
             The app password
           </h2>
           {isPasswordConfigured() ? (
-            <p className="mt-2 max-w-2xl text-sm text-ink-soft">
+            <p className="mt-2 max-w-[70ch] text-sm text-ink-soft">
               Set, and it stays as the fallback. It lives in{" "}
               <code className="figures text-xs text-brass">APP_PASSWORD</code>{" "}
               in the app&rsquo;s environment, so changing it is a redeploy -
@@ -187,14 +187,14 @@ export default async function AccessPage() {
               change the credential that would lock them out.
             </p>
           ) : (
-            <p className="mt-2 max-w-2xl text-sm text-madder">
+            <p className="mt-2 max-w-[70ch] text-sm text-madder">
               Not set. Every passkey here still works, but if you lose all of
               them there is no way back in. Set{" "}
               <code className="figures text-xs">APP_PASSWORD</code> in the
               app&rsquo;s environment.
             </p>
           )}
-          <p className="mt-3 max-w-2xl text-xs text-ink-faint">
+          <p className="mt-3 max-w-[70ch] text-xs text-ink-faint">
             The calendar subscription is the one thing a passkey cannot open -
             a calendar client can only carry a password. It takes the app
             password in the URL; see the Timeline page.

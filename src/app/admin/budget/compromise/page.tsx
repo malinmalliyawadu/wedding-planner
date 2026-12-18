@@ -61,7 +61,7 @@ export default async function CompromisePage({
     <>
       <PageHeader eyebrow="What it costs" title="Compromise">
         <BudgetTabs />
-        <p className="mt-4 max-w-2xl text-sm text-ink-soft">
+        <p className="mt-4 max-w-[70ch] text-sm text-ink-soft">
           Every item ranked by how much the two of you want it, least wanted
           first, and by cost within each rank. The running column is what you
           would save by cutting everything down to that row.
