@@ -75,9 +75,11 @@ export default async function SeatingPage() {
         <SeatingTabs />
         <p className="mt-3 max-w-[70ch] text-sm text-ink-soft">
           The solver seats everyone who has said yes, minding capacity and the
-          rules below. Drag anyone to a table to pin them where they are; the
-          solver will work around them. Anything it cannot satisfy is listed
-          rather than quietly ignored.
+          rules below.{" "}
+          <span className="pointer-coarse:hidden">Drag anyone to a table</span>
+          <span className="hidden pointer-coarse:inline">Tap anyone to move them</span>{" "}
+          and they are pinned there; the solver works around them. Anything it
+          cannot satisfy is listed rather than quietly ignored.
         </p>
       </PageHeader>
 

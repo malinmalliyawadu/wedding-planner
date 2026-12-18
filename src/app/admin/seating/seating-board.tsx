@@ -171,7 +171,7 @@ export function SeatingBoard({
           </span>
         )}
 
-        <div className="ml-auto flex items-center gap-2">
+        <div className="flex items-center gap-2 sm:ml-auto">
           {pins.size > 0 && (
             <button
               onClick={() => setPins(new Set())}
@@ -277,7 +277,10 @@ export function SeatingBoard({
               <div className="mt-3 flex min-h-16 flex-wrap content-start gap-1.5">
                 {seated.length === 0 ? (
                   <p className="text-xs text-ink-faint italic">
-                    Drop someone here
+                    <span className="pointer-coarse:hidden">Drop someone here</span>
+                    <span className="hidden pointer-coarse:inline">
+                      Nobody here yet - tap a guest to move them
+                    </span>
                   </p>
                 ) : (
                   seated.map((g) => (

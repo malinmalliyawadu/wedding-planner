@@ -301,6 +301,7 @@ export function Floor({
             <>
               <NowPlaying
                 floor={view}
+                compact={view.upNext.length > 0}
                 onSkip={(id, on) => run({ type: "skip", id, on }, () => vote(id, "skip", on))}
               />
               <UpNext
@@ -367,11 +368,21 @@ function Empty({ title, detail }: { title: string; detail: string }) {
 
 function NowPlaying({
   floor,
+  compact,
   onSkip,
 }: {
   floor: DanceFloor;
+  /**
+   * Smaller while there is a queue under it. Full size, the cover and
+   * title filled a phone and pushed the list - the thing a guest came to
+   * vote on - below the fold.
+   */
+  compact: boolean;
   onSkip: (id: number, on: boolean) => void;
 }) {
+  const display = compact
+    ? "text-[clamp(2rem,9.5vw,2.75rem)]"
+    : "text-[clamp(2.5rem,12.5vw,3.5rem)]";
   const song = floor.nowPlaying;
   const announced = useRef<number | null>(song?.id ?? null);
   const [announcement, setAnnouncement] = useState("");
@@ -387,7 +398,11 @@ function NowPlaying({
       <p className="sr-only" aria-live="polite">
         {announcement}
       </p>
-      <div className="relative mx-auto aspect-square w-[min(100%,36dvh,20rem)]">
+      <div
+        className={`relative mx-auto aspect-square transition-[width] duration-300 ${
+          compact ? "w-[min(100%,24dvh,13rem)]" : "w-[min(100%,36dvh,20rem)]"
+        }`}
+      >
         {song?.coverUrl ? (
           // eslint-disable-next-line @next/next/no-img-element -- the catalogue's CDN; `/_next/image` is not public
           <img
@@ -408,7 +423,9 @@ function NowPlaying({
 
       {song ? (
         <>
-          <p className="mt-7 flex items-center justify-center gap-2 text-[0.875rem] font-semibold text-(--champagne)">
+          <p
+            className={`flex items-center justify-center gap-2 text-[0.875rem] font-semibold text-(--champagne) ${compact ? "mt-5" : "mt-7"}`}
+          >
             <span className="dance-eq" aria-hidden>
               <span />
               <span />
@@ -418,7 +435,7 @@ function NowPlaying({
           </p>
           <h2
             id="dance-now"
-            className="dance-display mt-2 text-[clamp(2.5rem,12.5vw,3.5rem)] leading-[0.92] text-balance [overflow-wrap:anywhere]"
+            className={`dance-display mt-2 ${display} leading-[0.92] text-balance [overflow-wrap:anywhere]`}
           >
             {song.title}
           </h2>
@@ -435,8 +452,10 @@ function NowPlaying({
         </>
       ) : (
         <>
-          <p className="mt-7 text-[0.875rem] font-semibold text-(--champagne)">Between songs</p>
-          <h2 id="dance-now" className="dance-display mt-2 text-[clamp(2.5rem,12.5vw,3.5rem)] leading-[0.92]">
+          <p className={`text-[0.875rem] font-semibold text-(--champagne) ${compact ? "mt-5" : "mt-7"}`}>
+            Between songs
+          </p>
+          <h2 id="dance-now" className={`dance-display mt-2 ${display} leading-[0.92]`}>
             The DJ has the floor
           </h2>
           <p className="mt-2.5 text-[1.0625rem] text-(--moon-soft)">Ask for a song and it could be next.</p>

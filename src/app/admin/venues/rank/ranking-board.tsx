@@ -356,17 +356,17 @@ function ProgressCard({
           </p>
         </div>
         <dl className="flex gap-8 text-right">
-          <div>
+          <div className="flex flex-col-reverse">
+            <dt className="eyebrow mt-0.5 text-ink-faint">Venues reached</dt>
             <dd className="figures text-lg">
               {ranking.venuesCompared}/{total}
             </dd>
-            <dt className="eyebrow mt-0.5 text-ink-faint">Venues reached</dt>
           </div>
-          <div>
+          <div className="flex flex-col-reverse">
+            <dt className="eyebrow mt-0.5 text-ink-faint">Settled</dt>
             <dd className="figures text-lg">
               {ranking.venuesSettled}/{total}
             </dd>
-            <dt className="eyebrow mt-0.5 text-ink-faint">Settled</dt>
           </div>
         </dl>
       </div>

@@ -44,7 +44,7 @@ export default async function PhotosPage({
           { id: "add", label: "Add yours" },
           { id: "album", label: "The album" },
         ]}
-        cta={{ href: `/i/${token}`, label: "Invitation" }}
+        cta={{ href: `/i/${token}`, label: "Invitation", onPhone: true }}
       />
 
       <main id="main" data-invitation="" className="overflow-x-clip pt-14 pb-20">

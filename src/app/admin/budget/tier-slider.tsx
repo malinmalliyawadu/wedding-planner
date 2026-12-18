@@ -32,7 +32,7 @@ export function TierSlider({
 
   return (
     <div className="flex items-center gap-2.5">
-      <span className="w-20 shrink-0">
+      <span className="w-20 shrink-0 max-sm:w-auto max-sm:flex-1">
         <Slider
           value={index}
           max={stops.length - 1}

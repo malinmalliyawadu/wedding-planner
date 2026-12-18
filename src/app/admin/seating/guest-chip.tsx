@@ -54,7 +54,7 @@ export function GuestChip({
           e.dataTransfer.setData("text/plain", String(guest.id));
           e.dataTransfer.effectAllowed = "move";
         }}
-        className={`group inline-flex max-w-full cursor-grab items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors duration-150 active:cursor-grabbing ${
+        className={`group inline-flex max-w-full cursor-grab items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors duration-150 active:cursor-grabbing pointer-coarse:min-h-10 pointer-coarse:px-3 pointer-coarse:text-sm ${
           flagged
             ? "border-madder/40 bg-madder-tint"
             : "border-hairline-strong bg-paper hover:border-ink-faint hover:bg-white"

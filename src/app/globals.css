@@ -1891,6 +1891,24 @@ main[data-envelope="pending"] .rise-now {
 .ribbon-row::-webkit-scrollbar {
   display: none;
 }
+/* The edge fades say there is more of the row that way. A mask, on the
+   ribbon only: it is fixed and never in the 3D subtree that must not be
+   masked (see the envelope's note). */
+.ribbon-row[data-fade-end] {
+  mask-image: linear-gradient(to right, #000 calc(100% - 1.5rem), transparent);
+}
+.ribbon-row[data-fade-start] {
+  mask-image: linear-gradient(to right, transparent, #000 1.5rem);
+}
+.ribbon-row[data-fade-start][data-fade-end] {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 1.5rem,
+    #000 calc(100% - 1.5rem),
+    transparent
+  );
+}
 
 /*
  * The programme: the day as a brass spine with a seed at each moment.

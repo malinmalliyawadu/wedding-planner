@@ -98,18 +98,18 @@ export function SavingsClient({
             </p>
           </div>
 
-          <dl className="flex gap-8 text-right">
-            <div>
+          <dl className="flex gap-8 sm:text-right">
+            <div className="flex flex-col-reverse">
+              <dt className="eyebrow mt-0.5 text-ink-faint">In the pot</dt>
               <dd className="figures text-lg">
                 {formatCentsWhole(projection.openingBalanceCents)}
               </dd>
-              <dt className="eyebrow mt-0.5 text-ink-faint">In the pot</dt>
             </div>
-            <div>
+            <div className="flex flex-col-reverse">
+              <dt className="eyebrow mt-0.5 text-ink-faint">Still to pay</dt>
               <dd className="figures text-lg">
                 {formatCentsWhole(projection.outstandingCents)}
               </dd>
-              <dt className="eyebrow mt-0.5 text-ink-faint">Still to pay</dt>
             </div>
           </dl>
         </div>

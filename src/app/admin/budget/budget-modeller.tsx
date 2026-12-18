@@ -157,7 +157,7 @@ export function BudgetModeller({
       {/* Which scenario is on the workbench. */}
       <div className="mb-6 flex flex-wrap items-center gap-3">
         <div className="flex min-w-0 items-center gap-2 text-xs text-ink-soft">
-          <span className="eyebrow shrink-0 text-ink-faint">Modelling</span>
+          <span className="eyebrow shrink-0 text-ink-faint max-sm:sr-only">Modelling</span>
           <Select
             label="Which scenario is being modelled"
             size="sm"
@@ -184,7 +184,7 @@ export function BudgetModeller({
           </span>
         )}
 
-        <div className="ml-auto flex items-center gap-2">
+        <div className="flex items-center gap-2 sm:ml-auto">
           {loaded && (
             <DeleteButton
               action={async () => {
@@ -218,25 +218,22 @@ export function BudgetModeller({
               {formatCentsWhole(budget.totalCents)}
             </p>
           </div>
-          <dl className="flex gap-8 text-right">
-            <div>
-              <dd className="figures text-lg">
-                {formatCentsWhole(budget.perGuestCents)}
-              </dd>
-              <dt className="eyebrow mt-0.5 text-ink-faint">Per guest</dt>
-            </div>
-            <div>
-              <dd className="figures text-lg">
-                {formatCentsWhole(marginalAdult)}
-              </dd>
-              <dt className="eyebrow mt-0.5 text-ink-faint">One more adult</dt>
-            </div>
-            <div>
-              <dd className="figures text-lg">
-                {formatCentsWhole(marginalChild)}
-              </dd>
-              <dt className="eyebrow mt-0.5 text-ink-faint">One more child</dt>
-            </div>
+          {/* The term comes first in the markup, as a dl needs, and the
+              figure first on screen. A grid of three on a phone, where the
+              eyebrows used to wrap under each figure. */}
+          <dl className="grid w-full grid-cols-3 gap-4 sm:flex sm:w-auto sm:gap-8 sm:text-right">
+            {(
+              [
+                ["Per guest", budget.perGuestCents],
+                ["One more adult", marginalAdult],
+                ["One more child", marginalChild],
+              ] as const
+            ).map(([term, cents]) => (
+              <div key={term} className="flex flex-col-reverse">
+                <dt className="mt-0.5 text-xs text-ink-faint sm:eyebrow">{term}</dt>
+                <dd className="figures text-lg">{formatCentsWhole(cents)}</dd>
+              </div>
+            ))}
           </dl>
         </div>
 
@@ -297,10 +294,13 @@ export function BudgetModeller({
         </button>
       </section>
 
-      {/* The ledger itself. */}
+      {/* The ledger itself. Below `sm` each row is laid out as a card -
+          name and total, priorities and the cut, the tier underneath - out
+          of the same cells, because a seven-column table on a phone hid
+          the total and the cut off the right-hand edge. */}
       <div className="mt-8 overflow-x-auto rounded-lg border border-hairline bg-card shadow-card">
-        <table className="w-full min-w-3xl text-sm">
-          <thead>
+        <table className="w-full text-sm max-sm:block sm:min-w-3xl">
+          <thead className="max-sm:hidden">
             <tr className="border-b border-hairline text-left">
               <th className="eyebrow px-4 py-3 font-semibold text-ink-faint">
                 Item
@@ -321,13 +321,16 @@ export function BudgetModeller({
                 Total
               </th>
               <th className="px-2 py-3">
+                <span className="sr-only">Cut or keep</span>
+              </th>
+              <th className="px-2 py-3">
                 <span className="sr-only">Actions</span>
               </th>
             </tr>
           </thead>
           {grouped.map(({ category, lines, subtotalCents }) => (
-            <tbody key={category}>
-              <tr className="border-b border-hairline bg-paper/60">
+            <tbody key={category} className="max-sm:block">
+              <tr className="border-b border-hairline bg-paper/60 max-sm:flex max-sm:items-baseline max-sm:justify-between">
                 <th
                   colSpan={5}
                   className="eyebrow px-4 py-2 text-left font-semibold text-brass"
@@ -337,18 +340,18 @@ export function BudgetModeller({
                 <td className="figures px-4 py-2 text-right text-xs text-ink-soft">
                   {formatCentsWhole(subtotalCents)}
                 </td>
-                <td />
+                <td colSpan={2} className="max-sm:hidden" />
               </tr>
               {lines.map((line) => {
                 const choice = choices.get(line.item.id) ?? NO_CHOICE;
                 return (
                   <tr
                     key={line.item.id}
-                    className={`group border-b border-hairline/60 transition-colors duration-150 hover:bg-brass-tint/25 ${
+                    className={`group border-b border-hairline/60 transition-colors duration-150 hover:bg-brass-tint/25 max-sm:grid max-sm:grid-cols-[1fr_auto_auto] max-sm:items-center max-sm:gap-x-3 max-sm:gap-y-2 max-sm:px-4 max-sm:py-3 ${
                       line.excluded ? "sunk" : ""
                     }`}
                   >
-                    <td className="px-4 py-2.5">
+                    <td className="px-4 py-2.5 max-sm:col-span-2 max-sm:col-start-1 max-sm:row-start-1 max-sm:p-0">
                       <span
                         className={`font-medium ${line.excluded ? "line-through" : ""}`}
                       >
@@ -360,7 +363,7 @@ export function BudgetModeller({
                         </span>
                       )}
                     </td>
-                    <td className="px-3 py-2.5">
+                    <td className="px-3 py-2.5 max-sm:col-start-1 max-sm:row-start-2 max-sm:p-0">
                       <PriorityBars
                         priorityA={line.item.priorityA}
                         priorityB={line.item.priorityB}
@@ -368,12 +371,12 @@ export function BudgetModeller({
                         nameB={nameB}
                       />
                     </td>
-                    <td className="figures px-3 py-2.5 text-right text-xs text-ink-soft">
+                    <td className="figures px-3 py-2.5 text-right text-xs text-ink-soft max-sm:hidden">
                       {line.fixedCents === 0
                         ? "—"
                         : formatCentsWhole(line.fixedCents)}
                     </td>
-                    <td className="figures px-3 py-2.5 text-right text-xs text-ink-soft">
+                    <td className="figures px-3 py-2.5 text-right text-xs text-ink-soft max-sm:hidden">
                       {line.perAdultCents === 0 && line.perChildCents === 0 ? (
                         "—"
                       ) : (
@@ -388,7 +391,7 @@ export function BudgetModeller({
                         </>
                       )}
                     </td>
-                    <td className="px-3 py-2.5">
+                    <td className="px-3 py-2.5 max-sm:col-span-3 max-sm:col-start-1 max-sm:row-start-3 max-sm:p-0 max-sm:empty:hidden">
                       <TierSlider
                         item={line.item}
                         choice={choice}
@@ -398,30 +401,44 @@ export function BudgetModeller({
                         }
                       />
                     </td>
-                    <td className="figures px-4 py-2.5 text-right font-medium">
+                    <td className="figures px-4 py-2.5 text-right font-medium max-sm:col-start-3 max-sm:row-start-1 max-sm:p-0">
                       {formatCentsWhole(line.totalCents)}
                     </td>
-                    <td className="px-2 py-2.5">
+                    {/* The cut is a decision you come back to, so it is
+                        always on show and says what it will do; edit and
+                        delete are housekeeping and wait for the hover. */}
+                    <td className="px-1 py-2.5 text-right max-sm:col-start-3 max-sm:row-start-2 max-sm:p-0">
+                      <button
+                        onClick={() =>
+                          setChoice(line.item.id, { excluded: !line.excluded })
+                        }
+                        aria-pressed={line.excluded}
+                        aria-label={
+                          line.excluded
+                            ? `Put ${line.item.name} back`
+                            : `Cut ${line.item.name}`
+                        }
+                        className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap transition-colors duration-150 pointer-coarse:min-h-9 ${
+                          line.excluded
+                            ? "border-madder/40 bg-madder-tint !text-madder hover:border-madder"
+                            : "border-hairline-strong text-ink-soft hover:border-madder/50 hover:text-madder"
+                        }`}
+                      >
+                        {line.excluded ? (
+                          <>
+                            <Undo2 size={12} aria-hidden />
+                            Put back
+                          </>
+                        ) : (
+                          <>
+                            <Ban size={12} aria-hidden />
+                            Cut
+                          </>
+                        )}
+                      </button>
+                    </td>
+                    <td className="px-2 py-2.5 max-sm:col-start-2 max-sm:row-start-2 max-sm:p-0">
                       <div className="flex items-center justify-end gap-0.5 row-actions">
-                        <button
-                          onClick={() =>
-                            setChoice(line.item.id, { excluded: !line.excluded })
-                          }
-                          aria-pressed={line.excluded}
-                          title={line.excluded ? "Put it back" : "Cut this item"}
-                          aria-label={
-                            line.excluded
-                              ? `Put ${line.item.name} back`
-                              : `Cut ${line.item.name}`
-                          }
-                          className={`rounded-md p-1.5 transition-colors duration-150 ${
-                            line.excluded
-                              ? "text-madder hover:bg-madder-tint"
-                              : "text-ink-faint hover:bg-madder-tint hover:text-madder"
-                          }`}
-                        >
-                          <Ban size={15} aria-hidden />
-                        </button>
                         <BudgetItemDialog item={line.item} />
                         <DeleteButton
                           action={deleteBudgetItem.bind(null, line.item.id)}
@@ -434,15 +451,15 @@ export function BudgetModeller({
               })}
             </tbody>
           ))}
-          <tfoot>
-            <tr className="border-t border-hairline-strong">
+          <tfoot className="max-sm:block">
+            <tr className="border-t border-hairline-strong max-sm:flex max-sm:items-baseline max-sm:justify-between">
               <td colSpan={5} className="px-4 py-3 text-right text-sm font-medium">
                 Total
               </td>
               <td className="figures px-4 py-3 text-right text-base font-medium">
                 {formatCentsWhole(budget.totalCents)}
               </td>
-              <td />
+              <td colSpan={2} className="max-sm:hidden" />
             </tr>
           </tfoot>
         </table>

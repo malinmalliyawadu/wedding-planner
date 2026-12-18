@@ -1,15 +1,21 @@
 "use client";
 
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { daysBetween, type Projection } from "@/lib/projection";
 import { formatCentsWhole } from "@/lib/money";
 import { formatDateShort } from "@/lib/dates";
 
-const WIDTH = 760;
+/*
+ * The drawing is laid out in real pixels at whatever width it is given,
+ * not scaled from a fixed viewBox: scaled, its 11px labels became 6px on
+ * a phone, which is why it used to refuse to shrink and scrolled sideways
+ * instead. Now the plot reflows and the month labels thin out to fit.
+ */
 const HEIGHT = 300;
-const PAD = { top: 16, right: 16, bottom: 46, left: 68 };
-const PLOT_W = WIDTH - PAD.left - PAD.right;
+const PAD = { top: 16, right: 12, bottom: 46, left: 56 };
 const PLOT_H = HEIGHT - PAD.top - PAD.bottom;
+/** The narrowest gap between two month labels before some are dropped. */
+const MONTH_LABEL_GAP = 44;
 
 type Hover = { x: number; date: string; balanceCents: number };
 
@@ -31,6 +37,19 @@ export function ProjectionChart({
   const clipId = useId();
   const hatchId = useId();
   const [hover, setHover] = useState<Hover | null>(null);
+  const frame = useRef<HTMLDivElement>(null);
+  const [WIDTH, setWidth] = useState(760);
+  const PLOT_W = WIDTH - PAD.left - PAD.right;
+
+  useEffect(() => {
+    const element = frame.current;
+    if (!element) return;
+    const observer = new ResizeObserver(([entry]) => {
+      setWidth(Math.max(280, Math.round(entry.contentRect.width)));
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
 
   const geometry = useMemo(() => {
     const span = Math.max(1, daysBetween(today, weddingDate));
@@ -48,7 +67,7 @@ export function ProjectionChart({
       PAD.top + ((top - cents) / Math.max(1, top - bottom)) * PLOT_H;
 
     return { span, x, y, top, bottom, zeroY: y(0) };
-  }, [projection.points, today, weddingDate]);
+  }, [projection.points, today, weddingDate, PLOT_W]);
 
   const { x, y, zeroY } = geometry;
 
@@ -67,11 +86,16 @@ export function ProjectionChart({
   const areaPath = `${linePath} L ${x(weddingDate)} ${zeroY} L ${PAD.left} ${zeroY} Z`;
 
   const ticks = yTicks(geometry.bottom, geometry.top);
-  const monthMarks = monthTicks(today, weddingDate);
+  const allMonths = monthTicks(today, weddingDate);
+  const monthStride = Math.max(
+    1,
+    Math.ceil((allMonths.length * MONTH_LABEL_GAP) / Math.max(1, PLOT_W)),
+  );
+  const monthMarks = allMonths.filter((_, i) => i % monthStride === 0);
   const duePayments = projection.events.filter((e) => e.kind === "payment");
   const maxPayment = Math.max(1, ...duePayments.map((p) => -p.amountCents));
 
-  function handleMove(event: React.MouseEvent<SVGRectElement>) {
+  function handleMove(event: React.PointerEvent<SVGRectElement>) {
     const rect = event.currentTarget.getBoundingClientRect();
     const ratio = (event.clientX - rect.left) / rect.width;
     const px = PAD.left + ratio * PLOT_W;
@@ -91,12 +115,12 @@ export function ProjectionChart({
 
   return (
     <figure className="m-0">
-      {/* Below the minimum width the labels stop being readable, so the
-          chart scrolls rather than shrinking any further. */}
-      <div className="overflow-x-auto">
+      <div ref={frame}>
       <svg
         viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-        className="w-full min-w-[36rem]"
+        width={WIDTH}
+        height={HEIGHT}
+        className="block w-full"
         role="img"
         aria-label={summary}
       >
@@ -144,7 +168,7 @@ export function ProjectionChart({
               y={y(tick) + 3.5}
               textAnchor="end"
               className="figures"
-              fontSize="10"
+              fontSize="11"
               fill="var(--color-ink-faint)"
             >
               {compactMoney(tick)}
@@ -168,7 +192,7 @@ export function ProjectionChart({
               x={x(mark.date)}
               y={HEIGHT - 20}
               textAnchor="middle"
-              fontSize="10"
+              fontSize="11"
               fill="var(--color-ink-faint)"
             >
               {mark.label}
@@ -245,12 +269,17 @@ export function ProjectionChart({
               strokeDasharray="3 3"
             />
             <text
-              x={Math.min(x(projection.firstNegativeDate) + 6, WIDTH - PAD.right - 4)}
+              // Beside the line, on whichever side has room for it.
+              x={
+                x(projection.firstNegativeDate) > WIDTH - 150
+                  ? x(projection.firstNegativeDate) - 6
+                  : x(projection.firstNegativeDate) + 6
+              }
               y={PAD.top + 12}
               textAnchor={
-                x(projection.firstNegativeDate) > WIDTH - 160 ? "end" : "start"
+                x(projection.firstNegativeDate) > WIDTH - 150 ? "end" : "start"
               }
-              fontSize="10"
+              fontSize="11"
               fontWeight="600"
               fill="var(--color-plot-negative)"
             >
@@ -291,8 +320,9 @@ export function ProjectionChart({
           width={PLOT_W}
           height={PLOT_H}
           fill="transparent"
-          onMouseMove={handleMove}
-          onMouseLeave={() => setHover(null)}
+          onPointerDown={handleMove}
+          onPointerMove={handleMove}
+          onPointerLeave={() => setHover(null)}
         />
       </svg>
       </div>
@@ -373,9 +403,7 @@ function monthTicks(from: string, to: string): Array<{ date: string; label: stri
   const marks: Array<{ date: string; label: string }> = [];
   let year = fy;
   let month = fm;
-  const total = daysBetween(from, to);
-  // Thin the labels out on long horizons so they never collide.
-  const stride = total > 400 ? 3 : total > 200 ? 2 : 1;
+  // Every month; the chart thins them to what its width can hold.
 
   for (let i = 0; i < 60; i++) {
     month += 1;
@@ -385,15 +413,13 @@ function monthTicks(from: string, to: string): Array<{ date: string; label: stri
     }
     const date = `${year}-${String(month).padStart(2, "0")}-01`;
     if (date > to) break;
-    if (i % stride === 0) {
-      marks.push({
-        date,
-        label: new Intl.DateTimeFormat("en-NZ", {
-          timeZone: "UTC",
-          month: "short",
-        }).format(new Date(`${date}T12:00:00Z`)),
-      });
-    }
+    marks.push({
+      date,
+      label: new Intl.DateTimeFormat("en-NZ", {
+        timeZone: "UTC",
+        month: "short",
+      }).format(new Date(`${date}T12:00:00Z`)),
+    });
   }
   return marks;
 }
