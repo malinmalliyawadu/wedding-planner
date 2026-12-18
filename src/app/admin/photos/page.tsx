@@ -49,16 +49,20 @@ export default async function PhotosPage() {
 
       {!isStorageConfigured() && (
         <p className="mb-6 rounded-md border border-brass/30 bg-brass-tint/50 px-4 py-3 text-sm text-brass">
-          Photo storage is not configured on this deployment, so uploads
-          will fail and existing photographs cannot be shown. See the
-          object storage section of DEPLOYMENT.md.
+          Photo storage is not set up yet, so guests cannot add photographs
+          and none can be shown. Their invitations say they can add them on
+          the day. Setting it up is in DEPLOYMENT.md, under object storage.
         </p>
       )}
 
       {rows.length === 0 ? (
         <EmptyState
           title="No photographs yet"
-          hint="They will appear here as guests add them from their invitation links."
+          hint={
+            isStorageConfigured()
+              ? "They will appear here as guests add them from their invitation links."
+              : "Guests can add them once photo storage is set up."
+          }
         />
       ) : (
         <PlannerGallery photos={rows.map(toGalleryItem)} />

@@ -33,6 +33,7 @@ export default async function PhotosPage({
   if (!invitation || !site?.photosEnabled) notFound();
 
   const photos = await getGallery();
+  const canAdd = isStorageConfigured();
   const initialA = (site.partnerAName[0] ?? "A").toUpperCase();
   const initialB = (site.partnerBName[0] ?? "B").toUpperCase();
 
@@ -60,18 +61,12 @@ export default async function PhotosPage({
              * Said before a guest picks fifteen photographs, not after.
              * The album below still works: only adding is unavailable.
              */}
-            {isStorageConfigured() ? (
+            {canAdd ? (
               <Uploader token={token} />
             ) : (
-              <div className="border border-dashed border-hairline-strong px-6 py-10 text-center">
-                <p className="font-display text-lg text-ink-soft">
-                  Adding photographs is not switched on yet
-                </p>
-                <p className="mx-auto mt-2 max-w-sm text-sm text-ink-faint">
-                  Have a look at what is here in the meantime, and try again
-                  closer to the day.
-                </p>
-              </div>
+              <p className="formula border border-dashed border-hairline-strong px-6 py-10 text-center text-[1.15rem] text-ink-soft">
+                You will be able to add photographs here on the day.
+              </p>
             )}
           </Rise>
         </Section>
@@ -84,7 +79,9 @@ export default async function PhotosPage({
               </svg>
               <p className="mt-5 font-display text-xl text-ink-soft">Nothing here yet</p>
               <p className="formula mx-auto mt-2 max-w-sm text-[1.15rem] text-ink-faint">
-                Be the first. Anything you take on the day belongs here.
+                {canAdd
+                  ? "Be the first. Anything you take on the day belongs here."
+                  : "Everyone's photographs from the day will gather here."}
               </p>
             </Rise>
           ) : (

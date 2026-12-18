@@ -5,6 +5,7 @@ import { Check, ChevronUp, Disc3, Plus, Search, X } from "lucide-react";
 import {
   MAX_SONG_TEXT,
   songKey,
+  tidyTypedRequest,
   type SongSearchResponse,
   type SongSearchResult,
 } from "@/lib/songs";
@@ -316,7 +317,7 @@ export function SearchSheet({
               {status !== "searching" || results.length > 0 ? (
                 <button
                   type="button"
-                  onClick={() => onPick({ title: trimmed, artist: null, externalId: null })}
+                  onClick={() => onPick({ ...tidyTypedRequest(trimmed), externalId: null })}
                   className="mt-2 flex w-full cursor-pointer items-center gap-3.5 px-5 py-3 text-left transition-colors hover:bg-white/[0.04] active:bg-white/[0.06]"
                 >
                   <span className="flex size-12 shrink-0 items-center justify-center rounded-xl border border-dashed border-(--line-strong) text-(--moon-soft)" aria-hidden>

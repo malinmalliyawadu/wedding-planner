@@ -47,19 +47,12 @@ export default async function VenuesPage() {
           </>
         }
       >
+        <VenueTabs />
         <p className="mt-4 max-w-[70ch] text-sm text-ink-soft">
           What each place costs at your guest count, whether everyone fits and
-          whether the date is free. The comparison stops at facts on purpose -
-          how somewhere feels is in the notes, and no column here should look
-          like it has settled that. When the list is too long to hold in your
-          head, <Link
-            href="/admin/venues/rank"
-            className="text-brass underline decoration-hairline-strong underline-offset-2 transition-colors duration-150 hover:decoration-brass"
-          >
-            rank them two at a time
-          </Link>.
+          whether the date is free. How somewhere feels is in the notes, and
+          in the Rank tab.
         </p>
-        <VenueTabs />
       </PageHeader>
 
       {list.length === 0 ? (

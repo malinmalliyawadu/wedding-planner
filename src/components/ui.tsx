@@ -69,6 +69,25 @@ export function PageHeader({
   );
 }
 
+/**
+ * The mechanics of a page, folded away under its one-line purpose. Read
+ * once, then in the way of every later visit - so the intro says what
+ * the page is for and this holds how it works.
+ */
+export function HowItWorks({ children }: { children: ReactNode }) {
+  return (
+    <details className="group mt-2 max-w-[70ch] text-sm text-ink-soft">
+      <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 text-xs font-medium text-ink-soft underline decoration-hairline-strong underline-offset-4 hover:text-ink pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
+        How it works
+        <span aria-hidden className="transition-transform duration-150 group-open:rotate-90">
+          ›
+        </span>
+      </summary>
+      <div className="mt-2 space-y-2 leading-relaxed">{children}</div>
+    </details>
+  );
+}
+
 export function Chip({
   tone,
   children,

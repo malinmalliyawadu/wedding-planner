@@ -45,6 +45,6 @@ export function floorVoteResult(outcome: VoteOutcome): FloorActionResult {
     case "voted_off":
       return { ok: true, message: "Enough of you voted that one down - it is off the list." };
     case "stale":
-      return { ok: false, message: "That song has moved on." };
+      return { ok: false, message: "That song has moved on - the list is up to date now." };
   }
 }

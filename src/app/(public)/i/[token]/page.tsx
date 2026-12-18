@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { daysUntilNZ, formatDateFull, formatDateLong } from "@/lib/dates";
+import { isStorageConfigured } from "@/lib/storage";
 import {
   getFaq,
   getGallery,
@@ -74,6 +75,9 @@ export default async function InvitationPage({
   const initialA = (site.partnerAName[0] ?? "A").toUpperCase();
   const initialB = (site.partnerBName[0] ?? "B").toUpperCase();
   const daysAway = site.weddingDate ? daysUntilNZ(site.weddingDate) : null;
+  // Adding photographs is offered from the eve of the wedding, and only
+  // once there is somewhere to put them.
+  const albumOpen = isStorageConfigured() && (daysAway === null || daysAway <= 1);
   const town = site.venueAddress ? townFrom(site.venueAddress) : null;
   const lodge = isVenueDrawn(site.venueName);
 
@@ -83,7 +87,7 @@ export default async function InvitationPage({
   // The ribbon's links, in page order, for the sections that exist.
   const links: RibbonLink[] = [
     schedule.length > 0 && { id: "the-day", label: "The day" },
-    hasTravel && { id: "getting-there", label: "Getting there" },
+    hasTravel && { id: "getting-there", label: "Travel" },
     hasDetails && { id: "details", label: "Good to know" },
     site.giftNote && { id: "gifts", label: "Gifts" },
     { id: "rsvp", label: "Reply" },
@@ -350,7 +354,7 @@ export default async function InvitationPage({
                   ? holdDate(formatDateLong(site.rsvpDeadline))
                   : "Whenever you can"
               }
-              note={invitation.respondedAt ? "Your reply is in" : "Everyone on one card"}
+              note={invitation.respondedAt ? "Your reply is in" : "One reply for the household"}
               href="#rsvp"
             />
           </dl>
@@ -411,13 +415,13 @@ export default async function InvitationPage({
         )}
 
         {/* ---------------------------------------------------------- *
-         * Getting there and staying: the two practical questions.
+         * Travel and a bed for the night: the two practical questions.
          * ---------------------------------------------------------- */}
         {hasTravel && (
           <Section
             id="getting-there"
             eyebrow="Before you set off"
-            title="Getting there and staying"
+            title="Travel and a bed for the night"
             motif="compass"
             width="wide"
           >
@@ -633,19 +637,29 @@ export default async function InvitationPage({
               </div>
             )}
             <Rise className="text-center">
-              {gallery.length > 0 && (
+              {gallery.length > 0 ? (
                 <p className="text-sm text-ink-faint">
                   <span className="font-display text-base text-ink">{gallery.length}</span>
                   {gallery.length === 1 ? " photograph" : " photographs"} so far
                 </p>
+              ) : !albumOpen ? (
+                // Months out, "add the first photograph" asks for something
+                // nobody has yet. Until the eve of the day, or while
+                // uploads are not set up, the section only says what it
+                // will be for.
+                <p className="formula text-[1.15rem] text-ink-soft">
+                  The album opens for photographs the day before the wedding.
+                </p>
+              ) : null}
+              {(gallery.length > 0 || albumOpen) && (
+                <Link
+                  href={`/i/${token}/photos`}
+                  className="mt-5 inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-ink px-8 text-[0.8125rem] font-semibold tracking-caps text-paper uppercase transition-colors hover:bg-spine-raised"
+                >
+                  <Camera className="size-4" aria-hidden />
+                  {gallery.length > 0 ? "Open the album" : "Add the first photograph"}
+                </Link>
               )}
-              <Link
-                href={`/i/${token}/photos`}
-                className="mt-5 inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-ink px-8 text-[0.8125rem] font-semibold tracking-caps text-paper uppercase transition-colors hover:bg-spine-raised"
-              >
-                <Camera className="size-4" aria-hidden />
-                {gallery.length > 0 ? "Open the album" : "Add the first photograph"}
-              </Link>
             </Rise>
           </Section>
         )}
@@ -661,7 +675,7 @@ export default async function InvitationPage({
         </footer>
       </main>
 
-      <StickyRsvp />
+      <StickyRsvp replied={invitation.respondedAt !== null} />
     </>
   );
 }

@@ -35,7 +35,7 @@ export function ConstraintsPanel({
         <div>
           <h2 className="eyebrow text-brass">Who sits with whom</h2>
           <p className="mt-1 text-xs text-ink-soft">
-            Strength runs 1 (would be nice) to 10 (absolutely not). The solver
+            Strength runs 1 (would be nice) to 10 (must). The solver
             breaks the weakest rules first.
           </p>
         </div>
@@ -112,7 +112,7 @@ export function ConstraintsPanel({
           </Field>
           <Field
             label="Strength"
-            hint="1 would be nice · 10 absolutely not"
+            hint="1 would be nice · 10 must"
           >
             <input
               type="number"

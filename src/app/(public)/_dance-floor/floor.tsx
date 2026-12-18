@@ -802,20 +802,13 @@ function HowItWorks({ floor }: { floor: DanceFloor }) {
       </summary>
       <ul className="space-y-2.5 px-4 pb-4 text-[0.9375rem] leading-relaxed text-(--moon-soft)">
         <li>
-          Ask for up to {floor.maxWaiting} songs at a time. Asking counts as your vote, and you get a
-          slot back as soon as one is up next.
+          You can have {floor.maxWaiting} songs waiting at a time. Once one is up next, ask for
+          another.
         </li>
+        <li>The more votes up, the sooner a song plays.</li>
         <li>
-          Vote up the ones you want to hear and down the ones you don&rsquo;t. The number between the
-          arrows is ups less downs, and the highest plays first.
-        </li>
-        <li>
-          When {floor.skipVotesNeeded} {floor.skipVotesNeeded === 1 ? "person votes" : "people vote"} a waiting song
-          down, and they outnumber the people who want it, it comes off the list.
-        </li>
-        <li>
-          Not feeling the one on now? When {floor.skipVotesNeeded}{" "}
-          {floor.skipVotesNeeded === 1 ? "person votes" : "people vote"} to skip it, the DJ moves on.
+          {floor.skipVotesNeeded} {floor.skipVotesNeeded === 1 ? "vote" : "votes"} down takes a song
+          off - the one playing, or one still waiting if more people are against it than for it.
         </li>
       </ul>
     </details>
@@ -829,8 +822,8 @@ function RequestBar({ floor, onOpen }: { floor: DanceFloor; onOpen: () => void }
       <div className="pointer-events-auto mx-auto max-w-[28rem]">
         {full ? (
           <p className="rounded-2xl border border-(--line-strong) bg-(--night-raised) px-4 py-3.5 text-center text-[0.9375rem] leading-snug">
-            Your {floor.maxWaiting} requests are on the list.
-            <span className="block text-(--moon-soft)">You can ask for another once one is up next.</span>
+            You can have {floor.maxWaiting} songs waiting at a time.
+            <span className="block text-(--moon-soft)">Once one is up next, ask for another.</span>
           </p>
         ) : (
           <>

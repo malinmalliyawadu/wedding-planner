@@ -44,8 +44,8 @@ export function ScenarioPicker({
             }`}
           >
             {active && (
-              <span className="figures text-[0.65rem] opacity-70">
-                {position === 0 ? "base" : `+${position}`}
+              <span className="text-[0.65rem] opacity-70">
+                {position === 0 ? "Baseline" : `Option ${position + 1}`}
               </span>
             )}
             {scenario.name}

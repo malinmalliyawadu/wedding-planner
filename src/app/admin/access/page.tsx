@@ -180,18 +180,15 @@ export default async function AccessPage() {
           </h2>
           {isPasswordConfigured() ? (
             <p className="mt-2 max-w-[70ch] text-sm text-ink-soft">
-              Set, and it stays as the fallback. It lives in{" "}
-              <code className="figures text-xs text-brass">APP_PASSWORD</code>{" "}
-              in the app&rsquo;s environment, so changing it is a redeploy -
-              which is deliberate. A browser someone else is holding cannot
-              change the credential that would lock them out.
+              Set, and it stays as the fallback. It lives in the app&rsquo;s
+              settings on the server, so changing it means redeploying - which
+              is deliberate: a browser someone else is holding cannot change
+              the credential that would lock them out.
             </p>
           ) : (
             <p className="mt-2 max-w-[70ch] text-sm text-madder">
               Not set. Every passkey here still works, but if you lose all of
-              them there is no way back in. Set{" "}
-              <code className="figures text-xs">APP_PASSWORD</code> in the
-              app&rsquo;s environment.
+              them there is no way back in. Setting it up is in DEPLOYMENT.md.
             </p>
           )}
           <p className="mt-3 max-w-[70ch] text-xs text-ink-faint">

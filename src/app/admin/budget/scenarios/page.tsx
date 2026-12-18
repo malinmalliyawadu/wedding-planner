@@ -106,13 +106,22 @@ export default async function ScenariosPage({
                     <p className="figures mt-3 text-3xl whitespace-nowrap">
                       {formatCentsWhole(comparison.totalsCents[i])}
                     </p>
-                    <p className="mt-1 text-xs">
+                    <p className="mt-1 flex flex-wrap items-baseline justify-between gap-x-3 text-xs">
                       {i === 0 ? (
                         <span className="text-ink-faint">
-                          everything else is measured from here
+                          the others are measured from here
                         </span>
                       ) : (
-                        <Delta cents={comparison.deltasCents[i]} />
+                        <>
+                          <Delta cents={comparison.deltasCents[i]} />
+                          <Link
+                            href={`?${baselineQuery(scenario.id, selectedIds)}`}
+                            scroll={false}
+                            className="inline-flex items-center text-ink-soft underline decoration-hairline-strong underline-offset-4 hover:text-ink pointer-coarse:min-h-11"
+                          >
+                            Make this the baseline
+                          </Link>
+                        </>
                       )}
                     </p>
                     <p className="mt-3 border-t border-hairline pt-2.5 text-xs text-ink-soft">
@@ -165,7 +174,7 @@ export default async function ScenariosPage({
                           {scenario.name}
                           {i > 0 && (
                             <span className="ml-1 font-normal normal-case opacity-60">
-                              vs base
+                              vs baseline
                             </span>
                           )}
                         </th>
@@ -266,4 +275,11 @@ export default async function ScenariosPage({
       )}
     </>
   );
+}
+
+/** The same selection with `id` moved to the front, where the baseline sits. */
+function baselineQuery(id: number, selected: number[]): string {
+  const search = new URLSearchParams();
+  for (const value of [id, ...selected.filter((s) => s !== id)]) search.append("s", String(value));
+  return search.toString();
 }

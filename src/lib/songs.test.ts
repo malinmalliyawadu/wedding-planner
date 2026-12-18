@@ -8,6 +8,7 @@ import {
   sameSong,
   sameSongLoosely,
   songKey,
+  tidyTypedRequest,
 } from "./songs";
 
 describe("songKey", () => {
@@ -223,5 +224,38 @@ describe("coverFor", () => {
     expect(
       coverFor([match("Waterloo", "ABBA", null, "https://c/56.jpg")], { title: "Waterloo", artist: "ABBA" }),
     ).toBe("https://c/56.jpg");
+  });
+});
+
+describe("tidyTypedRequest", () => {
+  it("title-cases a request typed all in lower case", () => {
+    expect(tidyTypedRequest("dancing in the moonlight")).toEqual({
+      title: "Dancing in the Moonlight",
+      artist: null,
+    });
+  });
+
+  it("keeps the first word capitalised even when it is a minor one", () => {
+    expect(tidyTypedRequest("the way you make me feel").title).toBe("The Way You Make Me Feel");
+  });
+
+  it("leaves anything with a capital in it as written", () => {
+    expect(tidyTypedRequest("MMMBop").title).toBe("MMMBop");
+    expect(tidyTypedRequest("Pōkarekare Ana").title).toBe("Pōkarekare Ana");
+  });
+
+  it("splits a title and an artist on a spaced dash", () => {
+    expect(tidyTypedRequest("september - earth, wind & fire")).toEqual({
+      title: "September",
+      artist: "Earth, Wind & Fire",
+    });
+    expect(tidyTypedRequest("Jai Ho! – A. R. Rahman")).toEqual({
+      title: "Jai Ho!",
+      artist: "A. R. Rahman",
+    });
+  });
+
+  it("does not split a hyphenated word", () => {
+    expect(tidyTypedRequest("hi-de-ho").title).toBe("Hi-de-ho");
   });
 });
