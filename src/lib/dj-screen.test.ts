@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  EASE_MAX_S,
+  EASE_MS,
+  NO_EASING,
+  easeInto,
+  easingAt,
   LEAD_MS,
   LINGER_MS,
   PREVIEW_MS,
@@ -14,6 +19,7 @@ import {
   parseScreenFrame,
   phraseBegins,
   runOn,
+  samePlay,
   screenSongKey,
   songComingIn,
   songOnAir,
@@ -91,16 +97,57 @@ describe("which songs", () => {
 
 describe("runOn", () => {
   it("runs a playing deck on at its own speed, and its bar at its tempo", () => {
-    expect(runOn(deck({ timeS: 30, rate: 1.05, barPhase: 3.5, bpm: 120 }), 1000)).toEqual({ timeS: 31.05, barPhase: 1.5 });
+    // Two beats a second: 3.5 + 2 is beat 1.5 of the next bar.
+    expect(runOn(deck({ timeS: 30, rate: 1.05, barPhase: 3.5, bpm: 120 }), 1000)).toEqual({
+      timeS: 31.05,
+      barPhase: 1.5,
+      bar: 11,
+    });
   });
 
   it("holds a stopped deck where it is", () => {
-    expect(runOn(deck({ playing: false, timeS: 30, barPhase: 1 }), 5000)).toEqual({ timeS: 30, barPhase: 1 });
+    expect(runOn(deck({ playing: false, timeS: 30, barPhase: 1 }), 5000)).toEqual({ timeS: 30, barPhase: 1, bar: 10 });
   });
 
   it("copes with what djay has not said", () => {
-    expect(runOn(deck({ timeS: null, barPhase: null }), 100)).toEqual({ timeS: null, barPhase: null });
+    expect(runOn(deck({ timeS: null, barPhase: null }), 100)).toEqual({ timeS: null, barPhase: null, bar: 10 });
     expect(runOn(deck({ bpm: null, barPhase: 2 }), 1000).barPhase).toBe(2);
+    expect(runOn(deck({ bar: null, barPhase: 3, bpm: 120 }), 1000).bar).toBeNull();
+  });
+});
+
+describe("easing a re-sync", () => {
+  it("eases out a small difference, and goes on forwards while it does", () => {
+    const easing = easeInto(61.2, 61, 1000, true);
+    expect(easing).toEqual({ offsetS: expect.closeTo(0.2), fromMs: 1000 });
+    expect(easingAt(easing, 1000)).toBeCloseTo(0.2);
+    expect(easingAt(easing, 1000 + EASE_MS / 2)).toBeCloseTo(0.1);
+    expect(easingAt(easing, 1000 + EASE_MS)).toBe(0);
+    // The largest difference eased, behind: shown time is the fresh run-on plus what is left.
+    const behind = easeInto(61 + EASE_MAX_S, 61, 0, true);
+    let shown = -Infinity;
+    for (let ms = 0; ms <= EASE_MS + 100; ms += 10) {
+      const now = 61 + ms / 1000 + easingAt(behind, ms);
+      expect(now).toBeGreaterThan(shown);
+      shown = now;
+    }
+  });
+
+  it("shows a seek, a new song or a start as it is", () => {
+    expect(easeInto(61 + EASE_MAX_S + 0.01, 61, 0, true)).toEqual(NO_EASING);
+    expect(easeInto(61.1, 61, 0, false)).toEqual(NO_EASING);
+    expect(easeInto(null, 61, 0, true)).toEqual(NO_EASING);
+  });
+
+  it("counts only the same song playing on, on the same deck, as one play", () => {
+    const at = (over: Partial<ScreenDeck>): ScreenFrame => ({
+      decks: { onAir: over.deck ?? 1, mixing: false, decks: [deck(over)] },
+      song: null,
+    });
+    expect(samePlay(at({}), at({ timeS: 31 }))).toBe(true);
+    expect(samePlay(at({}), at({ title: "Waterloo" }))).toBe(false);
+    expect(samePlay(at({}), at({ playing: false }))).toBe(false);
+    expect(samePlay(at({}), at({ deck: 2 }))).toBe(false);
   });
 });
 

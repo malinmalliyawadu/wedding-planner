@@ -1492,20 +1492,40 @@ and the `Galaxy`) because it is the same room at the same hour.
   through the app: `bridge/dj/screen.mjs` posts `osc.mjs`'s `screen()`
   frame to `/api/dj/bridge` as a `screen` report (no new door, no
   table: one slot in memory, `dj-screen-relay.ts`, on `globalThis`
-  because two route bundles share it) four times a second while a
-  screen is watching, and `/wall/screen/decks` hands the newest back to
-  a page polling twice a second. An earlier version had the page on the
-  DJ laptop read `http://127.0.0.1` - which Safari blocks from an https
+  because two route bundles share it), and the relay pushes each one
+  straight on to every page holding `/wall/screen/decks/live` open, a
+  server-sent event stream. An earlier version had the page on the DJ
+  laptop read `http://127.0.0.1` - which Safari blocks from an https
   page anyway.
+- **Changes are sent when they happen, and everything else is a
+  re-sync.** While a screen is watching, the bridge looks at the decks
+  every 25ms and posts at once when `frameChanged` says something
+  happened the page could not work out for itself (a song loading, a
+  deck starting, stopping or seeking, a new tempo, the mix handing
+  over), and four times a second regardless, for the meter. The page used to
+  poll twice a second on top of the bridge's own four, so a change
+  waited on both: measured locally, a seek took 280-600ms to show on
+  the old path and under 40ms on this one. The stream is
+  `Cache-Control: no-transform` so Next's compression does not hold
+  frames back to fill a gzip block, and it looks the session up again
+  every minute, because one request can stay open all night and
+  "sign out everywhere" still has to reach it.
 - **Frames carry when they were true, in the app's clock**, so wifi lag
-  costs the words nothing. Bridge and page each take the app's `now`
-  off every answer and believe the quickest of their last
-  `CLOCK_SAMPLES` round trips (`clockOffset`), which also follows a
-  clock drifting through the night. The page runs each frame on from
-  its stamp by the deck's rate and tempo (`runOn`) and draws at its own
-  frame rate; only a *change* (a new song, a seek) waits on the wifi.
-  The meter is the one thing that cannot be run on, so the glow trails
-  by a fraction of a second, smoothed by the needle.
+  costs the words nothing. Bridge and page each believe the quickest of
+  their last `CLOCK_SAMPLES` round trips (`clockOffset`), which also
+  follows a clock drifting through the night: the bridge off its own
+  posts, the page off `/wall/screen/decks`, which it asks every two
+  seconds for the clock alone (the answer carries the newest frame too,
+  which keeps the words going if the stream cannot get through). The
+  page runs each frame on from its stamp by the deck's rate and tempo
+  (`runOn`, bar included, so the phrase kick lands on the beat) and
+  draws at its own frame rate. A re-sync that lands within `EASE_MAX_S`
+  of where the page had run the song to is eased out over `EASE_MS`
+  rather than jumped to (`easeInto`), and since `EASE_MS` is the longer
+  the time shown only ever goes forward, so a frame a few hundredths
+  behind the last can never take a line back down. The meter is the one
+  thing that cannot be run on, so the glow trails by a fraction of a
+  second, smoothed by the needle.
 - **`src/lib/dj-screen.ts` and `src/lib/lyrics.ts` are pure and
   tested**: reading the frame, which song is on air (falling back to
   the bridge's reported title for a deck OSC has not named), which line

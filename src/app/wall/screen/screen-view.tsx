@@ -8,21 +8,28 @@ import {
   beatFlash,
   clockOffset,
   clockSample,
+  easeInto,
+  easingAt,
   levelFromDb,
   lyricView,
   onAirDeck,
   parseScreenAnswer,
   phraseBegins,
+  NO_EASING,
   runOn,
+  samePlay,
   screenSongKey,
   songComingIn,
   songOnAir,
   songsWaiting,
   type ClockSample,
+  type Easing,
   type LyricView,
+  type ScreenAnswer,
   type ScreenFrame,
   type ScreenSong,
 } from "@/lib/dj-screen";
+import { RELAY_STALE_MS } from "@/lib/dj-screen-relay";
 import type { LyricLine, Lyrics } from "@/lib/lyrics";
 import { describeSong } from "@/lib/songs";
 import type { ScreenLyricsResponse } from "./lyrics/route";
@@ -30,12 +37,22 @@ import { useIdle } from "../use-idle";
 
 /** The room's own lights, as on the guests' phones (`room.tsx`). */
 const STARS = ["#fbf4ea", "#f3d9a4", "#f2a7b4", "#e3d6ff"];
-/** How often to ask the app for the decks. Frames are run on between, so this sets only how soon a change shows. */
-const POLL_MS = 500;
+/**
+ * How often to read the app's clock, once it has been read a few times
+ * quickly. The clock is all this asks for: frames arrive on their own,
+ * pushed down `/wall/screen/decks/live` - though the answer carries the
+ * newest frame too, which keeps the words going if the stream cannot get
+ * through.
+ */
+const CLOCK_MS = 2000;
+const CLOCK_QUICK_MS = 250;
+const CLOCK_QUICK_TIMES = 8;
 /** An answer this slow is abandoned for the next question. */
-const POLL_TIMEOUT_MS = 4000;
+const CLOCK_TIMEOUT_MS = 4000;
 /** No answer from the app for this long and it is taken to be out of reach. */
-const STALE_MS = 2500;
+const UNREACHABLE_MS = 5000;
+/** A stream the browser has given up on (a 502 while the app restarts) is opened again after this. */
+const REOPEN_MS = 2000;
 /** A lookup that failed (the catalogue was down) is tried again after this. */
 const RETRY_MS = 20_000;
 const IDLE_MS = 2500;
@@ -71,6 +88,25 @@ function sameScene(a: Scene, b: Scene): boolean {
 
 const NO_VIEW: LyricView = { index: -1, current: false, upcoming: false };
 
+/** The newest frame, as the screen keeps time from it. */
+type Held = {
+  frame: ScreenFrame;
+  /** When the frame was true, by this device's clock (`Date.now()`). */
+  at: number;
+  /** The same, in the app's clock as stamped: to tell a newer frame from an older one. */
+  appAt: number;
+  /** A re-sync's wobble, easing out. */
+  easing: Easing;
+};
+
+/** Where the song on air is at `nowMs`, as the screen shows it. */
+function shownAt(held: Held, nowMs: number): { timeS: number | null; barPhase: number | null; bar: number | null } {
+  const deck = onAirDeck(held.frame);
+  if (!deck) return { timeS: null, barPhase: null, bar: null };
+  const at = runOn(deck, nowMs - held.at);
+  return { ...at, timeS: at.timeS === null ? null : at.timeS + easingAt(held.easing, nowMs) };
+}
+
 export function ScreenView({
   couple,
   danceQr,
@@ -80,8 +116,7 @@ export function ScreenView({
   danceQr: string | null;
 }) {
   const idle = useIdle(IDLE_MS);
-  // `at` is when the frame was true, by this device's clock (Date.now()).
-  const frameRef = useRef<{ frame: ScreenFrame; at: number } | null>(null);
+  const frameRef = useRef<Held | null>(null);
   const [scene, setScene] = useState<Scene>(NO_SCENE);
   const [reachable, setReachable] = useState(true);
   const [entries, setEntries] = useState<Record<string, Entry>>({});
@@ -91,29 +126,62 @@ export function ScreenView({
   const drive = useRef<GalaxyDrive>({ glow: 1, speed: 1, kick: 0 });
   const coverRef = useRef<HTMLDivElement>(null);
 
-  // The feed: the bridge sends djay's decks to the app, which keeps the
-  // newest frame (`dj-screen-relay.ts`); this asks for it twice a second.
-  // Each frame says when it was true in the app's clock, and each answer
-  // what the app's clock says now, so the quickest recent round trip
-  // turns the stamp into this device's time - and a frame slowed by the
-  // marquee's wifi is run on from when it was true, not from when it
-  // arrived.
+  // The feed. The bridge sends djay's decks to the app the moment
+  // anything changes and a few times a second besides, and the app pushes
+  // each frame straight on down an event stream (`dj-screen-relay.ts`).
+  // Each frame says when it was true in the app's clock, and the screen
+  // reads that clock every couple of seconds off the quickest recent round
+  // trip - so a frame slowed by the marquee's wifi is run on from when it
+  // was true, not from when it arrived, and between changes a frame is
+  // only a re-sync: the page keeps time on its own.
   useEffect(() => {
     let stopped = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let clockTimer: ReturnType<typeof setTimeout> | undefined;
+    let reopenTimer: ReturnType<typeof setTimeout> | undefined;
     let samples: ClockSample[] = [];
+    let asked = 0;
     let lastAnswer = performance.now();
+    let lastFrame = performance.now();
     let inFlight: AbortController | null = null;
+    let source: EventSource | null = null;
 
     const lost = () => {
       frameRef.current = null;
       setScene((previous) => (previous.bridge ? NO_SCENE : previous));
     };
 
-    const poll = async () => {
+    const take = (answer: ScreenAnswer) => {
+      if (answer.frame === null || answer.at === null) return;
+      lastFrame = performance.now();
+      const previous = frameRef.current;
+      // The stream and the clock's answer can both carry the same frame.
+      if (previous && answer.at <= previous.appAt) return;
+      const frame = answer.frame;
+      const nowMs = Date.now();
+      const at = answer.at - (clockOffset(samples) ?? 0);
+      const deck = onAirDeck(frame);
+      // The same song playing on: ease out the difference rather than
+      // jumping, so a frame a few hundredths behind the last never takes
+      // a line back down.
+      const easing =
+        previous && deck && samePlay(previous.frame, frame)
+          ? easeInto(shownAt(previous, nowMs).timeS, runOn(deck, nowMs - at).timeS, nowMs, true)
+          : NO_EASING;
+      frameRef.current = { frame, at, appAt: answer.at, easing };
+      const next: Scene = {
+        bridge: true,
+        djay: frame.decks !== null,
+        song: songOnAir(frame),
+        comingIn: songComingIn(frame),
+        waiting: songsWaiting(frame),
+      };
+      setScene((current) => (sameScene(current, next) ? current : next));
+    };
+
+    const askClock = async () => {
       const controller = new AbortController();
       inFlight = controller;
-      const giveUp = setTimeout(() => controller.abort(), POLL_TIMEOUT_MS);
+      const giveUp = setTimeout(() => controller.abort(), CLOCK_TIMEOUT_MS);
       const sentAt = Date.now();
       try {
         const response = await fetch("/wall/screen/decks", { cache: "no-store", signal: controller.signal });
@@ -123,38 +191,56 @@ export function ScreenView({
         samples = addClockSample(samples, clockSample(sentAt, Date.now(), answer.now));
         lastAnswer = performance.now();
         setReachable(true);
-        if (answer.frame === null || answer.at === null) {
-          lost();
-        } else {
-          const frame = answer.frame;
-          frameRef.current = { frame, at: answer.at - (clockOffset(samples) ?? 0) };
-          const next: Scene = {
-            bridge: true,
-            djay: frame.decks !== null,
-            song: songOnAir(frame),
-            comingIn: songComingIn(frame),
-            waiting: songsWaiting(frame),
-          };
-          setScene((previous) => (sameScene(previous, next) ? previous : next));
-        }
+        take(answer);
       } catch {
         if (stopped) return;
         // One slow answer is the wifi; a run of them is the app gone.
-        if (performance.now() - lastAnswer > STALE_MS) {
+        if (performance.now() - lastAnswer > UNREACHABLE_MS) {
           setReachable(false);
           lost();
         }
       } finally {
         clearTimeout(giveUp);
       }
-      if (!stopped) timer = setTimeout(poll, POLL_MS);
+      asked += 1;
+      if (!stopped) clockTimer = setTimeout(askClock, asked < CLOCK_QUICK_TIMES ? CLOCK_QUICK_MS : CLOCK_MS);
     };
 
-    void poll();
+    const open = () => {
+      source = new EventSource("/wall/screen/decks/live");
+      source.onmessage = (event: MessageEvent<string>) => {
+        try {
+          const answer = parseScreenAnswer(JSON.parse(event.data));
+          if (answer) take(answer);
+        } catch {
+          // Not a frame; the next one will be.
+        }
+      };
+      // A dropped connection is retried by the browser itself; one it
+      // gave up on (an error status, the sign-in page) is closed, and is
+      // opened again here.
+      source.onerror = () => {
+        if (stopped || source?.readyState !== EventSource.CLOSED) return;
+        clearTimeout(reopenTimer);
+        reopenTimer = setTimeout(open, REOPEN_MS);
+      };
+    };
+
+    // The bridge sends several times a second while a screen is watching;
+    // nothing for a few seconds means it has stopped.
+    const staleness = setInterval(() => {
+      if (frameRef.current && performance.now() - lastFrame > RELAY_STALE_MS) lost();
+    }, 500);
+
+    void askClock();
+    open();
     return () => {
       stopped = true;
-      clearTimeout(timer);
+      clearTimeout(clockTimer);
+      clearTimeout(reopenTimer);
+      clearInterval(staleness);
       inFlight?.abort();
+      source?.close();
     };
   }, []);
 
@@ -227,7 +313,7 @@ export function ScreenView({
       const latest = frameRef.current;
       const deck = latest ? onAirDeck(latest.frame) : null;
       const moving = deck !== null && deck.playing;
-      const at = deck && latest ? runOn(deck, Date.now() - latest.at) : { timeS: null, barPhase: null };
+      const at = latest ? shownAt(latest, Date.now()) : { timeS: null, barPhase: null, bar: null };
 
       const current = linesRef.current;
       const nextView = current && at.timeS !== null ? lyricView(current, at.timeS) : NO_VIEW;
@@ -249,11 +335,11 @@ export function ScreenView({
       const flash = moving ? beatFlash(at.barPhase) : 0;
       drive.current.glow = 0.55 + level * 1.1 + flash * level * 0.9;
       drive.current.speed = 0.35 + level * 1.6;
-      if (moving && phraseBegins(lastBar, deck.bar) && level > 0.25) drive.current.kick = 0.45 + level * 0.5;
+      if (moving && phraseBegins(lastBar, at.bar) && level > 0.25) drive.current.kick = 0.45 + level * 0.5;
       if (moving && deck.segment !== null && lastSegment !== null && deck.segment !== lastSegment) {
         drive.current.kick = 1.1;
       }
-      lastBar = deck?.bar ?? null;
+      lastBar = at.bar;
       lastSegment = deck?.segment ?? null;
 
       if (coverRef.current) coverRef.current.style.transform = `scale(${1 + flash * level * 0.03})`;
