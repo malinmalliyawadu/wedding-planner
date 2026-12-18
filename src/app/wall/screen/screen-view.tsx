@@ -1,0 +1,500 @@
+"use client";
+
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { Galaxy, type GalaxyDrive } from "@/app/(public)/_dance-floor/galaxy";
+import { MirrorBall } from "@/app/(public)/_dance-floor/mirror-ball";
+import {
+  beatFlash,
+  levelFromDb,
+  lyricView,
+  onAirDeck,
+  parseScreenFrame,
+  phraseBegins,
+  runOn,
+  screenSongKey,
+  songComingIn,
+  songOnAir,
+  songsWaiting,
+  type LyricView,
+  type ScreenFrame,
+  type ScreenSong,
+} from "@/lib/dj-screen";
+import type { LyricLine, Lyrics } from "@/lib/lyrics";
+import { describeSong } from "@/lib/songs";
+import type { ScreenLyricsResponse } from "./lyrics/route";
+import { useIdle } from "../use-idle";
+
+/** The room's own lights, as on the guests' phones (`room.tsx`). */
+const STARS = ["#fbf4ea", "#f3d9a4", "#f2a7b4", "#e3d6ff"];
+/** No frame for this long and the bridge is taken to be gone. */
+const STALE_MS = 2500;
+/** A lookup that failed (the catalogue was down) is tried again after this. */
+const RETRY_MS = 20_000;
+const IDLE_MS = 2500;
+
+/** A finished lookup. One still out is in `inFlight`, not here. */
+type Entry =
+  | { status: "ready"; lyrics: Lyrics; cover: string | null }
+  | { status: "failed"; at: number };
+
+/** What changes the picture, as against what only moves it: compared before every render. */
+type Scene = {
+  /** Frames arriving from the bridge. */
+  bridge: boolean;
+  /** djay's OSC among them, so positions are known. */
+  djay: boolean;
+  song: ScreenSong | null;
+  comingIn: ScreenSong | null;
+  waiting: ScreenSong[];
+};
+
+const NO_SCENE: Scene = { bridge: false, djay: false, song: null, comingIn: null, waiting: [] };
+
+function sameScene(a: Scene, b: Scene): boolean {
+  const key = (s: ScreenSong | null) => (s ? screenSongKey(s) : "");
+  return (
+    a.bridge === b.bridge &&
+    a.djay === b.djay &&
+    key(a.song) === key(b.song) &&
+    key(a.comingIn) === key(b.comingIn) &&
+    a.waiting.map(key).join("\n") === b.waiting.map(key).join("\n")
+  );
+}
+
+const NO_VIEW: LyricView = { index: -1, current: false, upcoming: false };
+
+export function ScreenView({
+  couple,
+  danceQr,
+  port,
+}: {
+  couple: { a: string; b: string };
+  /** The dance floor's venue QR code as SVG markup, when it is open. */
+  danceQr: string | null;
+  /** Where the bridge serves the decks, on this machine. */
+  port: number;
+}) {
+  const idle = useIdle(IDLE_MS);
+  const frameRef = useRef<{ frame: ScreenFrame; at: number } | null>(null);
+  const [scene, setScene] = useState<Scene>(NO_SCENE);
+  const [entries, setEntries] = useState<Record<string, Entry>>({});
+  // Kept with the lines it was worked out for, so a new song's first
+  // render never shows the last song's line number against its words.
+  const [seen, setSeen] = useState<{ lines: LyricLine[] | null; view: LyricView }>({ lines: null, view: NO_VIEW });
+  const drive = useRef<GalaxyDrive>({ glow: 1, speed: 1, kick: 0 });
+  const coverRef = useRef<HTMLDivElement>(null);
+
+  // The feed. EventSource reconnects by itself (the bridge asks for one
+  // second), so a bridge restarted mid-song costs the screen a moment.
+  useEffect(() => {
+    const source = new EventSource(`http://127.0.0.1:${port}/decks`);
+    source.onmessage = (event) => {
+      let json: unknown;
+      try {
+        json = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+      const frame = parseScreenFrame(json);
+      if (!frame) return;
+      frameRef.current = { frame, at: performance.now() };
+      const next: Scene = {
+        bridge: true,
+        djay: frame.decks !== null,
+        song: songOnAir(frame),
+        comingIn: songComingIn(frame),
+        waiting: songsWaiting(frame),
+      };
+      setScene((previous) => (sameScene(previous, next) ? previous : next));
+    };
+    const stale = setInterval(() => {
+      const last = frameRef.current;
+      if (last && performance.now() - last.at < STALE_MS) return;
+      frameRef.current = null;
+      setScene((previous) => (previous.bridge ? NO_SCENE : previous));
+    }, 500);
+    return () => {
+      clearInterval(stale);
+      source.close();
+    };
+  }, [port]);
+
+  // The words, asked for as soon as a deck holds the song - on air or
+  // waiting - so they are there when it starts.
+  const wanted = [scene.song, scene.comingIn, ...scene.waiting].filter((s): s is ScreenSong => s !== null);
+  const wantedKeys = wanted.map(screenSongKey).join("\n");
+  // One controller for the page's life, not per run: a run that starts
+  // while a lookup is out must not cancel it and leave it loading forever.
+  const lookups = useRef<AbortController | null>(null);
+  const inFlight = useRef(new Set<string>());
+  useEffect(() => {
+    lookups.current = new AbortController();
+    return () => lookups.current?.abort();
+  }, []);
+  // A failed lookup comes round again on a timer rather than waiting for
+  // the song to change.
+  const anyFailed = Object.values(entries).some((entry) => entry.status === "failed");
+  const [retryTick, setRetryTick] = useState(0);
+  useEffect(() => {
+    if (!anyFailed) return;
+    const timer = setInterval(() => setRetryTick((n) => n + 1), RETRY_MS);
+    return () => clearInterval(timer);
+  }, [anyFailed]);
+  useEffect(() => {
+    const controller = lookups.current;
+    if (!controller) return;
+    const now = Date.now();
+    for (const song of wanted) {
+      const key = screenSongKey(song);
+      const entry = entries[key];
+      if (inFlight.current.has(key) || (entry && (entry.status !== "failed" || now - entry.at < RETRY_MS))) continue;
+      inFlight.current.add(key);
+      const params = new URLSearchParams({ title: song.title });
+      if (song.artist) params.set("artist", song.artist);
+      if (song.durationS !== null) params.set("duration", String(Math.round(song.durationS)));
+      fetch(`/wall/screen/lyrics?${params}`, { signal: controller.signal })
+        .then((response) => (response.ok ? (response.json() as Promise<ScreenLyricsResponse>) : Promise.reject()))
+        .then((body) => setEntries((all) => ({ ...all, [key]: { status: "ready", ...body } })))
+        .catch(() => {
+          if (!controller.signal.aborted) setEntries((all) => ({ ...all, [key]: { status: "failed", at: Date.now() } }));
+        })
+        .finally(() => inFlight.current.delete(key));
+    }
+    // `wanted` is rebuilt every render; its keys are what it means, and
+    // `entries` is read only to skip what is already asked for.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantedKeys, retryTick]);
+
+  const songKey = scene.song ? screenSongKey(scene.song) : null;
+  const entry = songKey ? entries[songKey] : undefined;
+  const lines: LyricLine[] | null =
+    scene.djay && entry?.status === "ready" && entry.lyrics.kind === "synced" ? entry.lyrics.lines : null;
+  const linesRef = useRef(lines);
+  useEffect(() => {
+    linesRef.current = lines;
+  }, [lines]);
+
+  // The frame loop: where the song is, which line that makes, and the
+  // music into the stars. React hears only when the line changes.
+  useEffect(() => {
+    let raf = 0;
+    let level = 0;
+    let lastBar: number | null = null;
+    let lastSegment: string | number | null = null;
+    let lastView = NO_VIEW;
+    let lastLines: LyricLine[] | null = null;
+    const tick = () => {
+      raf = requestAnimationFrame(tick);
+      const latest = frameRef.current;
+      const deck = latest ? onAirDeck(latest.frame) : null;
+      const moving = deck !== null && deck.playing;
+      const at = deck && latest ? runOn(deck, performance.now() - latest.at) : { timeS: null, barPhase: null };
+
+      const current = linesRef.current;
+      const nextView = current && at.timeS !== null ? lyricView(current, at.timeS) : NO_VIEW;
+      if (
+        current !== lastLines ||
+        nextView.index !== lastView.index ||
+        nextView.current !== lastView.current ||
+        nextView.upcoming !== lastView.upcoming
+      ) {
+        lastView = nextView;
+        lastLines = current;
+        setSeen({ lines: current, view: nextView });
+      }
+
+      // Quick to rise and slow to fall, like a meter's needle, so a kick
+      // drum lifts the stars and the gaps between do not drop them.
+      const target = moving ? levelFromDb(deck.meterDb) : 0;
+      level += (target - level) * (target > level ? 0.35 : 0.06);
+      const flash = moving ? beatFlash(at.barPhase) : 0;
+      drive.current.glow = 0.55 + level * 1.1 + flash * level * 0.9;
+      drive.current.speed = 0.35 + level * 1.6;
+      if (moving && phraseBegins(lastBar, deck.bar) && level > 0.25) drive.current.kick = 0.45 + level * 0.5;
+      if (moving && deck.segment !== null && lastSegment !== null && deck.segment !== lastSegment) {
+        drive.current.kick = 1.1;
+      }
+      lastBar = deck?.bar ?? null;
+      lastSegment = deck?.segment ?? null;
+
+      if (coverRef.current) coverRef.current.style.transform = `scale(${1 + flash * level * 0.03})`;
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
+  const view = seen.lines === lines ? seen.view : NO_VIEW;
+  const cover = entry?.status === "ready" ? entry.cover : null;
+  const singing = lines !== null && (view.current || view.upcoming);
+  const mode = !scene.song ? "idle" : singing ? "lyrics" : "song";
+
+  return (
+    <div className="dj-screen-stage" data-idle={idle ? "" : undefined} data-mode={mode}>
+      <div className="dj-screen-room" aria-hidden>
+        <Galaxy
+          className="dance-stars"
+          starColors={STARS}
+          density={1.15}
+          glowIntensity={0.32}
+          flareIntensity={0.55}
+          starSpeed={0.5}
+          mouseInteraction={false}
+          mouseRepulsion={false}
+          clickWarp={false}
+          drive={drive}
+        />
+      </div>
+
+      <section className="dj-screen-layer dj-screen-idle" aria-hidden={mode !== "idle"}>
+        <Welcome couple={couple} danceQr={danceQr} />
+      </section>
+
+      <section className="dj-screen-layer dj-screen-song" aria-hidden={mode !== "song"}>
+        {scene.song && <SongCard song={scene.song} cover={cover} coverRef={coverRef} />}
+      </section>
+
+      <section className="dj-screen-layer dj-screen-lyrics" aria-hidden={mode !== "lyrics"} aria-live="off">
+        {lines && <Reel key={songKey} lines={lines} view={view} />}
+      </section>
+
+      {mode === "lyrics" && scene.song && <NowPlaying song={scene.song} cover={cover} />}
+      {mode !== "idle" && scene.comingIn && <ComingIn song={scene.comingIn} />}
+      {mode !== "idle" && danceQr && <QrCorner danceQr={danceQr} />}
+
+      <Status bridge={scene.bridge} djay={scene.djay} song={scene.song} port={port} />
+      <FullScreenHint />
+    </div>
+  );
+}
+
+/**
+ * The lines around the one being sung, as a reel: the line on screen
+ * large, the one before shrinking away above, the next waiting small
+ * below. Each line keeps its element as it moves from waiting to sung to
+ * gone, keyed by its place in the song, so it glides between the three
+ * rather than being redrawn - and the glide is transform and opacity
+ * alone, so it stays on the compositor over a shader that is redrawing
+ * the screen every frame.
+ *
+ * Every line is set at the full size and scaled down when it is not the
+ * one being sung. Its slot is measured from the real heights after each
+ * change, because a long line wraps to two and its neighbours have to
+ * make room.
+ */
+function Reel({ lines, view }: { lines: LyricLine[]; view: LyricView }) {
+  const box = useRef<HTMLDivElement>(null);
+  const shown = [-2, -1, 0, 1, 2]
+    .map((offset) => ({ offset, at: view.index + offset }))
+    .filter(({ at }) => at >= 0 && at < lines.length);
+
+  useLayoutEffect(() => {
+    const items = new Map<number, HTMLElement>();
+    box.current?.querySelectorAll<HTMLElement>("[data-offset]").forEach((el) => {
+      items.set(Number(el.dataset.offset), el);
+    });
+    const SMALL = 0.46;
+    // Relative to one line of the sung size, so a two-line line does not double it.
+    // Every line is set at the sung size (and scaled), so any of them will do.
+    const sample = items.values().next().value;
+    if (!sample) return;
+    const lineHeight = parseFloat(getComputedStyle(sample).lineHeight) || sample.offsetHeight;
+    const gap = lineHeight * 0.42;
+    const height = (offset: number) => (items.get(offset)?.offsetHeight ?? 0) * (offset === 0 ? 1 : SMALL);
+    // Out from the centre in both directions, each line a gap past the last.
+    let below = height(0) / 2;
+    let above = height(0) / 2;
+    for (const offset of [0, 1, 2, -1, -2]) {
+      const el = items.get(offset);
+      if (!el) continue;
+      let y = 0;
+      if (offset > 0) {
+        y = below + gap + height(offset) / 2;
+        below = y + height(offset) / 2;
+      } else if (offset < 0) {
+        y = -(above + gap + height(offset) / 2);
+        above = -y + height(offset) / 2;
+      }
+      el.style.setProperty("--y", `${y}px`);
+    }
+  });
+
+  return (
+    <div ref={box} className="dj-screen-reel">
+      {shown.map(({ offset, at }) => {
+        const line = lines[at];
+        const role =
+          offset === 0 ? (view.current ? "sung" : "gone") : offset === 1 ? (view.upcoming || view.current ? "next" : "hidden") : offset === -1 ? "before" : "hidden";
+        return (
+          <p key={at} data-offset={offset} data-role={role} className="dj-screen-line dance-display">
+            {line.text}
+          </p>
+        );
+      })}
+    </div>
+  );
+}
+
+function CoverArt({ cover, className }: { cover: string | null; className?: string }) {
+  return cover ? (
+    // A plain <img>: the cover is the catalogue's, on its CDN, and
+    // next/image is banned in this app (see CLAUDE.md). No referrer, so
+    // the CDN learns nothing about where it was shown.
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={cover} alt="" referrerPolicy="no-referrer" decoding="async" className={className} />
+  ) : (
+    <MirrorBall className={className} />
+  );
+}
+
+/** Between the words: the song itself, large. */
+function SongCard({
+  song,
+  cover,
+  coverRef,
+}: {
+  song: ScreenSong;
+  cover: string | null;
+  coverRef: RefObject<HTMLDivElement | null>;
+}) {
+  return (
+    <div className="dj-screen-card">
+      <div ref={coverRef} className="dj-screen-card-cover">
+        <CoverArt cover={cover} className="dj-screen-cover-art" />
+      </div>
+      <div className="dj-screen-card-text">
+        <p className="dj-screen-eyebrow">Now playing</p>
+        <h1 className="dj-screen-card-title dance-display">{song.title}</h1>
+        {song.artist && <p className="dj-screen-card-artist">{song.artist}</p>}
+      </div>
+    </div>
+  );
+}
+
+/** Under the words: what they belong to. */
+function NowPlaying({ song, cover }: { song: ScreenSong; cover: string | null }) {
+  return (
+    <div className="dj-screen-corner dj-screen-now">
+      <CoverArt cover={cover} className="dj-screen-now-art" />
+      <div className="min-w-0">
+        <p className="dj-screen-now-title dance-display">{song.title}</p>
+        {song.artist && <p className="dj-screen-now-artist">{song.artist}</p>}
+      </div>
+    </div>
+  );
+}
+
+function ComingIn({ song }: { song: ScreenSong }) {
+  return (
+    <p className="dj-screen-coming">
+      <span className="dj-screen-eyebrow">Coming in</span> {describeSong(song)}
+    </p>
+  );
+}
+
+function QrCorner({ danceQr }: { danceQr: string }) {
+  return (
+    <figure className="dj-screen-corner dj-screen-qr">
+      <span
+        aria-hidden
+        className="dj-screen-qr-code"
+        // Markup from the qrcode package, built on the server from our
+        // own URL: nothing a guest wrote is in it.
+        dangerouslySetInnerHTML={{ __html: danceQr }}
+      />
+      <figcaption>
+        <span className="dj-screen-qr-title dance-display">Choose the next song</span>
+        <span className="dj-screen-qr-hint">Scan to ask and vote</span>
+      </figcaption>
+    </figure>
+  );
+}
+
+/** Before the first song, and whenever nothing is on air. */
+function Welcome({ couple, danceQr }: { couple: { a: string; b: string }; danceQr: string | null }) {
+  return (
+    <div className="dj-screen-welcome">
+      <MirrorBall className="dj-screen-welcome-ball" />
+      <h1 className="dj-screen-welcome-names">
+        {couple.a} <span className="dj-screen-amp">&amp;</span> {couple.b}
+      </h1>
+      {danceQr && (
+        <figure className="dj-screen-welcome-qr">
+          <span
+            aria-hidden
+            className="dj-screen-qr-code"
+            // As above: our own URL, rendered on the server.
+            dangerouslySetInnerHTML={{ __html: danceQr }}
+          />
+          <figcaption>
+            <span className="dj-screen-welcome-qr-title dance-display">Choose the next song</span>
+            <span className="dj-screen-qr-hint">Scan to ask for one and vote on what plays</span>
+          </figcaption>
+        </figure>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Said only when something is wrong, and only to whoever is at the
+ * laptop: small, at the foot, and gone the moment it is fixed. A room
+ * should never read setup instructions off a projector, so it hides with
+ * the cursor once nobody is touching the laptop - except when nothing
+ * at all is coming through, which is worth seeing from across the room.
+ */
+function Status({
+  bridge,
+  djay,
+  song,
+  port,
+}: {
+  bridge: boolean;
+  djay: boolean;
+  song: ScreenSong | null;
+  port: number;
+}) {
+  let message: string | null = null;
+  let loud = false;
+  if (!bridge) {
+    message = `Waiting for the DJ bridge on this laptop (127.0.0.1:${port}).`;
+    loud = true;
+  } else if (!djay) {
+    message = song
+      ? "djay is not sending its decks, so the words cannot follow the song. Turn on OSC in djay (Settings > Advanced)."
+      : "djay is not sending its decks. Turn on OSC in djay (Settings > Advanced).";
+  }
+  if (!message) return null;
+  return (
+    <p className="dj-screen-status" data-loud={loud ? "" : undefined} role="status">
+      {message}
+    </p>
+  );
+}
+
+/** A projector wants the page full screen, and the person setting it up wants to know how. */
+function FullScreenHint() {
+  const [full, setFull] = useState(false);
+  useEffect(() => {
+    const toggle = () => {
+      if (document.fullscreenElement) void document.exitFullscreen();
+      else void document.documentElement.requestFullscreen().catch(() => {});
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "f" && !event.metaKey && !event.ctrlKey && !event.altKey) toggle();
+    };
+    const onChange = () => setFull(Boolean(document.fullscreenElement));
+    window.addEventListener("dblclick", toggle);
+    window.addEventListener("keydown", onKey);
+    document.addEventListener("fullscreenchange", onChange);
+    return () => {
+      window.removeEventListener("dblclick", toggle);
+      window.removeEventListener("keydown", onKey);
+      document.removeEventListener("fullscreenchange", onChange);
+    };
+  }, []);
+  return (
+    <p className="dj-screen-hint" aria-hidden>
+      {full ? "Press F or double-click to leave full screen" : "Press F or double-click for full screen"}
+    </p>
+  );
+}

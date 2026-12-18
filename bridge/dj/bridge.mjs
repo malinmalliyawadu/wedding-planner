@@ -9,6 +9,7 @@ import { fakeDriver } from "./fake.mjs";
 import { nativeNowPlaying, pressNextTrackKey } from "./nowplaying.mjs";
 import { loadFxConfig, openFxPort } from "./midi.mjs";
 import { djayOsc } from "./osc.mjs";
+import { serveScreen } from "./screen.mjs";
 
 /**
  * The DJ bridge: the wedding app's dance floor, played through djay Pro.
@@ -59,6 +60,9 @@ import { djayOsc } from "./osc.mjs";
  *   DJ_NOW_PLAYING_BUNDLE  whose Now Playing counts (default com.algoriddim.)
  *   DJ_OSC_PORT          where to listen for djay's OSC (default 10000, djay's
  *                        own default); DJ_OSC=0 to not listen at all
+ *   DJ_SCREEN_PORT       where the lyrics screen (the app's /wall/screen, open
+ *                        on this Mac) reads the decks from (default 8787);
+ *                        DJ_SCREEN=0 to not serve it (screen.mjs)
  *   DJ_WATCH_SECONDS     claude driver, without OSC or Now Playing: how often it
  *                        reads the decks (default 30)
  *   DJ_WATCH_FAST_SECONDS  how often instead as a song is due to end, or
@@ -527,6 +531,19 @@ async function main() {
         liveLatest = reading;
         void flushLive();
       },
+    });
+  }
+  /**
+   * The lyrics screen's feed (screen.mjs): djay's decks as OSC sees them,
+   * and the song last told to the app, which is the only title there is
+   * for a song already playing when the bridge started.
+   */
+  if (process.env.DJ_SCREEN !== "0") {
+    await serveScreen({
+      port: Number(process.env.DJ_SCREEN_PORT ?? 8787),
+      origin: new URL(required("WEDDING_URL")).origin,
+      log,
+      frame: () => ({ decks: osc?.screen() ?? null, song: reported ?? null }),
     });
   }
   /**

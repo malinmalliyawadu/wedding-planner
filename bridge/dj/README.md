@@ -433,6 +433,56 @@ Measured on djay 6.0.2, in the Automix layout:
 The MIDI library is `@julusian/midi`, which is native but ships its
 macOS builds in the package, so `npm install` compiles nothing.
 
+## The lyrics screen
+
+The app's `/wall/screen` is for the projector: the song on air, its
+words in time with it, and the dance floor's starfield moving to the
+music. **Open it in Chrome on this Mac**, on the projector's display,
+signed in to the planner like the photo wall, and press F (or
+double-click) for full screen. The planner's dance floor page links to
+it.
+
+It reads the decks from the bridge, not from the app: `screen.mjs`
+serves `http://127.0.0.1:8787/decks` (`DJ_SCREEN_PORT`), a stream of
+frames about twenty-five times a second, and the page asks the app for
+nothing but the words (`/wall/screen/lyrics`, from LRCLIB) and the
+cover. The words have to be within a fraction of a second of the
+music, which a poll every few seconds over the venue's wifi could not
+give. Like the OSC listener it is on this Mac only. The first time,
+Chrome asks whether the app may reach other apps on this device: allow
+it, once. A bridge told another port needs `/wall/screen?port=<n>`.
+
+Everything it draws comes from djay's OSC, so **OSC must be on**. On
+top of what the bridge already reads, djay 6.0.2 was measured sending,
+about fifty times a second a deck:
+
+| Address | What it is |
+|---|---|
+| `/djay/mixer/turntableN/meter` | the deck's level in dBFS: about -5 to -16 playing, -300 silent |
+| `/djay/turntableN/playback/barPhase` | beats into the bar, 0 to just under 4, on djay's beat grid |
+| `/djay/turntableN/playback/phase` | the same within one beat, 0 to 1 |
+| `/djay/turntableN/playback/beat` | which beat of the bar, 1 to 4 |
+| `/djay/turntableN/playback/bar` | bars since the start of the song |
+
+and, only when they change, `playback/segment/type` and
+`segment/upcomingType` (the part of the song; not yet seen on the wire,
+so only a change is ever read) and `song/album`. The stars brighten with
+the meter, flash on each beat, and leap into warp at the top of every
+eight-bar phrase and when the segment changes.
+
+The lyrics are LRCLIB's synced lyrics, matched by title, artist and
+length: a recording of a different length is taken for another edit
+and left out, because words a verse out of step are worse than none.
+They are asked for as soon as a deck loads the song, so they are
+waiting when it comes on. A song with no synced lyrics - plenty of
+small New Zealand releases, anything instrumental - shows its cover and
+title instead, as do the intro, long breaks and the outro of one that
+has them. The song already playing when the bridge starts has no title
+on OSC, so it shows the title Now Playing gave and no words.
+
+The lyrics are shown as written by LRCLIB's contributors, explicit
+versions included: there is no filter.
+
 ## Environment
 
 | Variable | Default | |
@@ -446,6 +496,8 @@ macOS builds in the package, so `npm install` compiles nothing.
 | `DJ_NOW_PLAYING_BUNDLE` | `com.algoriddim.` | whose Now Playing counts |
 | `DJ_OSC_PORT` | `10000` | where to listen for djay's OSC (djay's own default) |
 | `DJ_OSC` | on | `0` to not listen for OSC at all |
+| `DJ_SCREEN_PORT` | `8787` | where the lyrics screen reads the decks from (this Mac only) |
+| `DJ_SCREEN` | on | `0` to not serve the lyrics screen's feed |
 | `DJ_WATCH_SECONDS` | `30` | Claude driver, without OSC or Now Playing: how often it reads the decks |
 | `DJ_WATCH_FAST_SECONDS` | `5` | how often instead as a song ends (or while a request waits, when the time left is unknown) |
 | `DJ_WATCH_LEAD_SECONDS` | `20` | how long before a song's end to start reading often |

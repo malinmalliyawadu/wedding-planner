@@ -69,7 +69,7 @@ const DASHED_SUFFIX = /\s+-\s+([^-]*)$/;
 const VERSION_WORDS =
   /\b(remaster(?:ed)?|live|edit|version|mix|remix|mono|stereo|acoustic|demo|instrumental|deluxe|extended|radio|feat\.?|ft\.?|featuring|\d{4})\b/i;
 
-function stripVersionTags(title: string): string {
+export function stripVersionTags(title: string): string {
   let bare = title.trim();
   // Repeatedly: "Song (Live) [Remastered]" carries two.
   for (;;) {

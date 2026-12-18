@@ -1479,6 +1479,56 @@ Decisions worth knowing before changing any of it:
   and only https covers are parsed at all. The `<img>`s send no referrer,
   so the CDN never sees an invitation link.
 
+### The lyrics screen
+
+`/wall/screen` is a projector page for the marquee: the song on air,
+its words in time with it, and the dance floor's starfield moving to
+the music. Private like the wall and outside `admin/` for the same
+reason; it wears the dance floor's night (it imports `dance-floor.css`
+and the `Galaxy`) because it is the same room at the same hour.
+
+- **It runs on the DJ laptop, and reads the decks from the bridge, not
+  the app.** Synced lyrics need the song's position to a fraction of a
+  second; the bridge's poll every few seconds over marquee wifi cannot
+  carry that. So `bridge/dj/screen.mjs` serves
+  `http://127.0.0.1:8787/decks`, server-sent events of `osc.mjs`'s
+  `screen()` frame about 25 times a second, answering the app's own
+  origin only (Chrome asks once for Local Network Access). The page
+  runs each frame on by the deck's rate and tempo (`runOn`) and draws at
+  its own frame rate. The app supplies only the words and the cover.
+- **`src/lib/dj-screen.ts` and `src/lib/lyrics.ts` are pure and
+  tested**: reading the frame, which song is on air (falling back to
+  the bridge's reported title for a deck OSC has not named), which line
+  to show (`lyricView`: up `LEAD_MS` early, gone `LINGER_MS` after with
+  nothing following, the next previewed `PREVIEW_MS` ahead), the LRC
+  parser and `pickLyrics`.
+- **LRC times are song seconds, and so is djay's `playback/time`**, so a
+  line is looked up straight from the deck's position whatever tempo it
+  is synced to. The rate only matters for running a frame on.
+- **Lyrics are LRCLIB** (`lyrics-search.ts`, the only file that knows),
+  asked from the server like every catalogue. `pickLyrics` matches with
+  `sameSongLoosely`, as a song on air is matched to a request, and
+  drops records more than `DURATION_TOLERANCE_S` from the deck's length:
+  another edit's timings are worse than no words. A failed lookup is a
+  503 and the screen asks again; a missing song is cached as missing.
+  Asked as soon as a deck loads a song, so they are there when it starts.
+- **The music drives the stars through a ref** (`GalaxyDrive`), written
+  every frame from the on-air deck: glow from the meter (djay sends
+  dBFS, -300 for silence; `levelFromDb`), a flash on each beat from
+  djay's own beat grid (`barPhase`), and a warp kick at the top of each
+  eight-bar phrase and on a segment change. A prop would be a React
+  render sixty times a second. React re-renders only when the line or
+  the song changes.
+- **The reel is transform and opacity only.** Every line is set at the
+  sung size and scaled down when it is not the one being sung, keyed by
+  its place in the song so it glides; slots are measured after each
+  change because a long line wraps. Nothing filters or blends over a
+  shader redrawing the screen.
+- Explicit lyrics are shown as written: there is no filter, and the
+  README says so.
+
+## Milestones
+
 ## Milestones
 
 M1 foundation, M2 budget & scenarios, M3 savings projection, M4 seating
