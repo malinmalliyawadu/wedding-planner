@@ -33,7 +33,6 @@ import {
   runOn,
   samePlay,
   screenSongKey,
-  songAsShown,
   songComingIn,
   songOnAir,
   songsWaiting,
@@ -376,18 +375,8 @@ describe("the handover", () => {
   });
 });
 
-describe("songAsShown", () => {
-  it("masks swear words in the title and artist, and only for drawing", () => {
-    const song = { title: "Fuck You", artist: "CeeLo Green", album: null, durationS: 222 };
-    expect(songAsShown(song)).toEqual({ title: "F*** You", artist: "CeeLo Green" });
-    // The key the lyrics are looked up and cached by keeps djay's spelling.
-    expect(screenSongKey(song)).toContain("Fuck You");
-  });
-
-  it("leaves a clean song and a missing artist as they were", () => {
-    expect(songAsShown({ title: "Dancing Queen", artist: null, album: null, durationS: null })).toEqual({
-      title: "Dancing Queen",
-      artist: null,
-    });
+describe("screenSongKey", () => {
+  it("keeps djay's spelling, swear words and all, since the lyrics are looked up by it", () => {
+    expect(screenSongKey({ title: "Fuck You", artist: "CeeLo Green", album: null, durationS: 222 })).toContain("Fuck You");
   });
 });

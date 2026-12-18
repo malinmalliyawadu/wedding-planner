@@ -472,6 +472,18 @@ household, replaced whole with every reply; the old one-line
   `/i/[token]/songs` checks the token first, throttles per token,
   caches answers in-process and annotates them with what other
   households have asked for.
+- **The catalogue's order is not used.** Deezer's own ranking ignores
+  how often a track is played, so ABBA's "Dancing Queen" came after a
+  soundtrack version and two unknown covers, and "perfect" offered a song
+  that matched on its lyrics. The server takes fifty hits and
+  `rankSongs` (`src/lib/song-ranking.ts`, pure and tested) orders them:
+  every word typed found in the title or artist first, then how much of
+  the title (or the artist) was typed, then popularity. Karaoke, cover
+  mills and sped-up edits keep a quarter of their popularity, live and
+  remixed versions a little over half, unless the query asks for one.
+  One row per recording, the best release of each. Fifteen rows are
+  offered (`SEARCH_LIMIT`); both pickers scroll. Its matching key is
+  its own and is not `songKey`, which is stored.
 - **"Already on the list" is a matching key, not an id.** `songKey` in
   `src/lib/songs.ts` (pure, tested) drops case, punctuation, diacritics
   and version tags - "(Live)", "[Remastered]", "- Radio Edit" - and
@@ -1295,6 +1307,18 @@ stationery, on purpose - see below.
   iOS then puts the keyboard away without restoring the visual
   viewport: taps on "Request a song" landed on the row behind it until
   the page was scrolled.
+- **Swear words in songs are masked on the guests' page once they are
+  on the list**, as on the lyrics screen: the title and artist of what
+  is playing, every row of the list (and its copy under "Already on the
+  list" in the search sheet) and the screen reader's labels go through
+  `songAsShown` (`src/lib/profanity.ts`). Search results are not
+  masked: they are the guest's own search, on their own phone, and a
+  song only reaches everyone's when somebody picks it. At drawing only, never in the data: the
+  phone matches a search result against the list by `songKey`, and a
+  masked title would stop agreeing with the catalogue's, so "already on
+  the list" would quietly break. The planner's own dance floor page is
+  deliberately left unmasked - the couple are the ones who judge a
+  prank request, and a starred word hides which word it was.
 
 **Its design is the room, not the card.** Guests are in a dark marquee
 holding a drink, so the page is aubergine night (`dance-floor.css`, its
@@ -1727,7 +1751,7 @@ same room at the same hour.
   in `/wall/screen/lyrics` on the way out, so the cache keeps the
   catalogue's text and the projector never holds the unmasked line.
   There is no switch to turn it off. Titles and artists on the screen
-  are masked the same way (`songAsShown`), at drawing only: the lyrics
+  are masked the same way (`songAsShown`, shared with the dance floor), at drawing only: the lyrics
   lookup, `screenSongKey` and request matching use what djay said.
 
 ## Milestones

@@ -9,6 +9,7 @@ import {
   type SongSearchResponse,
   type SongSearchResult,
 } from "@/lib/songs";
+import { songAsShown } from "@/lib/profanity";
 import type { FloorSong } from "@/lib/public/queries";
 import type { FloorSongInput } from "./action-results";
 import { MirrorBall } from "./mirror-ball";
@@ -369,7 +370,10 @@ export function SearchSheet({
                     {suggested.map((song) => (
                       <li key={song.id}>
                         <ResultRow
-                          match={{ title: song.title, artist: song.artist, album: null, artwork: song.coverUrl }}
+                          // Already on the list, so already on every phone in
+                          // the room: masked as it is there. A search result
+                          // is the guest's own and is not.
+                          match={{ ...songAsShown(song), album: null, artwork: song.coverUrl }}
                           where={queued.get(songKey(song.title, song.artist))}
                           listed
                           onPick={() => onPick({ title: song.title, artist: song.artist, externalId: null })}

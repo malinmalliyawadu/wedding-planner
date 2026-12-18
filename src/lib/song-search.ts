@@ -1,12 +1,13 @@
 import { z } from "zod";
-import { cleanSongText, coverFor, sameSong, type SongMatch } from "./songs";
+import { rankSongs } from "./song-ranking";
+import { cleanSongText, coverFor, type SongMatch } from "./songs";
 
 /**
  * The music catalogue behind the reply card's song picker.
  *
  * Deezer's public search, because it answers the question a guest is
- * actually asking - "which song" - with tracks ordered by how often
- * they are played, and asks for no key to do it. Discogs was the first
+ * actually asking - "which song" - with tracks and how often each is
+ * played, and asks for no key to do it. Discogs was the first
  * thought and was set aside: it catalogues *records*, so a search for
  * "Dancing Queen" returns thirteen hundred pressings of the single and
  * an album track that was never a single does not come up at all.
@@ -26,8 +27,23 @@ export const SONG_CATALOGUE_NAME = "Deezer";
 
 const ENDPOINT = "https://api.deezer.com/search";
 
-/** Rows offered per query. A picker is not a results page. */
-export const SEARCH_LIMIT = 8;
+/**
+ * Rows offered per query. Enough that the song meant is on the list
+ * when a title is shared by a dozen artists; both pickers scroll.
+ */
+export const SEARCH_LIMIT = 15;
+
+/**
+ * Tracks asked for per query, to order here (`rankSongs`). The
+ * catalogue's own order ignores popularity, so the song everyone means
+ * can arrive tenth behind covers and soundtrack versions, and one
+ * song's reissues collapse into a single row. Fifty finds it in every
+ * case tried; a hundred found nothing more and was slower to answer.
+ */
+const POOL_SIZE = 50;
+
+/** The catalogue's `rank` runs to about a million for the most played. */
+const RANK_SCALE = 1_000_000;
 
 /** Fewer characters than this and every query is "the". */
 export const MIN_QUERY_LENGTH = 2;
@@ -83,6 +99,7 @@ const catalogueHit = z.object({
   id: z.number().int().positive(),
   title: z.string().min(1),
   artist: z.object({ name: z.string().min(1) }),
+  rank: z.number().nonnegative().optional().catch(undefined),
   album: z
     .object({
       title: z.string().optional(),
@@ -94,31 +111,49 @@ const catalogueHit = z.object({
 
 const cataloguePayload = z.object({ data: z.array(z.unknown()) });
 
+/** A match with what ordering it needs, which the picker never sees. */
+export type CatalogueHit = SongMatch & { popularity: number };
+
 /**
- * Turn a search payload into matches. Tolerant on purpose: a third
- * party's response shape is not something this app can pin, so a hit
- * that does not fit is skipped and the rest are still offered.
+ * Turn a search payload into hits, in the catalogue's order, every one
+ * kept (`rankSongs` orders and collapses them). Tolerant on purpose: a
+ * third party's response shape is not something this app can pin, so a
+ * hit that does not fit is skipped and the rest are still offered, and
+ * one with no rank counts as never played rather than failing.
  */
-export function parseCatalogueResults(payload: unknown): SongMatch[] {
+export function parseCatalogueResults(payload: unknown): CatalogueHit[] {
   const parsed = cataloguePayload.safeParse(payload);
   if (!parsed.success) return [];
-  const matches: SongMatch[] = [];
+  const hits: CatalogueHit[] = [];
   for (const raw of parsed.data.data) {
     const hit = catalogueHit.safeParse(raw);
     if (!hit.success) continue;
-    const song: SongMatch = {
+    hits.push({
       externalId: String(hit.data.id),
       title: cleanSongText(hit.data.title),
       artist: cleanSongText(hit.data.artist.name),
       album: cleanSongText(hit.data.album?.title) || null,
       artwork: hit.data.album?.cover_small ?? null,
       cover: hit.data.album?.cover_medium ?? null,
-    };
-    // The same recording turns up under several releases; one row each.
-    if (matches.some((other) => sameSong(other, song))) continue;
-    matches.push(song);
+      popularity: Math.min(1, (hit.data.rank ?? 0) / RANK_SCALE),
+    });
   }
-  return matches;
+  return hits;
+}
+
+/**
+ * The rows a guest is offered for a query, best first, one per
+ * recording, and without the ordering's working.
+ */
+export function orderCatalogueResults(query: string, payload: unknown): SongMatch[] {
+  return rankSongs(query, parseCatalogueResults(payload), SEARCH_LIMIT).map((hit) => ({
+    externalId: hit.externalId,
+    title: hit.title,
+    artist: hit.artist,
+    album: hit.album,
+    artwork: hit.artwork,
+    cover: hit.cover,
+  }));
 }
 
 /** What the guest typed, made safe to look up and to key a cache on. */
@@ -127,7 +162,7 @@ export function normaliseQuery(raw: string): string {
 }
 
 /**
- * Songs matching a query, most played first. Throws
+ * Songs matching a query, the one most likely meant first. Throws
  * `SongSearchUnavailable` when the catalogue cannot be reached or does
  * not answer in time, so the route can say so rather than pretend the
  * song does not exist.
@@ -143,8 +178,7 @@ export async function searchSongs(rawQuery: string): Promise<SongMatch[]> {
 
   const url = new URL(ENDPOINT);
   url.searchParams.set("q", query);
-  // Ask for more than shown: near-duplicate releases collapse in the parser.
-  url.searchParams.set("limit", String(SEARCH_LIMIT * 2));
+  url.searchParams.set("limit", String(POOL_SIZE));
 
   let payload: unknown;
   try {
@@ -161,7 +195,7 @@ export async function searchSongs(rawQuery: string): Promise<SongMatch[]> {
       : new SongSearchUnavailable("catalogue unreachable", { cause: error });
   }
 
-  const matches = parseCatalogueResults(payload).slice(0, SEARCH_LIMIT);
+  const matches = orderCatalogueResults(query, payload);
 
   if (cache.size >= CACHE_MAX_ENTRIES) {
     // Maps iterate in insertion order, so the first key is the oldest.

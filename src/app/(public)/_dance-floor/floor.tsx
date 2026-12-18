@@ -11,6 +11,7 @@ import {
 } from "react";
 import Link from "next/link";
 import { ArrowBigDown, ArrowBigUp, Check, ChevronDown, ChevronUp, Disc3, Search, SkipForward } from "lucide-react";
+import { songAsShown } from "@/lib/profanity";
 import type { DanceFloor, DanceFloorState, FloorSong } from "@/lib/public/queries";
 import { songKey } from "@/lib/songs";
 import type { FloorActionResult, FloorSongInput } from "./action-results";
@@ -266,7 +267,7 @@ export function Floor({
       run(
         { type: "request", song, tempId: tempIds.current-- },
         () => request(song),
-        `“${song.title}” is on the list.`,
+        `“${songAsShown(song).title}” is on the list.`,
       );
     }
   }
@@ -399,13 +400,17 @@ function NowPlaying({
     ? "text-[clamp(2rem,9.5vw,2.75rem)]"
     : "text-[clamp(2.5rem,12.5vw,3.5rem)]";
   const song = floor.nowPlaying;
+  // Swear words masked as on the lyrics screen: the phone is held up in
+  // a room with children in it. Drawing only - matching uses `song`.
+  const shown = song ? songAsShown(song) : null;
   const announced = useRef<number | null>(song?.id ?? null);
   const [announcement, setAnnouncement] = useState("");
 
   useEffect(() => {
     if (!song || song.id === announced.current) return;
     announced.current = song.id;
-    setAnnouncement(`Now playing: ${song.title}${song.artist ? ` by ${song.artist}` : ""}`);
+    const { title, artist } = songAsShown(song);
+    setAnnouncement(`Now playing: ${title}${artist ? ` by ${artist}` : ""}`);
   }, [song]);
 
   return (
@@ -436,7 +441,7 @@ function NowPlaying({
         )}
       </div>
 
-      {song ? (
+      {song && shown ? (
         <>
           <p
             className={`flex items-center justify-center gap-2 text-[0.875rem] font-semibold text-(--champagne) ${compact ? "mt-5" : "mt-7"}`}
@@ -452,16 +457,16 @@ function NowPlaying({
             id="dance-now"
             className={`dance-display mt-2 ${display} leading-[0.92] text-balance [overflow-wrap:anywhere]`}
           >
-            {song.title}
+            {shown.title}
           </h2>
-          {song.artist && (
-            <p className="mt-2.5 text-[1.0625rem] text-(--moon-soft)">{song.artist}</p>
+          {shown.artist && (
+            <p className="mt-2.5 text-[1.0625rem] text-(--moon-soft)">{shown.artist}</p>
           )}
           <SkipVote
             voted={song.votedSkip}
             votes={song.skipVotes}
             needed={song.skipVotesNeeded}
-            title={song.title}
+            title={shown.title}
             onToggle={() => onSkip(song.id, !song.votedSkip)}
           />
         </>
@@ -701,6 +706,7 @@ function UpNext({
         <ol ref={listRef} className="relative">
           {songs.map((song, i) => {
             const key = songKey(song.title, song.artist);
+            const shown = songAsShown(song);
             return (
               <li
                 key={song.id < 0 ? key : song.id}
@@ -721,9 +727,9 @@ function UpNext({
                 </span>
                 <Cover url={song.coverUrl} />
                 <div className="min-w-0 flex-1">
-                  <p className="line-clamp-2 text-[1.0625rem] leading-snug font-semibold">{song.title}</p>
-                  {song.artist && (
-                    <p className="truncate text-[0.875rem] text-(--moon-soft)">{song.artist}</p>
+                  <p className="line-clamp-2 text-[1.0625rem] leading-snug font-semibold">{shown.title}</p>
+                  {shown.artist && (
+                    <p className="truncate text-[0.875rem] text-(--moon-soft)">{shown.artist}</p>
                   )}
                   {song.mine && (
                     <p className="mt-1 flex items-center gap-1.5 text-[0.75rem] font-semibold text-(--champagne)">
@@ -739,7 +745,7 @@ function UpNext({
                           <button
                             type="button"
                             onClick={() => onWithdraw(song.id)}
-                            aria-label={`Take back your request for ${song.title}`}
+                            aria-label={`Take back your request for ${shown.title}`}
                             className="-my-3 inline-flex min-h-11 cursor-pointer items-center font-semibold text-(--moon-soft) underline decoration-(--line-strong) underline-offset-4 hover:text-(--moon)"
                           >
                             Take it back
@@ -802,6 +808,7 @@ function Votes({
   const pending = song.id < 0;
   const score = song.upVotes - song.downVotes;
   const tally = `${song.upVotes} for, ${song.downVotes} against`;
+  const { title } = songAsShown(song);
   const half =
     "group flex h-11 w-full cursor-pointer justify-center transition-colors duration-200 disabled:cursor-default";
   const icon = "transition-transform duration-150 ease-(--ease-out) group-active:scale-75";
@@ -819,7 +826,7 @@ function Votes({
         type="button"
         disabled={pending}
         aria-pressed={song.votedUp}
-        aria-label={`${song.votedUp ? "Take back your vote for" : "Vote for"} ${song.title}. ${tally}.`}
+        aria-label={`${song.votedUp ? "Take back your vote for" : "Vote for"} ${title}. ${tally}.`}
         onClick={() => onVote(song.id, "up", !song.votedUp)}
         className={`${half} items-start pt-1.5 ${
           song.votedUp ? "text-(--champagne)" : "text-(--moon) hover:bg-white/[0.06]"
@@ -841,7 +848,7 @@ function Votes({
           type="button"
           disabled={pending}
           aria-pressed={song.votedDown}
-          aria-label={`${song.votedDown ? "Take back your vote against" : "Vote against"} ${song.title}. ${tally}.`}
+          aria-label={`${song.votedDown ? "Take back your vote against" : "Vote against"} ${title}. ${tally}.`}
           onClick={() => onVote(song.id, "down", !song.votedDown)}
           className={`${half} items-end pb-1.5 ${
             song.votedDown ? "text-(--rose)" : "text-(--moon-soft) hover:bg-white/[0.06] hover:text-(--moon)"

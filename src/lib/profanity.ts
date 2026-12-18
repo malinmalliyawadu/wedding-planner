@@ -1,6 +1,6 @@
 /**
- * Masking swear words, for the lyrics screen. Pure and tested, like the
- * other rule modules.
+ * Masking swear words, for the lyrics screen and the dance floor. Pure
+ * and tested, like the other rule modules.
  *
  * The screen is a projector at a wedding, with grandparents and
  * children in the room and the words a metre high, so the strong ones
@@ -90,4 +90,15 @@ function mask(word: string): string {
 /** `text` with every word `isProfane` finds masked, and nothing else changed. */
 export function maskProfanity(text: string): string {
   return text.replace(WORD, (word) => (isProfane(word) ? mask(word) : word));
+}
+
+/**
+ * A song's title and artist as a room reads them, masked like the
+ * lyrics: the projector's song card, and every song on a guest's dance
+ * floor. For drawing only - every lookup, key and match against a
+ * request uses the song as it was given, or a masked title would stop
+ * agreeing with the catalogue's.
+ */
+export function songAsShown(song: { title: string; artist: string | null }): { title: string; artist: string | null } {
+  return { title: maskProfanity(song.title), artist: song.artist === null ? null : maskProfanity(song.artist) };
 }
