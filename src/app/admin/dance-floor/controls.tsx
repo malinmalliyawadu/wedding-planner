@@ -607,6 +607,7 @@ export function ActButton({
   variant = "subtle",
   confirmText,
   confirmLabel,
+  disabled = false,
   children,
 }: {
   kind: keyof typeof RUN;
@@ -615,6 +616,8 @@ export function ActButton({
   confirmText?: string;
   /** The confirm button's label when `confirmText` asks first. */
   confirmLabel?: string;
+  /** Shut for now; the page says why beside it. */
+  disabled?: boolean;
   children: ReactNode;
 }) {
   const [pending, startTransition] = useTransition();
@@ -629,7 +632,7 @@ export function ActButton({
   }
 
   const button = (onClick: () => void) => (
-    <Button size="sm" variant={variant} disabled={pending} className="pointer-coarse:min-h-11" onClick={onClick}>
+    <Button size="sm" variant={variant} disabled={pending || disabled} className="pointer-coarse:min-h-11" onClick={onClick}>
       {children}
     </Button>
   );
@@ -974,7 +977,7 @@ export function ThresholdForm({ value }: { value: number }) {
     <form action={formAction} className="flex flex-wrap items-end gap-3">
       <Field
         label="Votes to skip"
-        hint="One per invitation link, and one per phone from the QR code. The same number of down votes takes a waiting song off the list, if they outnumber its up votes."
+        hint="One per invitation link, and one per phone from the QR code. Skipping opens once djay has the next song lined up."
       >
         <input
           name="skipVotesNeeded"

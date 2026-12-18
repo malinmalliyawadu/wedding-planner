@@ -20,11 +20,12 @@ import {
   ACTIVE_STATUSES,
   MAX_WAITING,
   SKIP_GAP_MS,
+  canSkip,
   floorIsOpen,
   isAsker,
+  leaving,
   tally,
   upcoming,
-  votedDown,
   waitingFor,
   type Asker,
   type AskerColumns,
@@ -410,6 +411,11 @@ export type FloorSong = {
    * votes move it.
    */
   stage: "next" | "waiting";
+  /**
+   * Voted down to 0 (`leaving`): it comes off when the next song starts,
+   * unless someone votes it back up first. Only ever on a waiting song.
+   */
+  leaving: boolean;
 };
 
 export type FloorNowPlaying = {
@@ -419,6 +425,12 @@ export type FloorNowPlaying = {
   skipVotes: number;
   skipVotesNeeded: number;
   votedSkip: boolean;
+  /**
+   * Whether skip votes are taken yet: djay holds the next request
+   * (`canSkip`). Until then the button is shut, so the floor cannot skip
+   * into nothing.
+   */
+  canSkip: boolean;
   mine: boolean;
   /** Large enough to fill a phone's width; null when there is no cover. */
   coverUrl: string | null;
@@ -434,10 +446,7 @@ export type DanceFloor = {
   /** Your songs still waiting, against `maxWaiting`. */
   yourWaiting: number;
   maxWaiting: number;
-  /**
-   * Votes that skip a song, for saying how it works between songs too -
-   * and the down votes that take a waiting one off the list (`votedDown`).
-   */
+  /** Votes that skip a song, for saying how it works between songs too. */
   skipVotesNeeded: number;
 };
 
@@ -567,9 +576,9 @@ async function readDanceFloor(asker: Asker | null, door: FloorDoor): Promise<Dan
   const ups = tally(votes, "up");
   const downs = tally(votes, "down");
   const skips = tally(votes, "skip");
-  // Voted off but not yet written down - the couple lowered the number,
-  // say. It is gone as far as the floor is concerned, so it is gone here.
-  const off = new Set(votedDown(items, votes, floor.skipVotesNeeded));
+  // Down to 0 and going at the next song - shown, and marked, so whoever
+  // wants it can still vote it back up.
+  const going = new Set(leaving(items, votes));
 
   const playing = items.find((item) => item.status === "playing");
   const song = (item: FloorItem, stage: FloorSong["stage"]): FloorSong => ({
@@ -583,6 +592,7 @@ async function readDanceFloor(asker: Asker | null, door: FloorDoor): Promise<Dan
     votedDown: mineVoted(item.id, "down"),
     mine: isMine(item),
     stage,
+    leaving: going.has(item.id),
   });
   const byCued = (a: QueueItem, b: QueueItem) =>
     (a.cuedAt?.getTime() ?? 0) - (b.cuedAt?.getTime() ?? 0) || a.id - b.id;
@@ -597,6 +607,7 @@ async function readDanceFloor(asker: Asker | null, door: FloorDoor): Promise<Dan
           skipVotes: skips.get(playing.id) ?? 0,
           skipVotesNeeded: floor.skipVotesNeeded,
           votedSkip: mineVoted(playing.id, "skip"),
+          canSkip: canSkip(items),
           mine: isMine(playing),
           coverUrl: playing.coverUrl && coverAtSize(playing.coverUrl, COVER_LARGE_PX),
         }
@@ -604,9 +615,7 @@ async function readDanceFloor(asker: Asker | null, door: FloorDoor): Promise<Dan
     upNext: [
       // In the order djay was given them, which is the order it plays them.
       ...items.filter((i) => i.status === "cued").sort(byCued).map((i) => song(i, "next")),
-      ...upcoming(items, votes)
-        .filter((i) => !off.has(i.id))
-        .map((i) => song(i, "waiting")),
+      ...upcoming(items, votes).map((i) => song(i, "waiting")),
     ],
     yourWaiting: asker === null ? 0 : waitingFor(asker, items),
     maxWaiting: MAX_WAITING,

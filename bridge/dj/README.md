@@ -104,11 +104,23 @@ A skip is the ⏭ key: macOS's own next-track, instant and free, where
 the driver finding djay's button takes Claude tens of seconds. It is
 pressed as soon as the app asks, even while Claude is in the middle of
 adding a song - it touches no screen, so it waits for nothing - except
-for a mix. Pressed during one, djay only hurries the mix along and the
-song coming in plays on, which is how the second of two quick skips used
-to be lost; so with OSC on the key waits for the mix to finish and for
-Automix to load the next song (a minute at most). Requests go on being
-added meanwhile: adding to the Queue touches no deck.
+in three cases, each a way the key would land on the wrong song:
+
+- **A mix.** Pressed during one, djay only hurries the mix along and the
+  song coming in plays on, which is how the second of two quick skips
+  used to be lost; so with OSC on the key waits for the mix to finish and
+  for Automix to load the next song (a minute at most).
+- **Nothing to skip to.** With OSC on, a skip waits while djay's other
+  deck is empty - skips faster than requests arrive use up djay's line,
+  and a skip into nothing has djay pick a song of its own. The next
+  request reaching djay fills the deck (starting Automix again if its
+  Queue ran dry), and the skip goes then.
+- **The song is still being added.** A request can come on while Claude
+  is still adding it, because Automix takes it off the Queue straight
+  onto a deck. Its skip waits for Claude to finish, so Claude is not left
+  looking for a song that has gone.
+
+Requests go on being added meanwhile: adding to the Queue touches no deck.
 
 With `media-control` it is `media-control next-track`, pressed only
 while djay holds Now Playing, so a browser video on the laptop is never

@@ -65,11 +65,7 @@ export const MAX_WAITING = 2;
  */
 export const SKIP_GAP_MS = 90 * 60 * 1000;
 
-/**
- * Votes needed before a song is skipped, unless the couple change it.
- * The same number votes a waiting song off before it plays
- * (`votedDown`), so the couple have one number to set, not two.
- */
+/** Votes needed before a song on air is skipped, unless the couple change it. */
 export const DEFAULT_SKIP_VOTES_NEEDED = 5;
 
 /**
@@ -210,31 +206,48 @@ export function upcoming<I extends QueueItem>(
 }
 
 /**
- * Waiting songs the floor has voted off before they play: at least as
- * many down votes as it takes to skip a song on air, and more down votes
- * than up. Those go the way a skipped song goes (`voted_down`), off the
- * list and off the menu for `SKIP_GAP_MS`.
+ * Waiting songs the floor has voted down to nothing: at least one vote
+ * against, and no more up votes than down. A request starts on one, its
+ * asker's own, so a single vote against brings a lone request to 0.
  *
- * The same threshold as a skip, because it is the same crowd saying the
- * same thing a few minutes earlier. Outnumbering the up votes as well,
- * because unlike a song on air a waiting one has people who asked for it
- * and are still waiting - five who hate it should not take it off ten
- * who want it. Merely sinking it is what the order is for.
+ * Such a song is *leaving*, not gone. It stays on the list, marked, until
+ * the next song starts (`leavingAt`), which gives anyone who wants it the
+ * length of a song to vote it back up - a song taken off the moment it
+ * touched 0 could be lost to one passing thumb before its fans saw it.
+ * djay is not handed it meanwhile (`nextToCue`): a song djay holds is out
+ * of the votes' reach, so cueing it would settle the question early.
+ *
+ * At least one vote against, because a song from the reply cards, or one
+ * the couple added, comes with no votes at all: it sits at 0 without
+ * anyone being against it.
  */
-export function votedDown(
-  items: readonly Pick<QueueItem, "id" | "status">[],
-  votes: readonly Vote[],
-  votesNeeded: number,
-): number[] {
+export function leaving(items: readonly Pick<QueueItem, "id" | "status">[], votes: readonly Vote[]): number[] {
   const ups = tally(votes, "up");
   const downs = tally(votes, "down");
   return items
     .filter((item) => {
       if (item.status !== "queued") return false;
       const down = downs.get(item.id) ?? 0;
-      return down >= Math.max(1, votesNeeded) && down > (ups.get(item.id) ?? 0);
+      return down > 0 && (ups.get(item.id) ?? 0) <= down;
     })
     .map((item) => item.id);
+}
+
+/**
+ * The leaving songs (`leaving`) to take off now that `plan` has been
+ * worked out from a report of what is on air: all of them once a new song
+ * has started, none while the same song plays on or the room is quiet.
+ * They go the way a skipped song goes (`voted_down`), off the list and off
+ * the menu for `SKIP_GAP_MS`. The song that has just come on is never one
+ * of them - the DJ may have played it by hand - since it is on air.
+ */
+export function leavingAt(
+  plan: Pick<OnAirPlan, "start" | "create">,
+  items: readonly Pick<QueueItem, "id" | "status">[],
+  votes: readonly Vote[],
+): number[] {
+  if (plan.start === null && plan.create === null) return [];
+  return leaving(items, votes).filter((id) => id !== plan.start);
 }
 
 export type RequestRefusal = "already_queued" | "just_skipped" | "waiting_limit";
@@ -283,19 +296,37 @@ export function shouldSkip(
 }
 
 /**
+ * Whether the song on air can be skipped yet: djay holds the request that
+ * follows it (`cued`). Until then skipping is shut, for the couple and the
+ * floor alike, and the bridge is not asked to.
+ *
+ * A request reaches djay some seconds to half a minute after it is handed
+ * over, and skips can come faster than that. Each one used up a song in
+ * djay's line, and a skip with nothing lined up had djay mix into a song
+ * of its own choosing - "Forever" came on that way, and the request on its
+ * way played after it. "Something waiting in the app" is not enough: the
+ * gap is exactly the time between the app having a song and djay having it.
+ */
+export function canSkip(items: readonly Pick<QueueItem, "status">[]): boolean {
+  return items.some((item) => item.status === "cued");
+}
+
+/** What a guest is told while skipping is shut, on the button and in a refusal alike. */
+export const SKIP_SHUT = "Skipping opens once the next song is lined up.";
+
+/**
  * The request the bridge should hand djay next, or null when djay is
- * already holding enough. A song the floor has voted off is never it,
- * even before anything has written that down.
+ * already holding enough. A song on its way off the list (`leaving`) is
+ * never it: its fans have until the next song to vote it back up.
  */
 export function nextToCue<I extends QueueItem>(
   items: readonly I[],
   votes: readonly Vote[],
-  votesNeeded: number,
   depth: number = CUE_DEPTH,
 ): RankedItem<I> | null {
   const held = items.filter((item) => item.status === "cued").length;
   if (held >= depth) return null;
-  const off = new Set(votedDown(items, votes, votesNeeded));
+  const off = new Set(leaving(items, votes));
   return upcoming(items, votes).find((item) => !off.has(item.id)) ?? null;
 }
 
@@ -318,13 +349,9 @@ export const FALLBACK_MEMORY_MS = 12 * 60 * 60 * 1000;
  * between guests' requests - one at a time, only when nothing else is
  * waiting, so a guest's request always goes ahead of them.
  */
-export function needsFallback(
-  items: readonly QueueItem[],
-  votes: readonly Vote[],
-  votesNeeded: number,
-): boolean {
+export function needsFallback(items: readonly QueueItem[], votes: readonly Vote[]): boolean {
   const held = items.filter((item) => item.status === "cued").length;
-  return held < CUE_DEPTH && nextToCue(items, votes, votesNeeded) === null;
+  return held < CUE_DEPTH && nextToCue(items, votes) === null;
 }
 
 /**
@@ -365,7 +392,7 @@ export function cueAfter<I extends QueueItem>(items: readonly I[]): I | null {
 /**
  * Something that happens to a request. The bridge causes the first four;
  * the couple cause `removed`, and the floor `voted_down` (see
- * `votedDown`). Going on air and coming off it are not events the bridge
+ * `leaving`). Going on air and coming off it are not events the bridge
  * sends one by one - see `planOnAir`.
  */
 export type QueueEvent =
@@ -386,9 +413,10 @@ export type QueueEvent =
  * hunt for: whoever wanted it can ask again, and nothing waits behind it.
  *
  * `voted_down` ends a waiting request as `skipped`, which is what it is:
- * the floor voted it off, a little before it would have played, and it is
- * held off the menu for the same while as one skipped on air. Only from
- * `queued` - once djay has it, it is the skip vote's to settle.
+ * the floor voted it to 0 and nobody saved it before the next song (see
+ * `leaving`), and it is held off the menu for the same while as one
+ * skipped on air. Only from `queued` - once djay has it, it is the skip
+ * vote's to settle.
  *
  * `returned` hands a cued request back to the app: djay switched Automix
  * off because its Queue ran dry, and djay empties the idle deck when it

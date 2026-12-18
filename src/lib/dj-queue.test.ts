@@ -6,11 +6,14 @@ import {
   askerColumns,
   QUEUE_STATUSES,
   SKIP_GAP_MS,
+  canSkip,
   checkRequest,
   cueAfter,
   doorOf,
   floorIsOpen,
   isAsker,
+  leaving,
+  leavingAt,
   needsFallback,
   pickFallback,
   nextToCue,
@@ -21,7 +24,6 @@ import {
   tally,
   transition,
   upcoming,
-  votedDown,
   waitingFor,
   type QueueEvent,
   type QueueItem,
@@ -106,39 +108,76 @@ describe("upcoming", () => {
   });
 });
 
-describe("votedDown", () => {
-  it("votes a waiting song off once enough are against it and they outnumber its fans", () => {
+describe("leaving", () => {
+  it("marks a lone request the moment one vote takes it to 0", () => {
     const song = item({ title: "Macarena" });
-    expect(votedDown([song], [up(song.id, 1), ...many(down, song.id, 3)], 3)).toEqual([song.id]);
+    // The asker's own vote, as a request is made with.
+    expect(leaving([song], [up(song.id, 1), down(song.id, 2)])).toEqual([song.id]);
   });
 
-  it("needs as many down votes as a skip does", () => {
-    const song = item({ title: "Macarena" });
-    expect(votedDown([song], many(down, song.id, 2), 3)).toEqual([]);
-  });
-
-  it("does not take a song off the people who want it more than the people who do not", () => {
+  it("leaves a song alone while it is above 0", () => {
     const song = item({ title: "Mr Brightside" });
-    const votes = [...many(up, song.id, 5), ...many(down, song.id, 5, 200)];
-    expect(votedDown([song], votes, 3)).toEqual([]);
-    expect(votedDown([song], [...votes, down(song.id, 300)], 3)).toEqual([song.id]);
+    expect(leaving([song], [...many(up, song.id, 3), ...many(down, song.id, 2, 200)])).toEqual([]);
+  });
+
+  it("lets its fans vote it back above 0", () => {
+    const song = item({ title: "Mr Brightside" });
+    const at0 = [up(song.id, 1), down(song.id, 2)];
+    expect(leaving([song], at0)).toEqual([song.id]);
+    expect(leaving([song], [...at0, up(song.id, 3)])).toEqual([]);
+  });
+
+  it("does not mark a reply-card song that simply has no votes", () => {
+    expect(leaving([item({ title: "From the cards", householdId: null })], [])).toEqual([]);
+  });
+
+  it("marks a song with no votes for it once anyone is against it", () => {
+    const song = item({ title: "From the cards", householdId: null });
+    expect(leaving([song], [down(song.id, 1)])).toEqual([song.id]);
   });
 
   it("only touches what is still waiting in the app", () => {
     const statuses = QUEUE_STATUSES.map((status) => item({ title: `Song ${status}`, status }));
-    const votes = statuses.flatMap((s) => many(down, s.id, 3));
-    expect(votedDown(statuses, votes, 3)).toEqual([statuses.find((s) => s.status === "queued")!.id]);
+    const votes = statuses.map((s) => down(s.id, 1));
+    expect(leaving(statuses, votes)).toEqual([statuses.find((s) => s.status === "queued")!.id]);
   });
 
   it("ignores skip votes", () => {
     const song = item({ title: "Song" });
-    expect(votedDown([song], many(skip, song.id, 5), 3)).toEqual([]);
+    expect(leaving([song], many(skip, song.id, 5))).toEqual([]);
+  });
+});
+
+describe("leavingAt", () => {
+  const at0 = (song: QueueItem) => [up(song.id, 1), down(song.id, 2)];
+
+  it("takes leaving songs off when a request comes on", () => {
+    const going = item({ title: "Macarena" });
+    const next = item({ title: "Valerie", status: "cued" });
+    expect(leavingAt({ start: next.id, create: null }, [going, next], at0(going))).toEqual([going.id]);
   });
 
-  it("treats a threshold below one as one, so no song goes on zero votes", () => {
-    const song = item({ title: "Song" });
-    expect(votedDown([song], [], 0)).toEqual([]);
-    expect(votedDown([song], [down(song.id, 1)], 0)).toEqual([song.id]);
+  it("takes them off when the DJ's own choice comes on", () => {
+    const going = item({ title: "Macarena" });
+    expect(leavingAt({ start: null, create: { title: "Own", artist: null } }, [going], at0(going))).toEqual([
+      going.id,
+    ]);
+  });
+
+  it("keeps them while the same song plays on, or the room is quiet", () => {
+    const going = item({ title: "Macarena" });
+    expect(leavingAt({ start: null, create: null }, [going], at0(going))).toEqual([]);
+  });
+
+  it("never takes off the song that has just come on", () => {
+    const going = item({ title: "Macarena" });
+    expect(leavingAt({ start: going.id, create: null }, [going], at0(going))).toEqual([]);
+  });
+
+  it("keeps a song voted back up in time", () => {
+    const saved = item({ title: "Macarena" });
+    const votes = [...at0(saved), up(saved.id, 3)];
+    expect(leavingAt({ start: null, create: { title: "Own", artist: null } }, [saved], votes)).toEqual([]);
   });
 });
 
@@ -309,65 +348,86 @@ describe("shouldSkip", () => {
   });
 });
 
+describe("canSkip", () => {
+  it("opens once djay holds the next request", () => {
+    expect(canSkip([{ status: "playing" }, { status: "cued" }])).toBe(true);
+  });
+
+  it("stays shut while the next song is only waiting in the app", () => {
+    expect(canSkip([{ status: "playing" }, { status: "queued" }, { status: "queued" }])).toBe(false);
+  });
+
+  it("stays shut with nothing lined up at all", () => {
+    expect(canSkip([{ status: "playing" }])).toBe(false);
+    expect(canSkip([])).toBe(false);
+  });
+
+  it("is not opened by songs that are over", () => {
+    expect(
+      canSkip([{ status: "playing" }, { status: "played" }, { status: "skipped" }, { status: "unavailable" }]),
+    ).toBe(false);
+  });
+});
+
 describe("nextToCue", () => {
   it("hands djay the top of the list", () => {
     const a = item({ title: "A", createdAt: minutes(0) });
     const b = item({ title: "B", createdAt: minutes(1) });
-    expect(nextToCue([a, b], [up(b.id, 1)], 5)?.id).toBe(b.id);
+    expect(nextToCue([a, b], [up(b.id, 1)])?.id).toBe(b.id);
   });
 
   it("waits while djay is already holding enough", () => {
     const held = Array.from({ length: CUE_DEPTH }, (_, i) => item({ title: `Held ${i}`, status: "cued" }));
     const waiting = item({ title: "Waiting" });
-    expect(nextToCue([...held, waiting], [], 5)).toBeNull();
+    expect(nextToCue([...held, waiting], [])).toBeNull();
   });
 
   it("moves on past a song djay could not be given", () => {
     const failed = item({ title: "Obscure B-side", status: "unavailable" });
     const waiting = item({ title: "Waiting" });
-    expect(nextToCue([failed, waiting], [], 5)?.id).toBe(waiting.id);
+    expect(nextToCue([failed, waiting], [])?.id).toBe(waiting.id);
   });
 
-  it("passes over a song the floor has voted off, before anything has recorded it", () => {
-    const off = item({ title: "Voted off", createdAt: minutes(0) });
+  it("passes over a song on its way off the list, so its fans can still save it", () => {
+    const off = item({ title: "Leaving", createdAt: minutes(0) });
     const next = item({ title: "Next", createdAt: minutes(1) });
-    // Alone, the voted-off song would be cued as the only thing waiting.
-    expect(nextToCue([off, next], many(down, off.id, 2), 2)?.id).toBe(next.id);
-    expect(nextToCue([off], many(down, off.id, 2), 2)).toBeNull();
+    // Alone, the leaving song would be cued as the only thing waiting.
+    expect(nextToCue([off, next], many(down, off.id, 2))?.id).toBe(next.id);
+    expect(nextToCue([off], many(down, off.id, 2))).toBeNull();
   });
 
   it("has nothing to cue when nothing is waiting", () => {
-    expect(nextToCue([item({ title: "On", status: "playing" })], [], 5)).toBeNull();
+    expect(nextToCue([item({ title: "On", status: "playing" })], [])).toBeNull();
   });
 
   it("hands djay a second request while it holds one", () => {
     expect(CUE_DEPTH).toBe(2);
     const held = item({ title: "Held", status: "cued", cuedAt: minutes(0) });
     const waiting = item({ title: "Waiting" });
-    expect(nextToCue([held, waiting], [], 5)?.id).toBe(waiting.id);
+    expect(nextToCue([held, waiting], [])?.id).toBe(waiting.id);
   });
 });
 
 describe("needsFallback", () => {
   it("wants a reply-card song when nothing is waiting and djay has room", () => {
-    expect(needsFallback([item({ title: "On", status: "playing" })], [], 5)).toBe(true);
-    expect(needsFallback([item({ title: "Held", status: "cued", cuedAt: minutes(0) })], [], 5)).toBe(true);
+    expect(needsFallback([item({ title: "On", status: "playing" })], [])).toBe(true);
+    expect(needsFallback([item({ title: "Held", status: "cued", cuedAt: minutes(0) })], [])).toBe(true);
   });
 
   it("leaves it while a guest's request is waiting", () => {
-    expect(needsFallback([item({ title: "Waiting" })], [], 5)).toBe(false);
+    expect(needsFallback([item({ title: "Waiting" })], [])).toBe(false);
   });
 
-  it("counts a waiting song the floor has voted off as nothing waiting", () => {
-    const off = item({ title: "Voted off" });
-    expect(needsFallback([off], many(down, off.id, 2), 2)).toBe(true);
+  it("counts a song on its way off the list as nothing waiting", () => {
+    const off = item({ title: "Leaving" });
+    expect(needsFallback([off], many(down, off.id, 2))).toBe(true);
   });
 
   it("leaves it while djay holds as many as it takes", () => {
     const held = Array.from({ length: CUE_DEPTH }, (_, i) =>
       item({ title: `Held ${i}`, status: "cued", cuedAt: minutes(i) }),
     );
-    expect(needsFallback(held, [], 5)).toBe(false);
+    expect(needsFallback(held, [])).toBe(false);
   });
 });
 

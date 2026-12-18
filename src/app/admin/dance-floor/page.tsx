@@ -18,7 +18,7 @@ import {
 } from "@/lib/dj-floor";
 import { parseAutoExcluded, parseBackdropChoice } from "@/lib/dj-backdrops";
 import { effectLabel, pressState } from "@/lib/dj-effects";
-import { tally, upcoming } from "@/lib/dj-queue";
+import { canSkip, leaving, tally, upcoming } from "@/lib/dj-queue";
 import { requestOrigin } from "@/lib/request-origin";
 import { describeSong } from "@/lib/songs";
 import {
@@ -96,6 +96,9 @@ export default async function DanceFloorAdminPage() {
     .filter((item) => item.status === "cued")
     .sort((a, b) => (a.cuedAt?.getTime() ?? 0) - (b.cuedAt?.getTime() ?? 0) || a.id - b.id);
   const waiting = upcoming(items, votes);
+  const skipOpen = canSkip(items);
+  // Voted down to 0: off the list when the next song starts.
+  const going = new Set(leaving(items, votes));
 
   const bridge = bridgeHealth(floor);
   const now = new Date();
@@ -212,12 +215,21 @@ export default async function DanceFloorAdminPage() {
                     {who(playing)} ·{" "}
                     <span className="figures">{skipVotes.get(playing.id) ?? 0}</span> of{" "}
                     <span className="figures">{floor.skipVotesNeeded}</span> votes to skip
-                    {playing.skipRequested && <span className="text-madder"> · skipping</span>}
+                    {playing.skipRequested && (
+                      <span className="text-madder">
+                        {skipOpen ? " · skipping" : " · skipping once djay has the next song"}
+                      </span>
+                    )}
                   </p>
+                  {!skipOpen && !playing.skipRequested && (
+                    <p className="mt-1 text-xs text-ink-faint">
+                      Skipping opens once djay has the next song lined up.
+                    </p>
+                  )}
                 </div>
               </div>
               <div className="flex flex-wrap gap-2">
-                <ActButton kind="skip" itemId={playing.id} variant="danger">
+                <ActButton kind="skip" itemId={playing.id} variant="danger" disabled={!skipOpen}>
                   Skip it
                 </ActButton>
                 <ActButton kind="nothingOn">Nothing is on</ActButton>
@@ -343,7 +355,15 @@ export default async function DanceFloorAdminPage() {
                       <td className="px-4 py-2.5 text-ink">
                         <div className="flex items-center gap-3">
                           <Cover url={item.coverUrl} className="size-8" />
-                          <span>{describeSong(item)}</span>
+                          <span>
+                            {describeSong(item)}
+                            {going.has(item.id) && (
+                              <>
+                                {" "}
+                                <Chip tone="madder">off at the next song</Chip>
+                              </>
+                            )}
+                          </span>
                         </div>
                       </td>
                       <td className="px-4 py-2.5 text-ink-soft">{who(item)}</td>
