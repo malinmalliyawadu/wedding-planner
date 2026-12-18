@@ -2,6 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { Duogram } from "@/components/duogram";
+import "./wall.css";
 
 export type WallPhoto = {
   id: number;
@@ -11,6 +13,8 @@ export type WallPhoto = {
 
 const HOLD_MS = 7000;
 const POLL_MS = 20000;
+/** How long the pointer may sit still before it is hidden from the projection. */
+const IDLE_MS = 2500;
 
 /**
  * The photo wall, for a projector in the marquee.
@@ -23,12 +27,23 @@ const POLL_MS = 20000;
  * kept pointing at the same *photograph* rather than the same slot -
  * otherwise every upload would yank the wall back to something the room
  * has already seen.
+ *
+ * Type is sized in vw: this is read from across a marquee, and the
+ * planner's 11px eyebrow and 14px hint were illegible on it.
  */
-export function WallView({ photos }: { photos: WallPhoto[] }) {
+export function WallView({
+  photos,
+  couple,
+  danceQr,
+}: {
+  photos: WallPhoto[];
+  couple: { a: string; b: string };
+  /** The dance floor's venue QR code as SVG markup, when it is open. */
+  danceQr: string | null;
+}) {
   const router = useRouter();
-  const [currentId, setCurrentId] = useState<number | null>(
-    photos[0]?.id ?? null,
-  );
+  const [currentId, setCurrentId] = useState<number | null>(photos[0]?.id ?? null);
+  const idle = useIdle(IDLE_MS);
 
   /*
    * Derived, not stored. If the photograph on screen has just been
@@ -60,62 +75,107 @@ export function WallView({ photos }: { photos: WallPhoto[] }) {
 
   if (photos.length === 0 || !current) {
     return (
-      <div className="grid min-h-dvh place-items-center bg-spine px-8 text-center">
-        <div>
-          <p className="eyebrow text-spine-ink-soft">The shared album</p>
-          <p className="mt-4 font-display text-3xl text-spine-ink">
-            Waiting for the first photograph
+      <div className="wall grid place-items-center px-[6vw] text-center" data-idle={idle ? "" : undefined}>
+        <div className="flex flex-col items-center">
+          <Duogram a={couple.a} b={couple.b} size="display" />
+          <h1 className="mt-[3vh] font-display text-[clamp(2.5rem,6vw,6rem)] leading-tight tracking-wide">
+            {couple.a} <span className="text-(--champagne)">&amp;</span> {couple.b}
+          </h1>
+          <p className="mt-[2vh] text-[clamp(1.25rem,2.4vw,2.5rem)] text-(--moon-soft)">
+            Photographs from tonight will appear here.
           </p>
-          <p className="mt-3 text-sm text-spine-ink-soft">
-            Guests can add theirs from the QR code on the table.
+          <p className="mt-[1vh] text-[clamp(1rem,1.8vw,1.875rem)] text-(--moon-soft)">
+            Add yours from the link in your invitation.
           </p>
+          {danceQr && (
+            <figure className="mt-[5vh] flex items-center gap-[2vw] text-left">
+              <span
+                aria-hidden
+                className="block size-[clamp(7rem,14vw,14rem)] overflow-hidden rounded-[1vw] [&>svg]:size-full"
+                // Markup from the qrcode package, built on the server from
+                // our own URL: nothing a guest wrote is in it.
+                dangerouslySetInnerHTML={{ __html: danceQr }}
+              />
+              <figcaption className="max-w-[30vw]">
+                <span className="block font-display text-[clamp(1.5rem,3vw,3rem)] leading-tight text-(--champagne)">
+                  Choose the next song
+                </span>
+                <span className="mt-[1vh] block text-[clamp(1rem,1.6vw,1.75rem)] text-(--moon-soft)">
+                  Scan to ask for one and vote on what plays.
+                </span>
+              </figcaption>
+            </figure>
+          )}
         </div>
       </div>
     );
   }
 
-  return (
-    <div className="relative min-h-dvh overflow-hidden bg-spine">
-      {/*
-       * Every photograph stays mounted and is cross-faded by opacity.
-       * Swapping the src instead would show a blank frame while the next
-       * image decodes, which on a projector reads as a fault.
-       */}
-      {photos.map((photo, at) => (
-        <div
-          key={photo.id}
-          className="absolute inset-0 transition-opacity duration-[1200ms] ease-out"
-          style={{ opacity: at === index ? 1 : 0 }}
-          aria-hidden={at !== index}
-        >
-          {/* A plain <img>: next/image cannot reach a private route. See servePhoto. */}
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={`/admin/photos/${photo.id}/image`}
-            alt={photo.caption ?? "A photograph from the day"}
-            decoding="async"
-            // The next one up is worth having decoded already.
-            fetchPriority={Math.abs(at - index) <= 1 ? "high" : "low"}
-            className="absolute inset-0 size-full object-contain"
-          />
-        </div>
-      ))}
+  /*
+   * Only the photograph on screen and its neighbours are mounted: the one
+   * before, still fading out, and the one after, decoding ready to come
+   * in. Mounting all of them - up to 120 full-size images - was a lot of
+   * memory for a laptop that has to run all night.
+   */
+  const mounted = new Set([
+    index,
+    (index + 1) % photos.length,
+    (index - 1 + photos.length) % photos.length,
+  ]);
 
-      {(current.caption || current.uploaderName) && (
-        <p className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-spine via-spine/80 to-transparent px-10 pt-16 pb-8 text-center text-lg text-spine-ink">
-          {current.caption}
-          {current.caption && current.uploaderName && (
-            <span className="text-spine-ink-soft"> - </span>
-          )}
-          {current.uploaderName && (
-            <span className="text-spine-ink-soft">{current.uploaderName}</span>
-          )}
-        </p>
+  return (
+    <div className="wall relative overflow-hidden bg-black" data-idle={idle ? "" : undefined}>
+      {photos.map((photo, at) =>
+        mounted.has(at) ? (
+          <div
+            key={photo.id}
+            className="absolute inset-0 transition-opacity duration-[1200ms] ease-out"
+            style={{ opacity: at === index ? 1 : 0 }}
+            aria-hidden={at !== index}
+          >
+            {/* A plain <img>: next/image cannot reach a private route. See servePhoto. */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={`/admin/photos/${photo.id}/image`}
+              alt={photo.caption ?? "A photograph from the day"}
+              decoding="async"
+              fetchPriority={at === index ? "high" : "low"}
+              className="absolute inset-0 size-full object-contain"
+            />
+          </div>
+        ) : null,
       )}
 
-      <p className="figures absolute top-6 right-8 text-xs text-spine-ink-soft/70">
-        {index + 1} / {photos.length}
-      </p>
+      {(current.caption || current.uploaderName) && (
+        <p className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/50 to-transparent px-[5vw] pt-[10vh] pb-[5vh] text-center text-[clamp(1.25rem,2.2vw,2.5rem)] leading-snug text-pretty">
+          {current.caption}
+          {current.caption && current.uploaderName && (
+            <span className="text-(--moon-soft)"> - </span>
+          )}
+          {current.uploaderName && <span className="text-(--moon-soft)">{current.uploaderName}</span>}
+        </p>
+      )}
     </div>
   );
+}
+
+/** True once the pointer has sat still for `ms`; any movement clears it. */
+function useIdle(ms: number): boolean {
+  const [idle, setIdle] = useState(false);
+  useEffect(() => {
+    let timer = setTimeout(() => setIdle(true), ms);
+    const wake = () => {
+      setIdle(false);
+      clearTimeout(timer);
+      timer = setTimeout(() => setIdle(true), ms);
+    };
+    window.addEventListener("pointermove", wake);
+    window.addEventListener("keydown", wake);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("pointermove", wake);
+      window.removeEventListener("keydown", wake);
+    };
+  }, [ms]);
+  return idle;
 }

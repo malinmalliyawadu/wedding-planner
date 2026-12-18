@@ -12,8 +12,11 @@ export function Duogram({
   b: string;
   /** "light" for dark surfaces (sidebar), "dark" for paper surfaces. */
   tone?: "light" | "dark";
-  /** "sm" for the phone header, where the mark sits beside the names. */
-  size?: "sm" | "lg";
+  /**
+   * "sm" for the phone header, where the mark sits beside the names;
+   * "display" for the wall, where it is read from across a marquee.
+   */
+  size?: "sm" | "lg" | "display";
 }) {
   const initialA = (a[0] ?? "A").toUpperCase();
   const initialB = (b[0] ?? "B").toUpperCase();
@@ -25,7 +28,11 @@ export function Duogram({
     <span
       aria-hidden
       className={`relative inline-block font-display leading-none select-none ${
-        size === "sm" ? "text-2xl" : "text-[2.75rem]"
+        size === "sm"
+          ? "text-2xl"
+          : size === "display"
+            ? "text-[clamp(4rem,10vw,10rem)]"
+            : "text-[2.75rem]"
       }`}
     >
       <span className={colorA}>{initialA}</span>
