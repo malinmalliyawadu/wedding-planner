@@ -1637,23 +1637,34 @@ same room at the same hour.
   another edit's timings are worse than no words. A failed lookup is a
   503 and the screen asks again; a missing song is cached as missing.
   Asked as soon as a deck loads a song, so they are there when it starts.
-- **The backdrop is one of sixteen, chosen in the planner or per song.**
+- **The backdrop is one of thirty-three, chosen in the planner or per song.**
   `src/lib/dj-backdrops.ts` (pure, tested) names them: the dance
-  floor's starfield, the photo wall (below), and fourteen React Bits
-  backgrounds drawn in the room's four lights (`backdrop.tsx`). Lively: Rings (MagicRings),
-  Tunnel (LightTunnel), Lightfall, Bars (SlicedWaves), Grid
-  (RippleGrid), Ferrofluid and Heatwave. Calm: Ribbons (FloatingLines),
-  Silk (Threads), Contours (Topography), Waveform (WebThreads), Fibres
-  (GhostFibers), Satin (GradientWaves) and Chrome (LiquidChrome). The
-  first five were picked from thirteen tried behind a real sung line;
-  the rest (Pillar, Plasma, Spiral, Burst, Veil, Aurora, Particles) put
-  something bright straight behind the words, muddied the palette or
-  duplicated the starfield. The other nine came from a second round,
-  tried the same way, and ParticleRays was tried and dropped: a shaft
-  of light from the top has nothing to do with music, and every way of
-  moving it to the beat read as flashing. Heatwave and Satin are the
-  two bright ones and are dimmed (`opacity`, `brightness`) so the faded
-  lines either side of the sung one still read. `dj_floor.screen_backdrop` holds
+  floor's starfield, the photo wall (below), and thirty-one React Bits
+  backgrounds drawn in the room's four lights (`backdrop.tsx`). The first fourteen have
+  names of their own - Lively: Rings (MagicRings), Tunnel (LightTunnel),
+  Lightfall, Bars (SlicedWaves), Grid (RippleGrid), Ferrofluid and
+  Heatwave; Calm: Ribbons (FloatingLines), Threads, Contours
+  (Topography), Waveform (WebThreads), Fibres (GhostFibers), Satin
+  (GradientWaves) and Chrome (LiquidChrome). The third round, asked for
+  by name, keeps React Bits' names: Acid Squares, Grid Scan,
+  Hyperspeed, Lightning, Plasma Wave, Prismatic Burst and Splash (Splash
+  Cursor, with no cursor) are lively; Aurora, Colour Bends, Iridescence,
+  Light Pillar, Liquid Ether, Orb, Prism, Silk, Soft Aurora and Waves
+  calm. The first five were picked from thirteen tried behind a real
+  sung line, and the second nine the same way; Pillar, Plasma, Burst and
+  Aurora were dropped then for putting something bright straight behind
+  the words, and came back in the third round set *off* the words
+  instead: the pillar at the right edge (`offsetX`, a prop of ours),
+  the aurora's curtain in the top third, the burst's dark centre widened,
+  the plasma's white core off. Spiral, Veil and Particles stay out, and
+  so does ParticleRays: a shaft of light from the top has nothing to do
+  with music, and every way of moving it to the beat read as flashing. Several are dimmed (`opacity`, `brightness`, `intensity`) so
+  the faded lines either side of the sung one still read, and Lightning
+  and Orb frame the words rather than cross them - two bolts either
+  side, a ring larger than the screen. Hyperspeed and Colour Bends are
+  three.js, the only backdrops that are. Threads was called Silk until
+  React Bits' Silk took the name; migration 0025 moved a stored choice
+  across. `dj_floor.screen_backdrop` holds
   the couple's choice from `/admin/dance-floor`, as text read through
   `parseBackdropChoice`, so retiring one needs no migration. It reaches
   the projector on the clock's answer (`/wall/screen/decks`) every two
@@ -1689,17 +1700,40 @@ same room at the same hour.
   behind the words) and the rows slide after it as they would after
   the pointer; it lights a photograph rather than brightening the
   picture, and only once a phrase.
+- **The couple choose what Auto chooses from**: a tick per backdrop
+  under the picker, grouped as Auto groups them. Stored as the ones
+  left *out* (`dj_floor.screen_auto_excluded`, `parseAutoExcluded`), so
+  a backdrop added later joins Auto without anyone opening the planner,
+  and one since retired is never matched. Leaving one out is about Auto
+  only - it can still be chosen by hand. If every backdrop a song's
+  tempo suits is left out, Auto picks from the rest rather than
+  repeating one all night; with the starfield left out, the backdrop
+  already up stays up between songs; and the planner will not let the
+  last one go (`autoPool` uses them all should a stored list say so
+  anyway). The photo wall is held back from a small album whether it
+  is ticked or not. Leaving out the backdrop on screen replaces it at once, not
+  at the next song. Ticks send the whole list, so two quick taps cannot
+  toggle against each other.
 - **`src/components/react-bits/` is where the registry installs**
   (`components.json`; `npx shadcn@latest add @react-bits/<Name>-TS-TW`,
   or the shadcn MCP server in `.mcp.json`). Each is upstream with two
   changes, kept small so it can be compared: the settings ref is
   assigned after commit rather than during render, as React 19's rules
-  want, and a `drive` prop. LiquidChrome has a third: upstream ripples
-  on a click even with `interactive` off, and a projector wants
-  neither. GridMotion has two more: a `mouseInteraction` switch, since
-  upstream always follows the pointer, and rows as long as their share
-  of the items, since upstream fills a row to the screen's width and
-  never shows the rest of a long list.
+  want, and a `drive` prop. Commit ddd628f has the third round exactly
+  as the registry served it, so its changes read as a diff. A few have
+  one more, each commented where it is: LiquidChrome and GridScan fire
+  their click effect even with interaction off, and no longer do;
+  PrismaticBurst's `hover` followed the pointer regardless; LiquidEther
+  and SplashCursor had no switch for the pointer at all and now have
+  one (`mouseInteraction`, `pointerInteraction`), and with it off the
+  music is the hand that stirs them; Orb's hover glow has no switch
+  either, so `hoverIntensity={0}` is what turns it off. SplashCursor
+  is a full-page overlay upstream: it is passed `contained` and
+  `zIndex={0}`, or it would sit over the words. GridMotion has two
+  more: a `mouseInteraction` switch, since upstream always follows the
+  pointer, and rows as long as their share of the items, since upstream
+  fills a row to the screen's width and never shows the rest of a long
+  list.
 - **The music drives the backdrop through a ref** (`MusicDrive`,
   `music-drive.ts`), written every frame from the on-air deck: `level`
   from the averaged loudness (`deckLevel`; djay sends dBFS, -300 for
@@ -1776,7 +1810,7 @@ same room at the same hour.
   delay the frame naming the drop arrives before its bar is drawn, and
   then the drop's bar is known exactly: while `asHeard` is still
   drawing the build, `segmentBar` is where it ends.
-- **The second round never brightens with the music**, after the
+- **The second and third rounds never brighten with the music**, after the
   couple found a beat-driven pulse of light too much. They take
   `drivePace`, a shape that follows the level (the bars heave, the
   ferrofluid's spikes rise - `level` is already a needle, so the
@@ -1837,8 +1871,6 @@ same room at the same hour.
   There is no switch to turn it off. Titles and artists on the screen
   are masked the same way (`songAsShown`, shared with the dance floor), at drawing only: the lyrics
   lookup, `screenSongKey` and request matching use what djay said.
-
-## Milestones
 
 ## Milestones
 

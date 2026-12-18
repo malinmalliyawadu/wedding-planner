@@ -2,21 +2,38 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Galaxy } from "@/app/(public)/_dance-floor/galaxy";
+import AcidSquares from "@/components/react-bits/AcidSquares";
+import Aurora from "@/components/react-bits/Aurora";
+import ColorBends from "@/components/react-bits/ColorBends";
 import Ferrofluid from "@/components/react-bits/Ferrofluid";
 import FloatingLines from "@/components/react-bits/FloatingLines";
 import GhostFibers from "@/components/react-bits/GhostFibers";
 import GradientWaves from "@/components/react-bits/GradientWaves";
 import GridMotion from "@/components/react-bits/GridMotion";
+import GridScan from "@/components/react-bits/GridScan";
 import Heatwave from "@/components/react-bits/Heatwave";
+import Hyperspeed from "@/components/react-bits/Hyperspeed";
+import Iridescence from "@/components/react-bits/Iridescence";
 import Lightfall from "@/components/react-bits/Lightfall";
+import Lightning from "@/components/react-bits/Lightning";
+import LightPillar from "@/components/react-bits/LightPillar";
 import LightTunnel from "@/components/react-bits/LightTunnel";
 import LiquidChrome from "@/components/react-bits/LiquidChrome";
+import LiquidEther from "@/components/react-bits/LiquidEther";
 import MagicRings from "@/components/react-bits/MagicRings";
+import Orb from "@/components/react-bits/Orb";
+import PlasmaWave from "@/components/react-bits/PlasmaWave";
+import Prism from "@/components/react-bits/Prism";
+import PrismaticBurst from "@/components/react-bits/PrismaticBurst";
 import type { MusicDriveRef } from "@/components/react-bits/music-drive";
 import RippleGrid from "@/components/react-bits/RippleGrid";
+import Silk from "@/components/react-bits/Silk";
 import SlicedWaves from "@/components/react-bits/SlicedWaves";
+import SoftAurora from "@/components/react-bits/SoftAurora";
+import SplashCursor from "@/components/react-bits/SplashCursor";
 import Threads from "@/components/react-bits/Threads";
 import Topography from "@/components/react-bits/Topography";
+import Waves from "@/components/react-bits/Waves";
 import WebThreads from "@/components/react-bits/WebThreads";
 import type { Backdrop as BackdropName } from "@/lib/dj-backdrops";
 
@@ -108,7 +125,7 @@ function Drawing({ backdrop, album, drive }: { backdrop: BackdropName; album: Al
           drive={drive}
         />
       );
-    case "silk":
+    case "threads":
       return <Threads color={LILAC} accentColor={ROSE} enableMouseInteraction={false} drive={drive} />;
     case "bars":
       return (
@@ -193,6 +210,233 @@ function Drawing({ backdrop, album, drive }: { backdrop: BackdropName; album: Al
       return <LiquidChrome color={LILAC} interactive={false} drive={drive} />;
     case "photos":
       return <PhotoWall album={album} drive={drive} />;
+    case "hyperspeed":
+      return (
+        <Hyperspeed
+          tailColors={[ROSE, CHAMPAGNE]}
+          headColors={[MOON, LILAC]}
+          poleColors={[CHAMPAGNE]}
+          roadColor={NIGHT}
+          lineColor={LILAC}
+          background={NIGHT}
+          glow={0.35}
+          reflections={0.25}
+          lightSize={0.8}
+          dust={60}
+          boostFov={110}
+          interactive={false}
+          drive={drive}
+        />
+      );
+    case "colour-bends":
+      return (
+        <ColorBends colors={[ROSE, LILAC, CHAMPAGNE]} intensity={0.6} noise={0.08} mouseInfluence={0} parallax={0} drive={drive} />
+      );
+    case "acid-squares":
+      return (
+        <AcidSquares
+          color={NIGHT}
+          accentColor={ROSE}
+          secondaryColor={LILAC}
+          brightness={0.45}
+          pulseSpacing={6}
+          mouseInteraction={false}
+          pulseOnClick={false}
+          drive={drive}
+        />
+      );
+    case "grid-scan":
+      return (
+        <GridScan
+          linesColor={LILAC}
+          scanColor={CHAMPAGNE}
+          lineThickness={0.5}
+          depthFade={0.85}
+          glow={0.35}
+          clickEffect="scan"
+          interactive={false}
+          enableWebcam={false}
+          enableGyro={false}
+          drive={drive}
+        />
+      );
+    case "prism":
+      return (
+        <Prism
+          animationType="rotate"
+          colors={[LILAC, ROSE, CHAMPAGNE]}
+          glow={0.4}
+          saturation={1}
+          noise={0}
+          interactive={false}
+          drive={drive}
+        />
+      );
+    case "plasma-wave":
+      return (
+        <PlasmaWave
+          colors={[LILAC, ROSE]}
+          brightness={0.3}
+          glow={0.5}
+          core={0}
+          rotationDeg={-8}
+          opacity={0.6}
+          mouseInteraction={false}
+          drive={drive}
+        />
+      );
+    case "prismatic-burst":
+      return (
+        <PrismaticBurst
+          colors={[CHAMPAGNE, ROSE, LILAC]}
+          animationType="rotate3d"
+          intensity={0.85}
+          centerFade={1.6}
+          glow={0}
+          mouseInteraction={false}
+          clickBurst={false}
+          mixBlendMode="none"
+          drive={drive}
+        />
+      );
+    case "silk":
+      return (
+        <Silk
+          color={LILAC}
+          sheenColor={ROSE}
+          depth={1}
+          sheen={0.3}
+          glow={0}
+          mouseInteraction={false}
+          clickRipple={false}
+          style={{ opacity: 0.55 }}
+          drive={drive}
+        />
+      );
+    case "waves":
+      return (
+        <Waves
+          lineColor={LILAC}
+          accentColor={ROSE}
+          backgroundColor="transparent"
+          spacing={14}
+          opacity={0.5}
+          mouseInteraction={false}
+          clickRipple={false}
+          drive={drive}
+        />
+      );
+    case "liquid-ether":
+      return (
+        <LiquidEther
+          colors={[LILAC, ROSE, CHAMPAGNE]}
+          intensity={0.85}
+          mouseInteraction={false}
+          clickBurst={false}
+          drive={drive}
+        />
+      );
+    case "splash":
+      return (
+        <SplashCursor
+          colors={[CHAMPAGNE, ROSE, LILAC]}
+          rainbow={false}
+          intensity={0.8}
+          contained
+          zIndex={0}
+          intro={false}
+          pointerInteraction={false}
+          clickSplash={false}
+          drive={drive}
+        />
+      );
+    case "light-pillar":
+      return (
+        <LightPillar
+          topColor={LILAC}
+          bottomColor={ROSE}
+          intensity={0.7}
+          bloom={0.35}
+          pillarWidth={2.2}
+          pillarRotation={8}
+          offsetX={0.72}
+          mixBlendMode="normal"
+          interactive={false}
+          clickPulse={false}
+          drive={drive}
+        />
+      );
+    case "lightning":
+      return (
+        <Lightning
+          color={LILAC}
+          bolts={2}
+          spread={2.7}
+          glow={0.7}
+          intensity={0.75}
+          flicker={0.4}
+          mouseInteraction={false}
+          clickStrike={false}
+          drive={drive}
+        />
+      );
+    case "orb":
+      return (
+        <Orb
+          colors={[ROSE, LILAC, NIGHT]}
+          backgroundColor={NIGHT}
+          size={1.85}
+          bleed={0.5}
+          opacity={0.8}
+          hoverIntensity={0}
+          rotateOnHover={false}
+          forceHoverState={false}
+          followCursor={false}
+          clickPulse={false}
+          drive={drive}
+        />
+      );
+    case "aurora":
+      return (
+        <Aurora
+          colorStops={[LILAC, ROSE, CHAMPAGNE]}
+          direction="top"
+          height={0.34}
+          layers={2}
+          brightness={1.1}
+          opacity={0.8}
+          mouseInteraction={false}
+          drive={drive}
+        />
+      );
+    case "soft-aurora":
+      return (
+        <SoftAurora
+          color1={LILAC}
+          color2={ROSE}
+          bandHeight={0.84}
+          layerOffset={0.6}
+          spectrum={0}
+          brightness={0.4}
+          enableMouseInteraction={false}
+          clickPulse={false}
+          drive={drive}
+        />
+      );
+    case "iridescence":
+      return (
+        <Iridescence
+          color={LILAC}
+          hueShift={60}
+          saturation={0.5}
+          contrast={1.3}
+          brightness={0.25}
+          speed={0.4}
+          mouseReact={false}
+          clickSwirl={false}
+          drive={drive}
+        />
+      );
   }
 }
 

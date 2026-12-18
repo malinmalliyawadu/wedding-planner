@@ -16,7 +16,14 @@ import { Confirm } from "@/components/confirm";
 import { Slider } from "@/components/slider";
 import { Button, Field, IconButton, inputClass } from "@/components/ui";
 import { idleResult, type ActionResult } from "@/lib/action-result";
-import { BACKDROP_CHOICES, BACKDROP_INFO, type BackdropChoice } from "@/lib/dj-backdrops";
+import {
+  BACKDROPS,
+  BACKDROP_CHOICES,
+  BACKDROP_INFO,
+  MIN_ALBUM_PHOTOS,
+  type Backdrop,
+  type BackdropChoice,
+} from "@/lib/dj-backdrops";
 import { FLOOR_ACCESS, type FloorAccess } from "@/lib/dj-queue";
 import { MOVEMENT_DEFAULT_PERCENT, MOVEMENT_MAX_PERCENT, SOUND_DELAY_MAX_MS, SOUND_DELAY_MIN_MS } from "@/lib/dj-screen";
 import {
@@ -26,6 +33,7 @@ import {
   newShareCode,
   setFloorAccess,
   setOnAir,
+  setAutoExcluded,
   setBeatTest,
   setScreenBackdrop,
   setScreenMovement,
@@ -170,7 +178,8 @@ export function AccessSwitch({ access }: { access: FloorAccess }) {
 
 const AUTO = {
   label: "Auto",
-  description: "A new one each song: calm under a slow song, lively under a fast one, and the starfield between songs.",
+  description:
+    "A new one each song, from those ticked below: calm under a slow song, lively under a fast one, and the starfield between songs.",
 };
 
 /**
@@ -179,10 +188,28 @@ const AUTO = {
  * once - and on Auto it changes with the song. A radio group by the APG
  * pattern, like the access switch: arrows move and choose, Tab leaves.
  */
-export function BackdropPicker({ backdrop }: { backdrop: BackdropChoice }) {
+export function BackdropPicker({
+  backdrop,
+  autoExcluded,
+}: {
+  backdrop: BackdropChoice;
+  autoExcluded: Backdrop[];
+}) {
   const [shown, setShown] = useOptimistic(backdrop);
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const [excluded, setExcluded] = useOptimistic(autoExcluded);
+  const [poolPending, startPoolTransition] = useTransition();
+  const [poolError, setPoolError] = useState<string | null>(null);
+
+  function savePool(next: Backdrop[]) {
+    setPoolError(null);
+    startPoolTransition(async () => {
+      setExcluded(next);
+      const result = await setAutoExcluded(next);
+      if (result.status === "error") setPoolError(result.message);
+    });
+  }
 
   function choose(next: BackdropChoice) {
     if (next === shown) return;
@@ -216,11 +243,12 @@ export function BackdropPicker({ backdrop }: { backdrop: BackdropChoice }) {
         aria-label="Lyrics screen backdrop"
         aria-busy={pending}
         onKeyDown={onKeyDown}
-        className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4"
+        className="grid grid-cols-2 gap-2 lg:grid-cols-4"
       >
         {BACKDROP_CHOICES.map((option) => {
           const checked = option === shown;
           const info = option === "auto" ? AUTO : BACKDROP_INFO[option];
+          const skipped = option !== "auto" && excluded.includes(option);
           return (
             <button
               key={option}
@@ -230,7 +258,9 @@ export function BackdropPicker({ backdrop }: { backdrop: BackdropChoice }) {
               tabIndex={checked ? 0 : -1}
               data-backdrop={option}
               onClick={() => choose(option)}
-              className={`flex flex-col items-start gap-1 rounded-md border px-3.5 py-3 text-left transition-colors duration-150 ${
+              className={`flex min-w-0 flex-col items-start gap-1 rounded-md border px-3 py-2.5 text-left transition-colors duration-150 sm:px-3.5 sm:py-3 ${
+                option === "auto" ? "col-span-2 lg:col-span-1" : ""
+              } ${
                 checked
                   ? "border-brass/50 bg-brass-tint/60"
                   : "border-hairline bg-card hover:border-hairline-strong"
@@ -240,8 +270,123 @@ export function BackdropPicker({ backdrop }: { backdrop: BackdropChoice }) {
                 {info.label}
                 {checked && <Check className="size-4 shrink-0 text-brass" aria-hidden />}
               </span>
-              <span className="text-xs leading-snug text-ink-soft">{info.description}</span>
+              <span
+                className={`text-xs leading-snug text-ink-soft ${option === "auto" ? "" : "line-clamp-4 sm:line-clamp-none"}`}
+              >
+                {info.description}
+              </span>
+              {skipped && <span className="eyebrow mt-auto pt-1 text-[0.625rem] text-ink-faint">Not in Auto</span>}
             </button>
+          );
+        })}
+      </div>
+      {error && (
+        <p role="alert" className="mt-3 text-sm text-madder">
+          {error}
+        </p>
+      )}
+      <AutoPool excluded={excluded} pending={poolPending} error={poolError} onChange={savePool} />
+    </div>
+  );
+}
+
+const MOOD_GROUPS = [
+  { mood: "lively", label: "Fast songs" },
+  { mood: "calm", label: "Slow songs" },
+  { mood: "any", label: "Any song" },
+] as const;
+
+/**
+ * Which backdrops Auto may choose from, grouped the way Auto chooses:
+ * lively ones under fast songs, calm ones under slow songs, and the
+ * starfield and the photo wall under anything. A tick per backdrop
+ * rather than a list of switches, because the question is "which of
+ * these", asked of more than thirty.
+ * The last one ticked cannot be unticked: Auto needs something to show.
+ */
+function AutoPool({
+  excluded,
+  pending,
+  error,
+  onChange,
+}: {
+  excluded: Backdrop[];
+  pending: boolean;
+  error: string | null;
+  onChange: (next: Backdrop[]) => void;
+}) {
+  const included = BACKDROPS.length - excluded.length;
+
+  function toggle(backdrop: Backdrop) {
+    onChange(excluded.includes(backdrop) ? excluded.filter((b) => b !== backdrop) : [...excluded, backdrop]);
+  }
+
+  return (
+    <div className="mt-4 rounded-lg border border-hairline bg-card p-5" aria-busy={pending}>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
+        <div className="min-w-0 max-w-prose">
+          <p id="auto-pool-label" className="text-sm font-medium text-ink">
+            Auto chooses from
+          </p>
+          <p className="mt-1 text-sm text-ink-soft">
+            Untick any you would rather Auto never picked. You can still choose one yourself above. If every one a
+            song&rsquo;s tempo suits is unticked, Auto picks from the rest.
+          </p>
+        </div>
+        <div className="flex items-center gap-3 text-sm">
+          <span className="figures text-ink-soft">
+            {included} of {BACKDROPS.length}
+          </span>
+          <Button size="sm" variant="ghost" disabled={excluded.length === 0} onClick={() => onChange([])}>
+            Tick all
+          </Button>
+        </div>
+      </div>
+      <div className="mt-4 flex flex-col gap-4" role="group" aria-labelledby="auto-pool-label">
+        {MOOD_GROUPS.map(({ mood, label }) => {
+          const members = BACKDROPS.filter((backdrop) => BACKDROP_INFO[backdrop].mood === mood);
+          return (
+            <fieldset key={mood}>
+              <legend className="eyebrow mb-2 text-ink-faint">{label}</legend>
+              <div className="flex flex-wrap gap-2">
+                {members.map((backdrop) => {
+                  const on = !excluded.includes(backdrop);
+                  const last = on && included === 1;
+                  return (
+                    <button
+                      key={backdrop}
+                      type="button"
+                      role="checkbox"
+                      aria-checked={on}
+                      aria-disabled={last || undefined}
+                      title={
+                        last
+                          ? "Auto needs at least one"
+                          : backdrop === "photos"
+                            ? `Only once the album has ${MIN_ALBUM_PHOTOS} photographs`
+                            : undefined
+                      }
+                      onClick={() => !last && toggle(backdrop)}
+                      className={`inline-flex items-center gap-1.5 rounded-full border py-1.5 pr-3 pl-2 text-sm transition-colors duration-150 pointer-coarse:min-h-11 pointer-coarse:text-base ${
+                        on
+                          ? "border-brass/50 bg-brass-tint/60 text-ink"
+                          : "border-hairline bg-card text-ink-faint hover:border-hairline-strong hover:text-ink-soft"
+                      } ${last ? "cursor-not-allowed" : ""}`}
+                    >
+                      <span
+                        aria-hidden
+                        className={`grid size-4 place-items-center rounded-full border transition-colors duration-150 ${
+                          on ? "border-brass bg-brass text-card" : "border-ink-faint/50"
+                        }`}
+                      >
+                        {on && <Check className="size-3" strokeWidth={3} />}
+                      </span>
+                      {BACKDROP_INFO[backdrop].label}
+                    </button>
+                  );
+                })}
+              </div>
+            </fieldset>
           );
         })}
       </div>

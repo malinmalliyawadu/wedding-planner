@@ -1,6 +1,6 @@
 import { requireAdmin } from "@/lib/auth/session";
 import { getFloor } from "@/lib/dj-floor";
-import { parseBackdropChoice } from "@/lib/dj-backdrops";
+import { parseAutoExcluded, parseBackdropChoice } from "@/lib/dj-backdrops";
 import { readRelay, screenRelay } from "@/lib/dj-screen-relay";
 
 export const dynamic = "force-dynamic";
@@ -17,7 +17,7 @@ export const runtime = "nodejs";
  * `dj-screen.ts`), so a screen left open across a deploy reloads itself.
  *
  * And it carries what the couple set for the screen in the planner -
- * the background (`dj-backdrops.ts`), the sound delay, the beat test and
+ * the background and what Auto may choose from (`dj-backdrops.ts`), the sound delay, the beat test and
  * the two dials for how the backdrop moves (`parseScreenSettings` in
  * `dj-screen.ts`) - so a change there reaches
  * the projector at the next question without a stream of its own.
@@ -36,6 +36,7 @@ export async function GET() {
     {
       ...readRelay(screenRelay(), Date.now()),
       backdrop: parseBackdropChoice(floor.screenBackdrop),
+      autoExcluded: parseAutoExcluded(floor.screenAutoExcluded),
       delayMs: floor.screenDelayMs,
       beatTest: floor.screenBeatTest,
       beatPercent: floor.screenBeatPercent,
