@@ -3,6 +3,7 @@ import { db } from "@/db";
 import { tables } from "@/db/schema";
 import { DeleteButton } from "@/components/delete-button";
 import { EmptyState, PageHeader } from "@/components/ui";
+import { SeatingTabs } from "../seating/seating-tabs";
 import { deleteTable } from "./actions";
 import { TableDialog } from "./table-dialog";
 
@@ -20,10 +21,11 @@ export default async function TablesPage() {
   return (
     <>
       <PageHeader
-        eyebrow="The floor plan"
-        title="Tables"
+        eyebrow="Where everyone sits"
+        title="Seating"
         actions={<TableDialog />}
       >
+        <SeatingTabs />
         <p className="mt-3 text-xs text-ink-soft">
           <span className="figures">{list.length}</span> tables ·{" "}
           <span className="figures">{totalSeated}</span> of{" "}
@@ -34,7 +36,7 @@ export default async function TablesPage() {
       {list.length === 0 ? (
         <EmptyState
           title="No tables yet"
-          hint="Set up your tables here; the seating solver (milestone 4) will fill them."
+          hint="Set up your tables here; the seating plan fills them."
           action={<TableDialog />}
         />
       ) : (

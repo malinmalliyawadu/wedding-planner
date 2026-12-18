@@ -8,6 +8,8 @@ import { Button, EmptyState, PageHeader } from "@/components/ui";
 import { formatDateShort, todayNZ } from "@/lib/dates";
 import { formatCentsWhole } from "@/lib/money";
 import { getSettings } from "@/lib/queries";
+import { MoneyGap, OverdueAlert } from "../money-gap";
+import { loadMoneyPicture } from "../money-picture";
 import { compareISO } from "@/lib/projection";
 import { deleteContribution, deletePayment } from "./actions";
 import { ContributionDialog, PaymentDialog } from "./entry-dialogs";
@@ -18,7 +20,7 @@ export const dynamic = "force-dynamic";
 
 export default async function SavingsPage() {
   const today = todayNZ();
-  const [settings, contributionRows, paymentRows, items] = await Promise.all([
+  const [settings, contributionRows, paymentRows, items, money] = await Promise.all([
     getSettings(),
     db.select().from(contributions).orderBy(asc(contributions.date)),
     db.query.payments.findMany({
@@ -33,6 +35,7 @@ export default async function SavingsPage() {
       })
       .from(budgetItems)
       .orderBy(asc(budgetItems.category), asc(budgetItems.name)),
+    loadMoneyPicture(),
   ]);
 
   const addPayment = (
@@ -81,6 +84,9 @@ export default async function SavingsPage() {
           falls due.
         </p>
       </PageHeader>
+
+      <OverdueAlert money={money} />
+      <MoneyGap money={money} on="savings" />
 
       <SavingsClient
         today={today}

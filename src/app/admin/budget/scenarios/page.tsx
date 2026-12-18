@@ -51,10 +51,11 @@ export default async function ScenariosPage({
   );
   const comparison = compareBudgets(budgets);
   const changedLines = comparison.lines.filter((l) => l.differs);
+  const sameLines = comparison.lines.filter((l) => !l.differs);
 
   return (
     <>
-      <PageHeader eyebrow="What it costs" title="Compare scenarios">
+      <PageHeader eyebrow="What it costs" title="Budget">
         <BudgetTabs />
       </PageHeader>
 
@@ -134,9 +135,22 @@ export default async function ScenariosPage({
                 </div>
               </section>
 
-              {/* Line by line. Unchanged lines are dimmed, not hidden: the
-                  point is to see what a scenario leaves alone as well. */}
-              <div className="mt-8 overflow-x-auto rounded-lg border border-hairline bg-card shadow-card">
+              {/* Line by line, and only the lines that differ: those are
+                  what a comparison is for. What every scenario leaves alone
+                  is listed once underneath, with one figure each, since it
+                  is by definition the same figure in every column. */}
+              <p className="mt-8 text-sm text-ink-soft">
+                {changedLines.length === 0 ? (
+                  <>These scenarios cost the same on every line.</>
+                ) : (
+                  <>
+                    <span className="figures text-ink">{changedLines.length}</span> of{" "}
+                    <span className="figures">{comparison.lines.length}</span>{" "}
+                    {comparison.lines.length === 1 ? "line differs" : "lines differ"} between these scenarios.
+                  </>
+                )}
+              </p>
+              <div className="mt-3 overflow-x-auto rounded-lg border border-hairline bg-card shadow-card">
                 <table className="w-full min-w-3xl text-sm">
                   <thead>
                     <tr className="border-b border-hairline text-left">
@@ -159,19 +173,13 @@ export default async function ScenariosPage({
                     </tr>
                   </thead>
                   <tbody>
-                    {comparison.lines.map((line) => (
+                    {changedLines.map((line) => (
                       <tr
                         key={line.itemId}
-                        className={`border-b border-hairline/60 last:border-0 ${
-                          line.differs ? "" : "text-ink-faint"
-                        }`}
+                        className="border-b border-hairline/60 last:border-0"
                       >
                         <td className="px-4 py-2.5">
-                          <span
-                            className={line.differs ? "font-medium" : undefined}
-                          >
-                            {line.name}
-                          </span>
+                          <span className="font-medium">{line.name}</span>
                           <span className="block text-xs text-ink-faint">
                             {line.category}
                           </span>
@@ -223,11 +231,35 @@ export default async function ScenariosPage({
                 </table>
               </div>
 
-              <p className="mt-3 text-xs text-ink-soft">
-                <span className="figures">{changedLines.length}</span> of{" "}
-                <span className="figures">{comparison.lines.length}</span> lines
-                differ between these scenarios.
-              </p>
+              {sameLines.length > 0 && (
+                <details className="group mt-4 rounded-lg border border-hairline bg-card">
+                  <summary className="flex cursor-pointer items-center justify-between gap-4 px-4 py-3 text-sm text-ink-soft hover:text-ink pointer-coarse:min-h-11">
+                    <span>
+                      The same in every scenario:{" "}
+                      <span className="figures">{sameLines.length}</span>{" "}
+                      {sameLines.length === 1 ? "line" : "lines"}
+                    </span>
+                    <span className="figures text-ink">
+                      {formatCentsWhole(sameLines.reduce((sum, l) => sum + l.totalsCents[0], 0))}
+                    </span>
+                  </summary>
+                  <ul className="divide-y divide-hairline/60 border-t border-hairline">
+                    {sameLines.map((line) => (
+                      <li key={line.itemId} className="flex items-baseline justify-between gap-4 px-4 py-2 text-sm">
+                        <span>
+                          {line.name}
+                          <span className="ml-2 text-xs text-ink-faint">{line.category}</span>
+                        </span>
+                        {line.excluded[0] ? (
+                          <span className="text-xs text-madder">Cut in all</span>
+                        ) : (
+                          <span className="figures text-ink-soft">{formatCentsWhole(line.totalsCents[0])}</span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
             </>
           )}
         </>

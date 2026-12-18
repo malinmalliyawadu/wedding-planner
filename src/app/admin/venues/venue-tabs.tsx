@@ -1,7 +1,6 @@
 "use client";
 
-import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { SectionTabs } from "@/components/section-tabs";
 
 /**
  * The two halves of choosing a venue, and they are deliberately separate
@@ -14,28 +13,7 @@ const TABS = [
   { href: "/admin/venues/rank", label: "Rank" },
 ] as const;
 
+/** The guest counts travel between the two views; see `SectionTabs`. */
 export function VenueTabs() {
-  const pathname = usePathname();
-
-  return (
-    <nav aria-label="Venue views" className="mt-4 flex gap-1">
-      {TABS.map((tab) => {
-        const active = pathname === tab.href;
-        return (
-          <Link
-            key={tab.href}
-            href={tab.href}
-            aria-current={active ? "page" : undefined}
-            className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors duration-150 ${
-              active
-                ? "bg-ink text-paper"
-                : "text-ink-soft hover:bg-brass-tint/60 hover:text-ink"
-            }`}
-          >
-            {tab.label}
-          </Link>
-        );
-      })}
-    </nav>
-  );
+  return <SectionTabs label="Venue views" tabs={TABS} keep={["adults", "children"]} />;
 }

@@ -6,6 +6,7 @@ import { ChevronRight, ChevronUp, ExternalLink } from "lucide-react";
 import { DeleteButton } from "@/components/delete-button";
 import { Slider } from "@/components/slider";
 import { Chip } from "@/components/ui";
+import { useUrlCounts } from "@/components/use-url-counts";
 import { formatDateShort } from "@/lib/dates";
 import { formatCents, formatCentsWhole } from "@/lib/money";
 import { formatTime } from "@/lib/run-sheet";
@@ -45,7 +46,7 @@ export function VenueComparison({
   // Venue hunting happens long before the RSVPs land, so the guest list is
   // only the starting point: the whole comparison recomputes as these move,
   // which is how you find out that the barn works at 90 and not at 110.
-  const [counts, setCounts] = useState(guestListCounts);
+  const [counts, setCounts] = useUrlCounts(guestListCounts);
   // Rank first, because "which do we want" is the question you came with
   // and the money is what you check it against. With nothing compared yet
   // every venue is unranked, and the order falls through to cheapest

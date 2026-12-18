@@ -1,5 +1,7 @@
 import { EmptyState, PageHeader } from "@/components/ui";
 import { getSettings } from "@/lib/queries";
+import { MoneyGap } from "../money-gap";
+import { loadMoneyPicture } from "../money-picture";
 import { BudgetModeller } from "./budget-modeller";
 import { BudgetItemDialog } from "./budget-item-dialog";
 import { BudgetTabs } from "./budget-tabs";
@@ -8,12 +10,14 @@ import { countsFromGuestList, loadBudgetItems, loadScenarios } from "./queries";
 export const dynamic = "force-dynamic";
 
 export default async function BudgetPage() {
-  const [settings, items, scenarios, guestListCounts] = await Promise.all([
-    getSettings(),
-    loadBudgetItems(),
-    loadScenarios(),
-    countsFromGuestList(),
-  ]);
+  const [settings, items, scenarios, guestListCounts, money] =
+    await Promise.all([
+      getSettings(),
+      loadBudgetItems(),
+      loadScenarios(),
+      countsFromGuestList(),
+      loadMoneyPicture(),
+    ]);
 
   return (
     <>
@@ -28,13 +32,16 @@ export default async function BudgetPage() {
           action={<BudgetItemDialog />}
         />
       ) : (
-        <BudgetModeller
-          items={items}
-          scenarios={scenarios}
-          guestListCounts={guestListCounts}
-          nameA={settings.partnerAName}
-          nameB={settings.partnerBName}
-        />
+        <>
+          <MoneyGap money={money} on="budget" />
+          <BudgetModeller
+            items={items}
+            scenarios={scenarios}
+            guestListCounts={guestListCounts}
+            nameA={settings.partnerAName}
+            nameB={settings.partnerBName}
+          />
+        </>
       )}
     </>
   );

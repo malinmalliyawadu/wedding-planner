@@ -1,7 +1,7 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useState, useTransition } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Ban, Plus, RotateCcw, Save, Undo2 } from "lucide-react";
 import { Dialog } from "@/components/dialog";
 import { DeleteButton } from "@/components/delete-button";
@@ -9,6 +9,7 @@ import { PriorityBars } from "@/components/priority-bars";
 import { Select } from "@/components/select";
 import { Slider } from "@/components/slider";
 import { Button, Field, inputClass } from "@/components/ui";
+import { useUrlCounts } from "@/components/use-url-counts";
 import {
   computeBudget,
   marginalAdultCents,
@@ -46,9 +47,24 @@ export function BudgetModeller({
   nameB,
 }: Props) {
   const router = useRouter();
-  const [loadedId, setLoadedId] = useState<number | null>(null);
-  const [counts, setCounts] = useState<GuestCounts>(guestListCounts);
-  const [choices, setChoices] = useState<Map<number, ItemChoice>>(new Map());
+  const params = useSearchParams();
+  // `?from=<scenario>&cut=<ids>` is the compromise page's "try cutting
+  // to here": open a scenario (or the plain list) with those lines cut,
+  // unsaved, so the cut can be looked at and kept or thrown away.
+  const [opened] = useState(() => openedFrom(params, scenarios));
+  const [loadedId, setLoadedId] = useState<number | null>(opened.scenarioId);
+  const [counts, setCounts] = useUrlCounts(guestListCounts);
+  const [choices, setChoices] = useState<Map<number, ItemChoice>>(opened.choices);
+
+  useEffect(() => {
+    // Read once; leaving them in the address would re-apply the cut on a
+    // reload after you had changed your mind.
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("cut") && !url.searchParams.has("from")) return;
+    url.searchParams.delete("cut");
+    url.searchParams.delete("from");
+    window.history.replaceState(null, "", url);
+  }, []);
   const [saveOpen, setSaveOpen] = useState(false);
   const [saving, startSaving] = useTransition();
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -59,7 +75,14 @@ export function BudgetModeller({
   );
 
   const loaded = scenarios.find((s) => s.id === loadedId) ?? null;
-  const dirty = loaded !== null && !matchesScenario(loaded, { counts, choices });
+  // Against the plain guest list too: a cut opened from the compromise
+  // page, or a tier picked here, is as unsaved as a change to a scenario.
+  const dirty =
+    loaded !== null
+      ? !matchesScenario(loaded, { counts, choices })
+      : choices.size > 0 ||
+        counts.adults !== guestListCounts.adults ||
+        counts.children !== guestListCounts.children;
 
   function setChoice(itemId: number, patch: Partial<ItemChoice>) {
     setChoices((prev) => {
@@ -142,7 +165,7 @@ export function BudgetModeller({
             value={loadedId === null ? "" : String(loadedId)}
             onChange={(value) => loadScenario(value === "" ? null : Number(value))}
             options={[
-              { value: "", label: "Your guest list, base costs" },
+              { value: "", label: "Your guest list at base costs" },
               ...scenarios.map((s) => ({ value: String(s.id), label: s.name })),
             ]}
           />
@@ -562,4 +585,23 @@ function matchesScenario(scenario: ScenarioRecord, state: ModelState): boolean {
       current.excluded === c.excluded
     );
   });
+}
+
+function openedFrom(
+  params: URLSearchParams,
+  scenarios: ScenarioRecord[],
+): { scenarioId: number | null; choices: Map<number, ItemChoice> } {
+  const scenario = scenarios.find((s) => String(s.id) === params.get("from")) ?? null;
+  const choices = new Map<number, ItemChoice>(
+    scenario?.choices.map((c) => [
+      c.budgetItemId,
+      { itemOptionId: c.itemOptionId, excluded: c.excluded },
+    ]) ?? [],
+  );
+  for (const raw of (params.get("cut") ?? "").split(",")) {
+    if (!/^\d+$/.test(raw)) continue;
+    const id = Number(raw);
+    choices.set(id, { ...(choices.get(id) ?? NO_CHOICE), excluded: true });
+  }
+  return { scenarioId: scenario?.id ?? null, choices };
 }

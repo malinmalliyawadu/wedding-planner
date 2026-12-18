@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { ArrowUpRight } from "lucide-react";
 import { PriorityBars } from "@/components/priority-bars";
 import { EmptyState, PageHeader } from "@/components/ui";
 import {
@@ -5,6 +7,7 @@ import {
   computeBudget,
   cumulativeSavings,
   isContested,
+  type BudgetLine,
   type GuestCounts,
   type ItemChoice,
 } from "@/lib/budget";
@@ -53,18 +56,20 @@ export default async function CompromisePage({
   const withRunning = ordered.map((line, i) => ({
     line,
     cumulativeCents: running[i],
+    tryHref: tryCutHref(ordered.slice(0, i + 1), scenario?.id ?? null, counts),
   }));
 
   const alreadyCut = budget.lines.filter((l) => l.excluded);
 
   return (
     <>
-      <PageHeader eyebrow="What it costs" title="Compromise">
+      <PageHeader eyebrow="What it costs" title="Budget">
         <BudgetTabs />
         <p className="mt-4 max-w-[70ch] text-sm text-ink-soft">
           Every item ranked by how much the two of you want it, least wanted
-          first, and by cost within each rank. The running column is what you
-          would save by cutting everything down to that row.
+          first, and by cost within each rank. The last column is what you
+          would save by cutting everything down to that row; pick a figure to
+          try that cut in the modeller.
         </p>
         {scenarios.length > 0 && (
           <div className="mt-4">
@@ -143,7 +148,7 @@ export default async function CompromisePage({
                 </tr>
               </thead>
               <tbody>
-                {withRunning.map(({ line, cumulativeCents }) => {
+                {withRunning.map(({ line, cumulativeCents, tryHref }) => {
                   const flagged = isContested(line);
                   return (
                     <tr
@@ -188,8 +193,19 @@ export default async function CompromisePage({
                           formatCentsWhole(line.totalCents)
                         )}
                       </td>
-                      <td className="figures px-4 py-2.5 text-right text-xs text-ink-soft">
-                        {line.excluded ? "—" : formatCentsWhole(cumulativeCents)}
+                      <td className="px-4 py-1.5 text-right text-xs">
+                        {line.excluded ? (
+                          <span className="text-ink-faint">-</span>
+                        ) : (
+                          <Link
+                            href={tryHref}
+                            aria-label={`Try cutting everything down to ${line.item.name}, saving ${formatCentsWhole(cumulativeCents)}`}
+                            className="figures inline-flex items-center gap-1 rounded-md px-2 py-1 text-ink-soft underline decoration-hairline-strong underline-offset-4 transition-colors hover:bg-brass-tint/60 hover:text-ink hover:decoration-ink pointer-coarse:min-h-11"
+                          >
+                            {formatCentsWhole(cumulativeCents)}
+                            <ArrowUpRight size={12} aria-hidden />
+                          </Link>
+                        )}
                       </td>
                     </tr>
                   );
@@ -216,4 +232,14 @@ export default async function CompromisePage({
       )}
     </>
   );
+}
+
+/** The modeller, opened on this view's scenario with these lines cut. */
+function tryCutHref(lines: BudgetLine[], scenarioId: number | null, counts: GuestCounts): string {
+  const params = new URLSearchParams();
+  if (scenarioId !== null) params.set("from", String(scenarioId));
+  params.set("adults", String(counts.adults));
+  params.set("children", String(counts.children));
+  params.set("cut", lines.filter((l) => !l.excluded).map((l) => l.item.id).join(","));
+  return `/admin/budget?${params}`;
 }
