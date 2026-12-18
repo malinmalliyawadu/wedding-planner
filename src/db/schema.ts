@@ -630,6 +630,15 @@ export const djFloor = pgTable(
      */
     screenBackdrop: text("screen_backdrop").notNull().default("auto"),
     /**
+     * The backdrops Auto never picks (`parseAutoExcluded`). The ones left
+     * out rather than the ones kept in, so a backdrop added later joins
+     * Auto by itself; text for the same reason as `screen_backdrop`.
+     */
+    screenAutoExcluded: text("screen_auto_excluded")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    /**
      * How much later the room hears the music than djay plays it, in
      * milliseconds, and so how far behind djay the lyrics screen draws
      * the words, the beat and the surges (`SOUND_DELAY_MIN_MS` in

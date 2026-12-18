@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
+import { drivePace, driveSwell, takeKick, type MusicDriveRef } from './music-drive';
 
 type ColorBendsProps = {
   className?: string;
@@ -20,6 +21,8 @@ type ColorBendsProps = {
   iterations?: number;
   intensity?: number;
   bandWidth?: number;
+  /** The music (`music-drive.ts`): the bands bend faster with the level and breathe on the beat, and a kick surges them on. Never brighter. */
+  drive?: MusicDriveRef;
 };
 
 const MAX_COLORS = 8 as const;
@@ -149,7 +152,8 @@ export default function ColorBends({
   noise = 0.15,
   iterations = 1,
   intensity = 1.5,
-  bandWidth = 6
+  bandWidth = 6,
+  drive
 }: ColorBendsProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
@@ -172,10 +176,15 @@ export default function ColorBends({
     iterations,
     intensity,
     bandWidth,
-    transparent
+    transparent,
+    drive
   };
   const settingsRef = useRef(settings);
-  settingsRef.current = settings;
+  // Upstream assigns the ref during render; React 19's rules want it done
+  // after commit. Declared before the drawing effect so it runs first.
+  useEffect(() => {
+    settingsRef.current = settings;
+  });
 
   useEffect(() => {
     const container = containerRef.current!;
@@ -221,7 +230,7 @@ export default function ColorBends({
       alpha: true
     });
     rendererRef.current = renderer;
-    (renderer as any).outputColorSpace = (THREE as any).SRGBColorSpace;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setClearColor(0x000000, initial.transparent ? 0 : 1);
     renderer.domElement.style.width = '100%';
@@ -230,6 +239,7 @@ export default function ColorBends({
     container.appendChild(renderer.domElement);
 
     const clock = new THREE.Clock();
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
     const handleResize = () => {
       const w = container.clientWidth || 1;
@@ -250,6 +260,7 @@ export default function ColorBends({
     }
 
     let elapsed = 0;
+    let surge = 0;
     let visible = true;
     let resumed = false;
 
@@ -259,8 +270,14 @@ export default function ColorBends({
       const delta = clock.getDelta();
       const dt = resumed ? 0 : delta;
       resumed = false;
-      elapsed += dt;
+      // Upstream has no click effect; the kick is a surge of the bending already there.
+      const driven = settingsRef.current.drive?.current;
+      const kick = takeKick(driven);
+      if (kick > 0 && !reduce) surge = Math.min(1.5, surge + kick * 0.6);
+      surge *= Math.exp(-dt / 0.6);
+      elapsed += dt * drivePace(driven) * (1 + surge * 1.5);
       material.uniforms.uTime.value = elapsed;
+      material.uniforms.uScale.value = settingsRef.current.scale * (reduce ? 1 : driveSwell(driven, 0.12));
 
       const deg = (rotationRef.current % 360) + autoRotateRef.current * elapsed;
       const rad = (deg * Math.PI) / 180;

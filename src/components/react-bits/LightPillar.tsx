@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { drivePace, driveSwell, spreadPoint, takeKick, type MusicDriveRef } from './music-drive';
 
 export interface LightPillarProps {
   topColor?: string;
@@ -15,6 +16,8 @@ export interface LightPillarProps {
   pillarWidth?: number;
   pillarHeight?: number;
   pillarRotation?: number;
+  /** Where the pillar stands across the frame: -1 the left edge, 0 the middle (upstream), 1 the right edge. */
+  offsetX?: number;
   twist?: number;
   detail?: number;
   noiseIntensity?: number;
@@ -25,11 +28,14 @@ export interface LightPillarProps {
   resolution?: number;
   lightMode?: boolean;
   paused?: boolean;
+  /** The music (`music-drive.ts`): the pillar turns and flows faster with the level and swells on the beat, and a kick sends the click's pulse along it. Never brighter. */
+  drive?: MusicDriveRef;
   className?: string;
   style?: CSSProperties;
 }
 
 interface Settings {
+  drive?: MusicDriveRef;
   topColor: string;
   bottomColor: string;
   intensity: number;
@@ -42,6 +48,7 @@ interface Settings {
   pillarWidth: number;
   pillarHeight: number;
   pillarRotation: number;
+  offsetX: number;
   twist: number;
   detail: number;
   noiseIntensity: number;
@@ -301,6 +308,7 @@ const LightPillar = ({
   pillarWidth = 3.0,
   pillarHeight = 0.4,
   pillarRotation = 25,
+  offsetX = 0,
   twist = 0.4,
   detail = 4,
   noiseIntensity = 0.5,
@@ -311,6 +319,7 @@ const LightPillar = ({
   resolution,
   lightMode = false,
   paused = false,
+  drive,
   className = '',
   style
 }: LightPillarProps) => {
@@ -319,7 +328,7 @@ const LightPillar = ({
   const wakeRef = useRef<(() => void) | null>(null);
   const settingsRef = useRef<Settings>(null as unknown as Settings);
   const [generation, setGeneration] = useState(0);
-  settingsRef.current = {
+  const settings: Settings = {
     topColor: String(topColor),
     bottomColor: String(bottomColor),
     intensity: Math.max(0, intensity),
@@ -332,6 +341,7 @@ const LightPillar = ({
     pillarWidth: Math.max(0.05, pillarWidth),
     pillarHeight,
     pillarRotation,
+    offsetX: clamp(offsetX, -1, 1),
     twist,
     detail: Math.round(clamp(detail, 1, 6)),
     noiseIntensity: Math.max(0, noiseIntensity),
@@ -339,8 +349,14 @@ const LightPillar = ({
     intro,
     scale: clamp(resolution ?? QUALITY[quality] ?? QUALITY.high, MIN_SCALE, 2),
     lightMode,
-    paused
+    paused,
+    drive
   };
+  // Upstream assigns the ref during render; React 19's rules want it done
+  // after commit. Declared before the drawing effect so it runs first.
+  useEffect(() => {
+    settingsRef.current = settings;
+  });
 
   useEffect(() => {
     const container = containerRef.current;
@@ -424,11 +440,15 @@ const LightPillar = ({
       spin: 0,
       lean: 0,
       shift: 0,
+      /** Whether `shift` has been put at the rest offset yet, which needs the frame's shape. */
+      placed: false,
       governor: 1,
       slow: 0,
-      quick: 0
+      quick: 0,
+      swell: 1
     };
     let raf = 0;
+    let beats = 0;
     let last = 0;
     let visible = true;
 
@@ -450,7 +470,7 @@ const LightPillar = ({
       const rise = easeOut(state.intro);
       const tilt = ((s.pillarRotation + state.lean) * Math.PI) / 180;
       const angle = state.clock * 0.3 + state.spin;
-      const width = s.pillarWidth * (0.3 + 0.7 * grow);
+      const width = s.pillarWidth * (0.3 + 0.7 * grow) * state.swell;
 
       gl.bindVertexArray(vao);
       const m = marchProgram.uniforms;
@@ -532,7 +552,15 @@ const LightPillar = ({
       if (last) tune((now - last) / 1000);
       last = now;
       const running = !s.paused && !reduce && s.rotationSpeed !== 0;
-      if (running) state.clock += dt * 0.96 * s.rotationSpeed;
+      const driven = s.drive?.current;
+      if (running) state.clock += dt * 0.96 * s.rotationSpeed * drivePace(driven);
+      state.swell = reduce ? 1 : driveSwell(driven, 0.15);
+      if (!reduce && takeKick(driven) > 0) {
+        const [px, py] = spreadPoint(++beats);
+        const tilt = ((s.pillarRotation + state.lean) * Math.PI) / 180;
+        pulses.push({ axis: axisAt((0.1 + 0.8 * px) * view.width, (0.1 + 0.8 * py) * view.height, tilt), age: 0 });
+        if (pulses.length > 3) pulses.shift();
+      }
       if (!s.intro || reduce) state.intro = 1;
       else if (state.intro < 1) state.intro = Math.min(1, state.intro + dt / INTRO_SECONDS);
 
@@ -541,7 +569,13 @@ const LightPillar = ({
       const follow = 1 - Math.exp(-dt * 2.4);
       state.spin += (aim * 1.4 - state.spin) * follow;
       state.lean += (aim * 9 - state.lean) * follow;
-      state.shift += (aim * 0.35 * (view.width / view.height) - state.shift) * follow;
+      // The rest position is `offsetX` (a prop of ours; upstream always rests in the middle), and the pointer leans from there.
+      const shiftTo = (s.offsetX + aim * 0.35) * (view.width / view.height);
+      if (!state.placed) {
+        state.shift = shiftTo;
+        state.placed = true;
+      }
+      state.shift += (shiftTo - state.shift) * follow;
       state.touch += ((engaged ? 1 : 0) - state.touch) * (1 - Math.exp(-dt * 3));
 
       for (let i = pulses.length - 1; i >= 0; i--) {

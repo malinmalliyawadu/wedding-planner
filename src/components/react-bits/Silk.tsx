@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, type CSSProperties } from 'react';
+import { drivePace, driveSwell, spreadPoint, takeKick, type MusicDriveRef } from './music-drive';
 
 export interface SilkProps {
   speed?: number;
@@ -23,11 +24,14 @@ export interface SilkProps {
   lightMode?: boolean;
   paused?: boolean;
   dpr?: number;
+  /** The music (`music-drive.ts`): the silk flows faster with the level and its folds lift on the beat, and a kick sends the click's ripple through it. Never brighter. */
+  drive?: MusicDriveRef;
   className?: string;
   style?: CSSProperties;
 }
 
 interface Settings {
+  drive?: MusicDriveRef;
   speed: number;
   scale: number;
   color: string;
@@ -297,14 +301,14 @@ const Silk = ({
   lightMode = false,
   paused = false,
   dpr,
+  drive,
   className = '',
   style
 }: SilkProps) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wakeRef = useRef<(() => void) | null>(null);
-  const settingsRef = useRef<Settings>(null as unknown as Settings);
-  settingsRef.current = {
+  const settings: Settings = {
     speed,
     scale,
     color: String(color),
@@ -324,8 +328,15 @@ const Silk = ({
     fade: clamp(fade, 0, 1),
     lightMode,
     paused,
-    dpr
+    dpr,
+    drive
   };
+  const settingsRef = useRef(settings);
+  // Upstream assigns the ref during render; React 19's rules want it done
+  // after commit. Declared before the drawing effect so it runs first.
+  useEffect(() => {
+    settingsRef.current = settings;
+  });
 
   useEffect(() => {
     const container = containerRef.current;
@@ -400,7 +411,8 @@ const Silk = ({
       dragX: 0,
       dragY: 0,
       lightX: DEFAULT_LIGHT[0],
-      lightY: DEFAULT_LIGHT[1]
+      lightY: DEFAULT_LIGHT[1],
+      beats: 0
     };
     let raf = 0;
     let last = 0;
@@ -412,7 +424,7 @@ const Silk = ({
       gl.uniform1f(uniforms.uScale, s.scale);
       gl.uniform1f(uniforms.uRotation, s.rotation);
       gl.uniform1f(uniforms.uTime, state.flow - INTRO_RUSH * (1 - unfold));
-      gl.uniform1f(uniforms.uWave, s.wave);
+      gl.uniform1f(uniforms.uWave, s.wave * (reduce ? 1 : driveSwell(s.drive?.current, 0.3)));
       gl.uniform1f(uniforms.uRipple, s.ripple);
       gl.uniform1f(uniforms.uFold, 0.25 + 0.75 * unfold);
       gl.uniform2f(uniforms.uShift, shiftX, shiftY);
@@ -478,7 +490,13 @@ const Silk = ({
       const dt = last ? Math.min(0.05, (now - last) / 1000) : 1 / 60;
       last = now;
       const flowing = !s.paused && !reduce && s.speed !== 0;
-      if (flowing) state.flow += dt * 0.1 * s.speed;
+      const driven = s.drive?.current;
+      if (flowing) state.flow += dt * 0.1 * s.speed * drivePace(driven);
+      if (takeKick(driven) > 0 && !reduce) {
+        const [px, py] = spreadPoint(++state.beats);
+        waves.push({ x: 0.1 + 0.8 * px, y: 0.1 + 0.8 * py, age: 0 });
+        if (waves.length > 4) waves.shift();
+      }
       if (!s.intro || reduce) state.intro = 1;
       else if (state.intro < 1) state.intro = Math.min(1, state.intro + dt / INTRO_SECONDS);
 

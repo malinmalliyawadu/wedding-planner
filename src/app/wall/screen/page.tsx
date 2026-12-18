@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { danceDisplay } from "@/app/(public)/_dance-floor/font";
 import { requireAdmin } from "@/lib/auth/session";
-import { parseBackdropChoice } from "@/lib/dj-backdrops";
+import { parseAutoExcluded, parseBackdropChoice } from "@/lib/dj-backdrops";
 import { getFloor } from "@/lib/dj-floor";
 import { getSettings } from "@/lib/queries";
 import { danceQrSvg } from "../dance-qr";
@@ -47,6 +47,7 @@ export default async function LyricsScreenPage() {
         couple={{ a: settings.partnerAName, b: settings.partnerBName }}
         danceQr={danceQr}
         backdrop={parseBackdropChoice(floor.screenBackdrop)}
+        autoExcluded={parseAutoExcluded(floor.screenAutoExcluded)}
       />
     </div>
   );

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, type CSSProperties } from 'react';
+import { drivePace, spreadPoint, takeKick, type MusicDriveRef } from './music-drive';
 
 const MAX_BOLTS = 4;
 const MAX_STRIKES = 4;
@@ -300,6 +301,8 @@ interface LightningProps {
   lightMode?: boolean;
   paused?: boolean;
   dpr?: number;
+  /** The music (`music-drive.ts`): the bolts crawl and flicker faster with the level, and a kick brings down the click's strike. Never brighter. */
+  drive?: MusicDriveRef;
   className?: string;
   style?: CSSProperties;
 }
@@ -377,6 +380,7 @@ const Lightning = ({
   lightMode = false,
   paused = false,
   dpr,
+  drive,
   className = '',
   style
 }: LightningProps) => {
@@ -403,10 +407,15 @@ const Lightning = ({
     opacity,
     lightMode,
     paused,
-    dpr
+    dpr,
+    drive
   };
   const settingsRef = useRef(settings);
-  settingsRef.current = settings;
+  // Upstream assigns the ref during render; React 19's rules want it done
+  // after commit. Declared before the drawing effect so it runs first.
+  useEffect(() => {
+    settingsRef.current = settings;
+  });
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -432,6 +441,7 @@ const Lightning = ({
     const strikeData = new Float32Array(MAX_STRIKES * 4);
     const infoData = new Float32Array(MAX_STRIKES * 4);
     let next = 0;
+    let beats = 0;
     let phase = 0.21;
     let introStart: number | null = settingsRef.current.intro && !reduced ? -1 : null;
     let visible = true;
@@ -532,7 +542,14 @@ const Lightning = ({
       const dt = Math.min(0.05, (now - last) / 1000 || 0);
       last = now;
       if (introStart !== null && introStart < 0) introStart = now;
-      if (!s.paused && !reduced) phase = (phase + (dt * Math.max(0, s.speed)) / 10) % 1;
+      const driven = s.drive?.current;
+      if (!s.paused && !reduced) phase = (phase + (dt * Math.max(0, s.speed) * drivePace(driven)) / 10) % 1;
+      if (!reduced && takeKick(driven) > 0) {
+        // Kept to the two sides, never down the middle where the words are.
+        const [px, py] = spreadPoint(++beats);
+        const across = px < 0.5 ? 0.1 + 0.44 * px : 0.46 + 0.44 * px;
+        strikeAt(across * view.width, (0.1 + 0.8 * py) * view.height, (beats * 37.13) % 100);
+      }
       const steps = Math.max(1, Math.ceil(dt / (1 / 120)));
       const h = dt / steps;
       for (let n = 0; n < steps; n++) {
@@ -583,10 +600,7 @@ const Lightning = ({
       wake();
     };
 
-    const onDown = (event: PointerEvent) => {
-      if (!settingsRef.current.clickStrike || reduced) return;
-      const [x, y, inside] = locate(event);
-      if (!inside) return;
+    const strikeAt = (x: number, y: number, seed: number) => {
       const [ux, uy] = toUv(x, y);
       const radians = (settingsRef.current.angle * Math.PI) / 180;
       const sa = Math.sin(radians);
@@ -598,7 +612,14 @@ const Lightning = ({
       strike.y = uy;
       strike.reach = top - (-sa * ux + ca * uy) + 0.2;
       strike.born = performance.now();
-      strike.seed = Math.random() * 100;
+      strike.seed = seed;
+    };
+
+    const onDown = (event: PointerEvent) => {
+      if (!settingsRef.current.clickStrike || reduced) return;
+      const [x, y, inside] = locate(event);
+      if (!inside) return;
+      strikeAt(x, y, Math.random() * 100);
       wake();
     };
 

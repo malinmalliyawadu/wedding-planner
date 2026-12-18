@@ -4,10 +4,11 @@
  * that the screen (`/wall/screen`) drives from djay's decks.
  *
  * The couple pick one from the planner, or leave it on Auto, which
- * chooses per song: something calm under a slow song, something that
- * moves under a fast one, never the same twice running, and the same
- * song always looking the same way after the same song - so a request
- * played twice in a night is recognisably itself.
+ * chooses per song from the backdrops they have not left out of it:
+ * something calm under a slow song, something that moves under a fast
+ * one, never the same twice running, and the same song always looking the
+ * same way after the same song - so a request played twice in a night is
+ * recognisably itself.
  */
 
 export const BACKDROPS = [
@@ -16,7 +17,7 @@ export const BACKDROPS = [
   "tunnel",
   "lightfall",
   "ribbons",
-  "silk",
+  "threads",
   "bars",
   "grid",
   "contours",
@@ -26,6 +27,23 @@ export const BACKDROPS = [
   "fibres",
   "satin",
   "chrome",
+  "acid-squares",
+  "aurora",
+  "colour-bends",
+  "grid-scan",
+  "hyperspeed",
+  "iridescence",
+  "light-pillar",
+  "lightning",
+  "liquid-ether",
+  "orb",
+  "plasma-wave",
+  "prism",
+  "prismatic-burst",
+  "silk",
+  "soft-aurora",
+  "splash",
+  "waves",
 ] as const;
 export type Backdrop = (typeof BACKDROPS)[number];
 
@@ -64,8 +82,8 @@ export const BACKDROP_INFO: Record<Backdrop, { label: string; mood: Mood; descri
     mood: "calm",
     description: "Ribbons of fine lines drifting in waves, swirling at each phrase.",
   },
-  silk: {
-    label: "Silk",
+  threads: {
+    label: "Threads",
     mood: "calm",
     description: "Silk threads flowing slowly, swelling at each phrase.",
   },
@@ -114,6 +132,91 @@ export const BACKDROP_INFO: Record<Backdrop, { label: string; mood: Mood; descri
     mood: "calm",
     description: "Liquid chrome swirling in a dark pool, a ripple dropping into it at each phrase.",
   },
+  "acid-squares": {
+    label: "Acid Squares",
+    mood: "lively",
+    description: "A floor of glossy tiles rolling like a swell, a ripple running across it at each phrase.",
+  },
+  aurora: {
+    label: "Aurora",
+    mood: "calm",
+    description: "Curtains of light hanging from the top of the screen, rippling faster with the music and surging at each phrase.",
+  },
+  "colour-bends": {
+    label: "Colour Bends",
+    mood: "calm",
+    description: "Soft bands of colour bending through the dark, breathing on the beat and surging on at each phrase.",
+  },
+  "grid-scan": {
+    label: "Grid Scan",
+    mood: "lively",
+    description: "A room ruled in fine lines going back into the dark, a scan of light sweeping through it at each phrase.",
+  },
+  hyperspeed: {
+    label: "Hyperspeed",
+    mood: "lively",
+    description: "Light trails racing down a winding night road, leaping forward at each phrase and easing back over a bar.",
+  },
+  iridescence: {
+    label: "Iridescence",
+    mood: "calm",
+    description: "An oil-slick film of lilac and rose swirling slowly across the screen, stirred into a swirl at each phrase.",
+  },
+  "light-pillar": {
+    label: "Light Pillar",
+    mood: "calm",
+    description: "A slow pillar of light turning at the edge of the screen, a pulse running up it at each phrase.",
+  },
+  lightning: {
+    label: "Lightning",
+    mood: "lively",
+    description: "Two bolts of lightning crackling either side of the words, a strike coming down at each phrase.",
+  },
+  "liquid-ether": {
+    label: "Liquid Ether",
+    mood: "calm",
+    description: "A fluid of light drifting on an unseen hand, a burst rippling through it at each phrase.",
+  },
+  orb: {
+    label: "Orb",
+    mood: "calm",
+    description: "A great glowing orb framing the words, swirling with the music and pulsing at each phrase.",
+  },
+  "plasma-wave": {
+    label: "Plasma Wave",
+    mood: "lively",
+    description: "Two beams of light twisting round each other, bending wider on the beat and bulging at each phrase.",
+  },
+  prism: {
+    label: "Prism",
+    mood: "calm",
+    description: "A glowing prism turning slowly in the dark, breathing on the beat and spinning on at each phrase.",
+  },
+  "prismatic-burst": {
+    label: "Prismatic Burst",
+    mood: "lively",
+    description: "Prismatic rays turning through the dark around a quiet centre, leaning in on the beat and spinning on at each phrase.",
+  },
+  silk: {
+    label: "Silk",
+    mood: "calm",
+    description: "A sheet of silk flowing slowly in the dark, its folds lifting on the beat and a ripple running through it at each phrase.",
+  },
+  "soft-aurora": {
+    label: "Soft Aurora",
+    mood: "calm",
+    description: "A single soft band of light waving across the top of the screen, a pulse running along it at each phrase.",
+  },
+  splash: {
+    label: "Splash",
+    mood: "lively",
+    description: "Ink swirling round the edges of a dark pool, a splash landing in it at each phrase.",
+  },
+  waves: {
+    label: "Waves",
+    mood: "calm",
+    description: "A field of fine lines drifting like a current, heaving on the beat and pushed aside by a ripple at each phrase.",
+  },
 };
 
 /**
@@ -140,17 +243,48 @@ function hash(text: string): number {
   return h >>> 0;
 }
 
-/** The backdrops Auto chooses from for a song at `bpm`; every backdrop when the tempo is not known. */
-export function backdropsFor(bpm: number | null): Backdrop[] {
-  if (bpm === null || !Number.isFinite(bpm) || bpm <= 0) return [...BACKDROPS];
-  const mood: Mood = bpm < CALM_BELOW_BPM ? "calm" : "lively";
-  return BACKDROPS.filter((backdrop) => BACKDROP_INFO[backdrop].mood === mood || BACKDROP_INFO[backdrop].mood === "any");
+/**
+ * What the stored list of backdrops left out of Auto means: the ones it
+ * names that still exist, in the order of `BACKDROPS`. Stored as the ones
+ * left *out* rather than the ones kept in, so a backdrop added later joins
+ * Auto without anyone opening the planner, and one since retired is
+ * simply never matched.
+ */
+export function parseAutoExcluded(value: unknown): Backdrop[] {
+  if (!Array.isArray(value)) return [];
+  return BACKDROPS.filter((backdrop) => value.includes(backdrop));
 }
 
 /**
- * The backdrop to show. A choice other than Auto is shown whatever plays.
+ * The backdrops Auto may choose from: every one the couple have not left
+ * out. Leaving out all of them would leave Auto nothing to show, which the
+ * planner refuses; should a stored list say so anyway, Auto uses them all.
+ */
+export function autoPool(excluded: readonly Backdrop[] = []): Backdrop[] {
+  const pool = BACKDROPS.filter((backdrop) => !excluded.includes(backdrop));
+  return pool.length > 0 ? pool : [...BACKDROPS];
+}
+
+/**
+ * The backdrops Auto chooses from for a song at `bpm`, out of those it is
+ * allowed (`autoPool`); all of those when the tempo is not known, and all
+ * of them too when every backdrop that suits the tempo has been left out -
+ * a backdrop of the wrong mood beats showing the same one all night.
+ */
+export function backdropsFor(bpm: number | null, excluded: readonly Backdrop[] = []): Backdrop[] {
+  const pool = autoPool(excluded);
+  if (bpm === null || !Number.isFinite(bpm) || bpm <= 0) return pool;
+  const mood: Mood = bpm < CALM_BELOW_BPM ? "calm" : "lively";
+  const suited = pool.filter((backdrop) => BACKDROP_INFO[backdrop].mood === mood || BACKDROP_INFO[backdrop].mood === "any");
+  return suited.length > 0 ? suited : pool;
+}
+
+/**
+ * The backdrop to show. A choice other than Auto is shown whatever plays,
+ * left out of Auto or not - leaving one out is about what Auto picks.
  * On Auto, nothing on air is the starfield - the room before the dancing
- * and between songs - and a song gets one of the backdrops its tempo suits,
+ * and between songs - unless it has been left out, when the backdrop
+ * already up stays up. A song gets one of the backdrops its tempo suits,
  * by a hash of its key, passing over the backdrop shown before it so two
  * songs in a row never look alike.
  */
@@ -159,6 +293,7 @@ export function backdropFor({
   songKey,
   bpm,
   previous,
+  excluded = [],
 }: {
   choice: BackdropChoice;
   /** The on-air song's key (`screenSongKey`), or null when nothing is on air. */
@@ -166,10 +301,16 @@ export function backdropFor({
   bpm: number | null;
   /** The backdrop showing until now, or null. */
   previous: Backdrop | null;
+  /** The backdrops the couple left out of Auto (`parseAutoExcluded`). */
+  excluded?: readonly Backdrop[];
 }): Backdrop {
   if (choice !== "auto") return choice;
-  if (songKey === null) return "starfield";
-  const pool = backdropsFor(bpm);
+  if (songKey === null) {
+    const pool = autoPool(excluded);
+    if (pool.includes("starfield")) return "starfield";
+    return previous !== null && pool.includes(previous) ? previous : pool[0];
+  }
+  const pool = backdropsFor(bpm, excluded);
   const fresh = pool.length > 1 ? pool.filter((backdrop) => backdrop !== previous) : pool;
   return fresh[hash(songKey) % fresh.length];
 }

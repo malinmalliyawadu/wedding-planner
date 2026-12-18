@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef } from 'react';
+import { drivePace, driveSwell, spreadPoint, takeKick, type MusicDriveRef } from './music-drive';
 
 export interface IridescenceProps {
   color?: string | [number, number, number];
@@ -23,11 +24,13 @@ export interface IridescenceProps {
   opacity?: number;
   resolution?: number;
   paused?: boolean;
+  /** The music (`music-drive.ts`): the film swirls faster with the level and breathes on the beat, and a kick stirs the click's swirl into it. Never brighter. */
+  drive?: MusicDriveRef;
   className?: string;
   style?: React.CSSProperties;
 }
 
-type Swirl = { x: number; y: number; age: number };
+type Swirl = { x: number; y: number; age: number; strength: number };
 
 const ROOT = 'relative h-full w-full overflow-hidden';
 const CANVAS = 'absolute inset-0 block h-full w-full';
@@ -175,6 +178,7 @@ const Iridescence = ({
   opacity = 1,
   resolution = 1,
   paused = false,
+  drive,
   className = '',
   style
 }: IridescenceProps) => {
@@ -203,10 +207,15 @@ const Iridescence = ({
     fade: clamp(fade, 0, 1),
     opacity: clamp(opacity, 0, 1),
     resolution: clamp(resolution, 0.1, 2),
-    paused
+    paused,
+    drive
   };
   const settingsRef = useRef(settings);
-  settingsRef.current = settings;
+  // Upstream assigns the ref during render; React 19's rules want it done
+  // after commit. Declared before the drawing effect so it runs first.
+  useEffect(() => {
+    settingsRef.current = settings;
+  });
 
   useEffect(() => {
     const root = rootRef.current;
@@ -288,7 +297,8 @@ const Iridescence = ({
       scratch: new Float32Array(0),
       fieldActive: false,
       swirls: [] as Swirl[],
-      seed: 0
+      seed: 0,
+      beats: 0
     };
     const swirlData = new Float32Array(MAX_SWIRLS * 4);
     let raf = 0;
@@ -391,14 +401,14 @@ const Iridescence = ({
         const radius = 0.21 * (1 + 0.4 * swirl.age);
         const ease = Math.exp(-swirl.age * 1.35) - Math.exp(-swirl.age * 10);
         const fade = Math.min(1, (SWIRL_LIFE - swirl.age) / 0.8);
-        swirlData.set([swirl.x, swirl.y, radius, 3 * ease * fade * (0.21 / radius) ** 2], k * 4);
+        swirlData.set([swirl.x, swirl.y, radius, 3 * swirl.strength * ease * fade * (0.21 / radius) ** 2], k * 4);
       });
       gl.uniform2f(uniforms.uResolution, state.width, state.height);
       gl.uniform1f(uniforms.uTime, state.phase);
       gl.uniform3f(uniforms.uColor, state.color[0], state.color[1], state.color[2]);
       gl.uniform2f(uniforms.uMouse, state.mouse[0], state.mouse[1]);
       gl.uniform1f(uniforms.uAmplitude, s.amplitude);
-      gl.uniform1f(uniforms.uScale, s.scale);
+      gl.uniform1f(uniforms.uScale, s.scale * driveSwell(s.drive?.current, 0.08));
       gl.uniform1f(uniforms.uRotation, (s.rotation * Math.PI) / 180);
       gl.uniform1i(uniforms.uDetail, s.detail);
       gl.uniform1f(uniforms.uWarp, s.warp);
@@ -426,7 +436,15 @@ const Iridescence = ({
       const dt = last ? Math.min(0.05, (now - last) / 1000) : 1 / 60;
       last = now;
       const moving = !s.paused && !reduce;
-      if (moving) state.phase += dt * s.speed;
+      const driven = s.drive?.current;
+      if (moving) state.phase += dt * s.speed * drivePace(driven);
+      const kick = takeKick(driven);
+      if (kick > 0 && moving) {
+        const [px, py] = spreadPoint(++state.beats);
+        if (state.swirls.length >= MAX_SWIRLS) state.swirls.shift();
+        const strength = Math.min(1.3, 0.5 + 0.5 * kick);
+        state.swirls.push({ x: 0.1 + 0.8 * px, y: 0.1 + 0.8 * py, age: 0, strength });
+      }
       const target = s.mouseReact && pointer.tracked ? [pointer.x, pointer.y] : [0.5, 0.5];
       const follow = 1 - Math.exp(-dt * 5);
       state.mouse[0] += (target[0] - state.mouse[0]) * follow;
@@ -485,7 +503,7 @@ const Iridescence = ({
         if (state.swirls[0].age < SWIRL_LIFE - 0.4) return;
         state.swirls.shift();
       }
-      state.swirls.push({ x, y, age: 0 });
+      state.swirls.push({ x, y, age: 0, strength: 1 });
       wake();
     };
 

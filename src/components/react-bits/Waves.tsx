@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, type CSSProperties } from 'react';
+import { drivePace, driveSwell, spreadPoint, takeKick, type MusicDriveRef } from './music-drive';
 
 export type WavesLineStyle = 'solid' | 'dashed';
 
@@ -29,11 +30,14 @@ export interface WavesProps {
   lightMode?: boolean;
   paused?: boolean;
   dpr?: number;
+  /** The music (`music-drive.ts`): the lines drift faster with the level and heave on the beat, and a kick sends the click's ripple through them. Never brighter. */
+  drive?: MusicDriveRef;
   className?: string;
   style?: CSSProperties;
 }
 
 type Settings = {
+  drive?: MusicDriveRef;
   lineColor: string;
   accentColor: string;
   lineStyle: number;
@@ -312,6 +316,7 @@ const Waves = ({
   lightMode = false,
   paused = false,
   dpr,
+  drive,
   className = '',
   style
 }: WavesProps) => {
@@ -341,10 +346,15 @@ const Waves = ({
     opacity: clamp(opacity, 0, 1),
     lightMode,
     paused,
-    dpr
+    dpr,
+    drive
   };
   const settingsRef = useRef(settings);
-  settingsRef.current = settings;
+  // Upstream assigns the ref during render; React 19's rules want it done
+  // after commit. Declared before the drawing effect so it runs first.
+  useEffect(() => {
+    settingsRef.current = settings;
+  });
 
   useEffect(() => {
     const container = containerRef.current;
@@ -409,7 +419,7 @@ const Waves = ({
     };
     const pointer = { x: 0, y: 0, sx: 0, sy: 0, vx: 0, vy: 0, inside: false };
     const ripples: Ripple[] = [];
-    const state = { flow: 0, intro: settingsRef.current.intro && !reduce ? 0 : 1 };
+    const state = { flow: 0, intro: settingsRef.current.intro && !reduce ? 0 : 1, beats: 0 };
     let raf = 0;
     let last = 0;
     let visible = true;
@@ -604,7 +614,7 @@ const Waves = ({
       gl.uniform1f(u.uSpacing, s.spacing);
       gl.uniform1f(u.uStep, step);
       gl.uniform2f(u.uStart, -half * s.spacing, -reachV);
-      gl.uniform1f(u.uAmplitude, s.amplitude * swell);
+      gl.uniform1f(u.uAmplitude, s.amplitude * swell * (reduce ? 1 : driveSwell(s.drive?.current, 0.25)));
       gl.uniform2f(u.uFrequency, 0.002 / s.scale, 0.0015 / s.scale);
       gl.uniform2f(u.uDrift, flowTime * 0.025, flowTime * 0.0075);
       gl.uniform1f(u.uTwist, s.twist);
@@ -622,7 +632,9 @@ const Waves = ({
       gl.uniform1f(u.uFlow, (state.flow * 16) % (s.spacing * 2.6));
       gl.uniform3fv(u.uColor, tone);
       gl.uniform3fv(u.uAccent, accent);
-      gl.uniform1f(u.uBase, 0.62);
+      // A pushed line is drawn stronger. With a drive the lines rest at full strength, so a kick's
+      // ripple moves them without lighting them up.
+      gl.uniform1f(u.uBase, s.drive ? 1 : 0.62);
       gl.uniform1f(u.uHeat, limit * 0.55);
       gl.uniform1f(u.uFade, s.fade);
       gl.uniform1f(u.uOpacity, s.opacity);
@@ -641,7 +653,14 @@ const Waves = ({
         last = 0;
         return;
       }
-      if (!reduce) state.flow += dt * s.speed;
+      const driven = s.drive?.current;
+      if (!reduce) state.flow += dt * s.speed * drivePace(driven);
+      if (takeKick(driven) > 0 && !reduce) {
+        const [px, py] = spreadPoint(++state.beats);
+        const range = Math.max(360, Math.hypot(view.width, view.height) * 0.55);
+        ripples.push({ x: (0.1 + 0.8 * px) * view.width, y: (0.1 + 0.8 * py) * view.height, age: 0, range });
+        if (ripples.length > 6) ripples.shift();
+      }
       if (!s.intro || reduce) state.intro = 1;
       else if (state.intro < 1) state.intro = Math.min(1, state.intro + dt / INTRO_SECONDS);
       const awake = simulate(dt);

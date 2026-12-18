@@ -3,7 +3,14 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { MirrorBall } from "@/app/(public)/_dance-floor/mirror-ball";
 import { RESTING_DRIVE, type MusicDrive } from "@/components/react-bits/music-drive";
-import { backdropFor, parseBackdropChoice, type Backdrop as BackdropName, type BackdropChoice } from "@/lib/dj-backdrops";
+import {
+  autoPool,
+  backdropFor,
+  parseAutoExcluded,
+  parseBackdropChoice,
+  type Backdrop as BackdropName,
+  type BackdropChoice,
+} from "@/lib/dj-backdrops";
 import {
   addClockSample,
   approach,
@@ -206,12 +213,15 @@ export function ScreenView({
   couple,
   danceQr,
   backdrop: initialChoice,
+  autoExcluded: initialExcluded,
 }: {
   couple: { a: string; b: string };
   /** The dance floor's venue QR code as SVG markup, when it is open. */
   danceQr: string | null;
   /** The backdrop the couple chose in the planner when the page loaded; kept current by the clock's answers. */
   backdrop: BackdropChoice;
+  /** The backdrops left out of Auto when the page loaded; kept current the same way. */
+  autoExcluded: BackdropName[];
 }) {
   const idle = useIdle(IDLE_MS);
   const frameRef = useRef<Held | null>(null);
@@ -235,6 +245,7 @@ export function ScreenView({
   const [seen, setSeen] = useState<{ lines: LyricLine[] | null; view: LyricView }>({ lines: null, view: NO_VIEW });
   const drive = useRef<MusicDrive>({ ...RESTING_DRIVE });
   const [choice, setChoice] = useState<BackdropChoice>(initialChoice);
+  const [excluded, setExcluded] = useState<BackdropName[]>(initialExcluded);
   // The planner's sound delay, read as each frame arrives, and whether the
   // beat test is up. Both kept current by the clock's answers.
   const delayRef = useRef(0);
@@ -325,6 +336,9 @@ export function ScreenView({
         if (!answer) throw new Error("not an answer");
         // The answer is an object once it parses; the couple's choices ride beside the frame.
         setChoice(parseBackdropChoice((json as { backdrop?: unknown }).backdrop));
+        const nextExcluded = parseAutoExcluded((json as { autoExcluded?: unknown }).autoExcluded);
+        // A new array every answer; kept as the old one while it says the same, or the screen would re-render every two seconds.
+        setExcluded((current) => (current.join() === nextExcluded.join() ? current : nextExcluded));
         const settings = parseScreenSettings(json);
         delayRef.current = settings.delayMs;
         beatTestOn.current = settings.beatTest;
@@ -636,14 +650,24 @@ export function ScreenView({
   // The backdrop: what the couple chose, or on Auto one for this song,
   // chosen once as it goes on air (`backdropFor`). Worked out while
   // rendering, against the one before, rather than in an effect, so a
-  // new song's first frame already has its backdrop.
+  // new song's first frame already has its backdrop. Leaving backdrops
+  // out of Auto changes nothing on screen unless the one up is among
+  // them, when it goes at once rather than at the next song.
   const [shown, setShown] = useState<{ choice: BackdropChoice; songKey: string | null; backdrop: BackdropName }>(() => ({
     choice,
     songKey,
-    backdrop: backdropFor({ choice, songKey, bpm: scene.bpm, previous: null }),
+    backdrop: backdropFor({ choice, songKey, bpm: scene.bpm, previous: null, excluded }),
   }));
-  if (shown.choice !== choice || shown.songKey !== songKey) {
-    setShown({ choice, songKey, backdrop: backdropFor({ choice, songKey, bpm: scene.bpm, previous: shown.backdrop }) });
+  if (
+    shown.choice !== choice ||
+    shown.songKey !== songKey ||
+    (choice === "auto" && !autoPool(excluded).includes(shown.backdrop))
+  ) {
+    setShown({
+      choice,
+      songKey,
+      backdrop: backdropFor({ choice, songKey, bpm: scene.bpm, previous: shown.backdrop, excluded }),
+    });
   }
 
   const view = seen.lines === lines ? seen.view : NO_VIEW;

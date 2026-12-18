@@ -1,0 +1,1 @@
+ALTER TABLE "dj_floor" ADD COLUMN "screen_auto_excluded" text[] DEFAULT '{}'::text[] NOT NULL;

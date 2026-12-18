@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, type CSSProperties } from 'react';
+import { drivePace, driveSwell, takeKick, type MusicDriveRef } from './music-drive';
 
 export interface AuroraProps {
   colorStops?: string[];
@@ -20,6 +21,8 @@ export interface AuroraProps {
   lightMode?: boolean;
   paused?: boolean;
   dpr?: number;
+  /** The music (`music-drive.ts`): the curtain ripples faster with the level and its folds deepen on the beat, and a kick sends a surge through it. Never brighter. */
+  drive?: MusicDriveRef;
   className?: string;
   style?: CSSProperties;
 }
@@ -42,6 +45,7 @@ type Settings = {
   lightMode: boolean;
   paused: boolean;
   dpr?: number;
+  drive?: MusicDriveRef;
 };
 
 type Program = { program: WebGLProgram; uniforms: Record<string, WebGLUniformLocation | null> };
@@ -278,6 +282,7 @@ const Aurora = ({
   lightMode = false,
   paused = false,
   dpr,
+  drive,
   className = '',
   style
 }: AuroraProps) => {
@@ -302,10 +307,15 @@ const Aurora = ({
     opacity: clamp(opacity, 0, 1),
     lightMode,
     paused,
-    dpr
+    dpr,
+    drive
   };
   const settingsRef = useRef(settings);
-  settingsRef.current = settings;
+  // Upstream assigns the ref during render; React 19's rules want it done
+  // after commit. Declared before the drawing effect so it runs first.
+  useEffect(() => {
+    settingsRef.current = settings;
+  });
 
   useEffect(() => {
     const container = containerRef.current;
@@ -358,6 +368,7 @@ const Aurora = ({
       px: 0,
       py: 0.5,
       reach: 0,
+      surge: 0,
       reveal: settingsRef.current.intro && !reduce ? 0 : 1
     };
     let raf = 0;
@@ -375,7 +386,7 @@ const Aurora = ({
       gl.uniform1f(u.uTime, s.time !== undefined ? s.time * s.speed * 0.1 : state.clock);
       gl.uniform3fv(u.uStops, palette);
       gl.uniform1i(u.uStopCount, s.stops.length);
-      gl.uniform1f(u.uAmplitude, s.amplitude);
+      gl.uniform1f(u.uAmplitude, s.amplitude * driveSwell(s.drive?.current, 0.25));
       gl.uniform1f(u.uBlend, s.blend);
       gl.uniform1f(u.uHeight, s.height);
       gl.uniform1f(u.uScale, s.scale);
@@ -403,7 +414,12 @@ const Aurora = ({
         return;
       }
       const motion = reduce ? 0 : 1;
-      state.clock += dt * s.speed * motion;
+      const driven = s.drive?.current;
+      // Upstream has no click effect; a kick surges the curtain's own drift instead.
+      const kick = takeKick(driven);
+      if (kick > 0 && !reduce) state.surge = Math.min(1.5, state.surge + kick * 0.6);
+      state.surge *= Math.exp(-dt / 0.6);
+      state.clock += dt * s.speed * motion * drivePace(driven) * (1 + state.surge * 2.5);
       const engaged = s.mouseInteraction && pointer.inside && !reduce;
       const follow = 1 - Math.exp(-dt / 0.6);
       if (engaged) {

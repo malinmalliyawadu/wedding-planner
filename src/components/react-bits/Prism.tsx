@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, type CSSProperties, type HTMLAttributes } from 'react';
+import { drivePace, driveSwell, takeKick, type MusicDriveRef } from './music-drive';
 
 export type PrismAnimation = 'rotate' | '3drotate' | 'rotate3d' | 'hover' | 'static';
 
@@ -24,6 +25,8 @@ export interface PrismProps extends Omit<HTMLAttributes<HTMLDivElement>, 'style'
   resolution?: number;
   lightMode?: boolean;
   dpr?: number;
+  /** The music (`music-drive.ts`): the prism turns faster with the level and breathes on the beat, and a kick spins it on. It has no click; never brighter. */
+  drive?: MusicDriveRef;
   style?: CSSProperties;
 }
 
@@ -48,6 +51,7 @@ type Settings = {
   resolution: number;
   lightMode: boolean;
   dpr?: number;
+  drive?: MusicDriveRef;
 };
 
 type Program = { program: WebGLProgram; uniforms: Record<string, WebGLUniformLocation | null> };
@@ -224,6 +228,7 @@ const Prism = ({
   resolution = 0.5,
   lightMode = false,
   dpr,
+  drive,
   className = '',
   style,
   ...rest
@@ -253,10 +258,15 @@ const Prism = ({
     intro,
     resolution: clamp(resolution, 0.25, 1),
     lightMode,
-    dpr
+    dpr,
+    drive
   };
   const settingsRef = useRef(settings);
-  settingsRef.current = settings;
+  // Upstream assigns the ref during render; React 19's rules want it done
+  // after commit. Declared before the drawing effect so it runs first.
+  useEffect(() => {
+    settingsRef.current = settings;
+  });
 
   useEffect(() => {
     window.clearTimeout(releaseRef.current);
@@ -328,6 +338,7 @@ const Prism = ({
     const pose = { yaw: 0, pitch: 0, roll: 0 };
     const pointer = { x: 0, y: 0, inside: false };
     let time = 0;
+    let surge = 0;
     let introClock = settingsRef.current.intro && !reduce ? 0 : 1;
     let raf = 0;
     let last = 0;
@@ -368,7 +379,7 @@ const Prism = ({
       gl.uniform1f(u.uInvBaseHalf, 1 / half);
       gl.uniform1f(u.uInvHeight, 1 / s.height);
       gl.uniform1f(u.uMinAxis, Math.min(half, s.height));
-      gl.uniform1f(u.uPxScale, 1 / (canvas.height * 0.1 * s.scale));
+      gl.uniform1f(u.uPxScale, 1 / (canvas.height * 0.1 * s.scale * driveSwell(s.drive?.current, 0.12)));
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, paletteTexture);
       gl.uniform1i(u.uPalette, 0);
@@ -408,7 +419,13 @@ const Prism = ({
       }
       const dt = last ? clamp((now - last) / 1000, 0.001, 0.05) : 1 / 60;
       last = now;
-      if (!reduce) time += dt;
+      const driven = s.drive?.current;
+      const kick = takeKick(driven);
+      if (!reduce) {
+        if (kick > 0) surge = Math.min(1.5, surge + kick * 0.6);
+        surge *= Math.exp(-dt / 0.6);
+        time += dt * drivePace(driven) * (1 + surge * 2.5);
+      }
       if (introClock < 1) introClock = Math.min(1, introClock + dt / INTRO_SECONDS);
       const hover = s.animationType === 'hover';
       const aim = pointer.inside && !reduce && (hover || s.interactive);

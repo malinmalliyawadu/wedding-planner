@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, type HTMLAttributes } from 'react';
+import { drivePace, driveSwell, spreadPoint, takeKick, type MusicDriveRef } from './music-drive';
 
 export type AcidSquaresShape = 'square' | 'round';
 
@@ -50,6 +51,8 @@ export interface AcidSquaresProps extends HTMLAttributes<HTMLDivElement> {
   lightMode?: boolean;
   paused?: boolean;
   dpr?: number;
+  /** The music (`music-drive.ts`): the floor rolls faster with the level and heaves on the beat, and a kick sends the click's ripple across it. Never brighter. */
+  drive?: MusicDriveRef;
 }
 
 type Light = [number, number, number, number, number];
@@ -92,6 +95,7 @@ type Settings = {
   lightMode: boolean;
   paused: boolean;
   dpr?: number;
+  drive?: MusicDriveRef;
 };
 
 type Surface = { program: WebGLProgram; uniforms: Record<string, WebGLUniformLocation | null> };
@@ -581,6 +585,7 @@ const AcidSquares = ({
   lightMode = false,
   paused = false,
   dpr,
+  drive,
   ...rest
 }: AcidSquaresProps) => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -623,10 +628,15 @@ const AcidSquares = ({
     mesh: MESH[detail] || MESH.medium,
     lightMode,
     paused,
-    dpr
+    dpr,
+    drive
   };
   const settingsRef = useRef(settings);
-  settingsRef.current = settings;
+  // Upstream assigns the ref during render; React 19's rules want it done
+  // after commit. Declared before the drawing effect so it runs first.
+  useEffect(() => {
+    settingsRef.current = settings;
+  });
 
   useEffect(() => {
     const container = containerRef.current;
@@ -711,7 +721,8 @@ const AcidSquares = ({
       hover: { x: 0, z: 0, vx: 0, vz: 0, presence: 0, placed: false },
       look: { x: 0, y: 0, vx: 0, vy: 0 },
       seed: 1,
-      camera: null as Camera | null
+      camera: null as Camera | null,
+      beats: 0
     };
     let raf = 0;
     let last = 0;
@@ -791,7 +802,13 @@ const AcidSquares = ({
       gl.uniform4f(u.uWave, 0.55 * s.pulse, 3 * Math.max(s.pulseSpeed, 0.05) + 1.2, 1.6 * s.pulseWidth, 46);
       gl.uniform1f(u.uSquare, s.square);
       gl.uniform1f(u.uClock, state.clock);
-      gl.uniform4f(u.uSwell, 1.3 * s.waves * (0.25 + 0.75 * settle), 1.9 / s.waveScale, 0, state.swell);
+      gl.uniform4f(
+        u.uSwell,
+        1.3 * s.waves * (0.25 + 0.75 * settle) * driveSwell(s.drive?.current, 0.2),
+        1.9 / s.waveScale,
+        0,
+        state.swell
+      );
       gl.uniform4f(
         u.uHover,
         state.hover.x,
@@ -901,11 +918,19 @@ const AcidSquares = ({
       const dt = last ? Math.min(0.05, (now - last) / 1000) : 1 / 60;
       last = now;
       const moving = !s.paused && !reduce;
+      const driven = s.drive?.current;
+      const kick = takeKick(driven);
+      if (moving && kick > 0) {
+        const [px, py] = spreadPoint(++state.beats);
+        const spot = groundPoint((0.1 + 0.8 * px) * state.width, (0.2 + 0.7 * py) * state.height);
+        if (spot) spawn(spot.x, spot.z, 0.7 + 0.45 * kick);
+      }
       if (moving) {
         state.frame += 1;
         state.clock += dt;
         state.intro += dt;
-        state.swell += dt * s.speed;
+        state.swell += dt * s.speed * drivePace(driven);
+        // The lights keep the clock: their glints racing across the tiles on the beat would read as flashing.
         state.lights += dt * s.speed * 0.6;
         const travel = 3 * Math.max(s.pulseSpeed, 0.05) + 1.2;
         const interval = (10 * s.pulseSpacing) / travel;

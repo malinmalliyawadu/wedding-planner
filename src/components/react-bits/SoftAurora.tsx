@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { drivePace, driveSwell, spreadPoint, takeKick, type MusicDriveRef } from './music-drive';
 
 export interface SoftAuroraProps {
   speed?: number;
@@ -23,6 +24,8 @@ export interface SoftAuroraProps {
   intro?: boolean;
   lightMode?: boolean;
   opacity?: number;
+  /** The music (`music-drive.ts`): the band flows faster with the level and waves wider on the beat, and a kick sends the click's pulse along it. Never brighter. */
+  drive?: MusicDriveRef;
   className?: string;
   style?: CSSProperties;
 }
@@ -48,6 +51,7 @@ interface Settings {
   intro: boolean;
   light: boolean;
   opacity: number;
+  drive?: MusicDriveRef;
 }
 
 interface Program {
@@ -59,6 +63,7 @@ interface Pulse {
   x: number;
   y: number;
   age: number;
+  strength: number;
 }
 
 const MAX_PULSES = 4;
@@ -319,6 +324,7 @@ const SoftAurora = ({
   intro = true,
   lightMode = false,
   opacity = 1,
+  drive,
   className = '',
   style
 }: SoftAuroraProps) => {
@@ -347,10 +353,15 @@ const SoftAurora = ({
     clickPulse,
     intro,
     light: lightMode,
-    opacity: clamp(opacity, 0, 1)
+    opacity: clamp(opacity, 0, 1),
+    drive
   };
   const settingsRef = useRef(settings);
-  settingsRef.current = settings;
+  // Upstream assigns the ref during render; React 19's rules want it done
+  // after commit. Declared before the drawing effect so it runs first.
+  useEffect(() => {
+    settingsRef.current = settings;
+  });
 
   useEffect(() => {
     wakeRef.current?.();
@@ -381,6 +392,7 @@ const SoftAurora = ({
     const pulseData = new Float32Array(MAX_PULSES * 4);
     let flow = 0;
     let hue = 0;
+    let beats = 0;
     let opening = settingsRef.current.intro && !reduced && generation === 0 ? 0 : 1;
     let raf = 0;
     let last = 0;
@@ -421,7 +433,19 @@ const SoftAurora = ({
       const dt = clamp((now - last) / 1000 || 0, 0, 0.05);
       last = Math.max(last, now);
       const pace = reduced ? 0.35 : 1;
-      flow += dt * s.speed * pace;
+      const driven = s.drive?.current;
+      flow += dt * s.speed * pace * drivePace(driven);
+      const kick = takeKick(driven);
+      if (kick > 0 && !reduced) {
+        const [px, py] = spreadPoint(++beats);
+        pulses.push({
+          x: (0.1 + 0.8 * px) * (size.width / size.height),
+          y: 0.1 + 0.8 * py,
+          age: 0,
+          strength: Math.min(1, 0.35 + 0.4 * kick)
+        });
+        if (pulses.length > MAX_PULSES) pulses.shift();
+      }
       hue += dt * s.speed * s.colorSpeed * pace;
       if (opening < 1) opening = Math.min(1, opening + dt / 2);
 
@@ -439,7 +463,7 @@ const SoftAurora = ({
       pulses.forEach((pulse, index) => {
         pulseData[index * 4] = pulse.x;
         pulseData[index * 4 + 1] = pulse.y;
-        pulseData[index * 4 + 2] = smoother(pulse.age / 0.18) * (1 - smoother((pulse.age - 0.18) / 2.42));
+        pulseData[index * 4 + 2] = pulse.strength * smoother(pulse.age / 0.18) * (1 - smoother((pulse.age - 0.18) / 2.42));
         pulseData[index * 4 + 3] = pulse.age;
       });
 
@@ -460,7 +484,7 @@ const SoftAurora = ({
       gl.uniform3f(u.uColor1, s.color1[0], s.color1[1], s.color1[2]);
       gl.uniform3f(u.uColor2, s.color2[0], s.color2[1], s.color2[2]);
       gl.uniform1f(u.uNoiseFreq, s.noiseFrequency);
-      gl.uniform1f(u.uNoiseAmp, s.noiseAmplitude);
+      gl.uniform1f(u.uNoiseAmp, s.noiseAmplitude * driveSwell(driven, 0.2));
       gl.uniform1f(u.uBandHeight, s.bandHeight);
       gl.uniform1f(u.uBandSpread, s.bandSpread);
       gl.uniform1f(u.uOctaveDecay, s.octaveDecay);
@@ -522,7 +546,7 @@ const SoftAurora = ({
       const s = settingsRef.current;
       const spot = locate(event);
       if (!spot.inside || !s.clickPulse || reduced) return;
-      pulses.push({ x: spot.x * (size.width / size.height), y: spot.y, age: 0 });
+      pulses.push({ x: spot.x * (size.width / size.height), y: spot.y, age: 0, strength: 1 });
       if (pulses.length > MAX_PULSES) pulses.shift();
       wake();
     };

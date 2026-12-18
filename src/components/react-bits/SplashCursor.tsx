@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { drivePace, driveSwell, spreadPoint, takeKick, type MusicDriveRef } from './music-drive';
 
 export interface SplashCursorProps {
   colors?: string[];
@@ -16,10 +17,13 @@ export interface SplashCursorProps {
   glow?: number;
   quality?: 'low' | 'medium' | 'high';
   clickSplash?: boolean;
+  pointerInteraction?: boolean;
   intro?: boolean;
   contained?: boolean;
   theme?: 'dark' | 'light';
   zIndex?: number;
+  /** The music (`music-drive.ts`): an unseen hand stirs the fluid, lurching on the beat and flowing faster with the level, and a kick is the click's splash. Never brighter. */
+  drive?: MusicDriveRef;
   className?: string;
   style?: CSSProperties;
 }
@@ -327,10 +331,12 @@ function SplashCursor({
   glow = 0,
   quality = 'high',
   clickSplash = true,
+  pointerInteraction = true,
   intro = true,
   contained = false,
   theme = 'dark',
   zIndex = 50,
+  drive,
   className = '',
   style
 }: SplashCursorProps) {
@@ -353,11 +359,17 @@ function SplashCursor({
     glow: clamp(glow, 0, 1),
     quality: QUALITY[quality] ? quality : 'high',
     clickSplash,
+    pointerInteraction,
     contained,
-    light: theme === 'light'
+    light: theme === 'light',
+    drive
   };
   const settingsRef = useRef(settings);
-  settingsRef.current = settings;
+  // Upstream assigns the ref during render; React 19's rules want it done
+  // after commit. Declared before the drawing effect so it runs first.
+  useEffect(() => {
+    settingsRef.current = settings;
+  });
   const introRef = useRef(intro);
 
   useEffect(() => {
@@ -485,7 +497,8 @@ function SplashCursor({
       return undefined;
     }
 
-    const use = (name: string) => {
+    // Upstream calls this `use`, which the hooks lint takes for React's `use`.
+    const select = (name: string) => {
       const item = programs[name];
       gl.useProgram(item.program);
       return item.uniforms;
@@ -577,7 +590,7 @@ function SplashCursor({
     ) => {
       if (keep) {
         const next = createTarget(width, height, format, filter);
-        const u = use('copy');
+        const u = select('copy');
         gl.uniform1i(u.uTexture, pair.read.attach(0));
         blit(next);
         destroyTarget(pair.read);
@@ -678,7 +691,7 @@ function SplashCursor({
       color: number[],
       radius: number
     ) => {
-      const u = use('splat');
+      const u = select('splat');
       gl.uniform1i(u.uTarget, velocity.read.attach(0));
       gl.uniform1f(u.aspectRatio, canvas.width / canvas.height);
       gl.uniform2f(u.pointA, ax, ay);
@@ -714,7 +727,7 @@ function SplashCursor({
     const inkFor = (color: RGB, amount: number) =>
       color.map(channel => (settingsRef.current.light ? 1 - channel : channel) * amount);
 
-    const flush = (pointer: Pointer, dt: number, now: number) => {
+    const flush = (pointer: Pointer, dt: number, now: number, ink = 1, size = 1) => {
       const s = settingsRef.current;
       const aspect = canvas.width / canvas.height;
       const length = Math.hypot((pointer.x - pointer.px) * aspect, pointer.y - pointer.py);
@@ -727,26 +740,26 @@ function SplashCursor({
       let dy = pointer.y - pointer.py;
       if (aspect < 1) dx *= aspect;
       else dy /= aspect;
-      const radius = radiusFor(1);
+      const radius = radiusFor(size);
       const spread = 1 + length / (1.77 * Math.sqrt(radius));
       const push = (6000 * s.force) / Math.sqrt(spread);
-      const amount = (0.15 * s.intensity * Math.min(dt * 60, 1)) / Math.sqrt(spread);
+      const amount = (0.15 * s.intensity * ink * Math.min(dt * 60, 1)) / Math.sqrt(spread);
       const color = inkFor(colorAt(pointer.offset, now), amount);
       splat(pointer.px, pointer.py, pointer.x, pointer.y, dx * push, dy * push, color, radius);
       pointer.px = pointer.x;
       pointer.py = pointer.y;
     };
 
-    const burst = (x: number, y: number, now: number) => {
+    const burst = (x: number, y: number, now: number, strength = 1) => {
       const s = settingsRef.current;
       const seed = Math.random() * Math.PI * 2;
       const aspect = canvas.width / canvas.height;
-      let u = use('burst');
+      let u = select('burst');
       gl.uniform1i(u.uTarget, velocity.read.attach(0));
       gl.uniform1f(u.aspectRatio, aspect);
       gl.uniform2f(u.point, x, y);
       gl.uniform1f(u.radius, radiusFor(3));
-      gl.uniform1f(u.strength, 1100 * s.force);
+      gl.uniform1f(u.strength, 1100 * s.force * strength);
       gl.uniform1f(u.seed, seed);
       blit(velocity.write);
       velocity.swap();
@@ -754,7 +767,7 @@ function SplashCursor({
       const amount = 1.6 * s.intensity;
       const first = inkFor(colorAt(offset, now), amount);
       const second = inkFor(colorAt(offset + 0.3, now), amount);
-      u = use('crown');
+      u = select('crown');
       gl.uniform1i(u.uTarget, dye.read.attach(0));
       gl.uniform1f(u.aspectRatio, aspect);
       gl.uniform2f(u.point, x, y);
@@ -766,17 +779,17 @@ function SplashCursor({
       dye.swap();
     };
 
-    const step = (dt: number) => {
+    const step = (dt: number, flow = 1) => {
       const s = settingsRef.current;
       const iterations = QUALITY[s.quality].iterations;
       gl.disable(gl.BLEND);
 
-      let u = use('curl');
+      let u = select('curl');
       gl.uniform2f(u.texelSize, velocity.texelX, velocity.texelY);
       gl.uniform1i(u.uVelocity, velocity.read.attach(0));
       blit(curl);
 
-      u = use('vorticity');
+      u = select('vorticity');
       gl.uniform2f(u.texelSize, velocity.texelX, velocity.texelY);
       gl.uniform1i(u.uVelocity, velocity.read.attach(0));
       gl.uniform1i(u.uCurl, curl.attach(1));
@@ -785,18 +798,18 @@ function SplashCursor({
       blit(velocity.write);
       velocity.swap();
 
-      u = use('divergence');
+      u = select('divergence');
       gl.uniform2f(u.texelSize, velocity.texelX, velocity.texelY);
       gl.uniform1i(u.uVelocity, velocity.read.attach(0));
       blit(divergence);
 
-      u = use('clear');
+      u = select('clear');
       gl.uniform1i(u.uTexture, pressure.read.attach(0));
       gl.uniform1f(u.value, 0.1);
       blit(pressure.write);
       pressure.swap();
 
-      u = use('pressure');
+      u = select('pressure');
       gl.uniform2f(u.texelSize, velocity.texelX, velocity.texelY);
       gl.uniform1i(u.uDivergence, divergence.attach(0));
       for (let i = 0; i < iterations; i++) {
@@ -805,25 +818,26 @@ function SplashCursor({
         pressure.swap();
       }
 
-      u = use('gradient');
+      u = select('gradient');
       gl.uniform2f(u.texelSize, velocity.texelX, velocity.texelY);
       gl.uniform1i(u.uPressure, pressure.read.attach(0));
       gl.uniform1i(u.uVelocity, velocity.read.attach(1));
       blit(velocity.write);
       velocity.swap();
 
-      u = use('advection');
+      u = select('advection');
       gl.uniform2f(u.texelSize, velocity.texelX, velocity.texelY);
       gl.uniform1i(u.uVelocity, velocity.read.attach(0));
       gl.uniform1i(u.uSource, velocity.read.attach(0));
       gl.uniform1f(u.dt, dt);
-      gl.uniform1f(u.dissipation, 2 / s.momentum);
+      // The fluid's time runs at the music's pace, but it fades on the clock: faster is never brighter.
+      gl.uniform1f(u.dissipation, 2 / s.momentum / flow);
       blit(velocity.write);
       velocity.swap();
 
       gl.uniform1i(u.uVelocity, velocity.read.attach(0));
       gl.uniform1i(u.uSource, dye.read.attach(1));
-      gl.uniform1f(u.dissipation, 3.5 / s.trail);
+      gl.uniform1f(u.dissipation, 3.5 / s.trail / flow);
       blit(dye.write);
       dye.swap();
     };
@@ -832,13 +846,13 @@ function SplashCursor({
       const base = ensureBloom();
       if (!bloomChain.length) return;
       gl.disable(gl.BLEND);
-      let u = use('prefilter');
+      let u = select('prefilter');
       const knee = BLOOM_THRESHOLD * BLOOM_KNEE + 0.0001;
       gl.uniform3f(u.curve, BLOOM_THRESHOLD - knee, knee * 2, 0.25 / knee);
       gl.uniform1f(u.threshold, BLOOM_THRESHOLD);
       gl.uniform1i(u.uTexture, dye.read.attach(0));
       blit(base);
-      u = use('blur');
+      u = select('blur');
       gl.uniform1f(u.intensity, 1);
       let last = base;
       bloomChain.forEach(target => {
@@ -867,7 +881,7 @@ function SplashCursor({
       const s = settingsRef.current;
       if (s.glow > 0) applyBloom(2 * s.glow);
       gl.disable(gl.BLEND);
-      const u = use('display');
+      const u = select('display');
       gl.uniform2f(u.texelSize, 1 / gl.drawingBufferWidth, 1 / gl.drawingBufferHeight);
       gl.uniform1i(u.uTexture, dye.read.attach(0));
       gl.uniform1i(u.uBloom, (bloom ?? dye.read).attach(1));
@@ -892,6 +906,28 @@ function SplashCursor({
     let raf = 0;
     let last = 0;
     let lastActivity = performance.now();
+    const stir: Pointer = { x: 0, y: 0, px: 0, py: 0, ready: false, moved: false, offset: Math.random() };
+    let stirPhase = 0;
+    let beats = 0;
+
+    /**
+     * With the pointer off the music is the hand: a loop round the middle,
+     * never through it, so no ink pools behind centred words.
+     */
+    const advanceStir = (flow: number) => {
+      stirPhase += flow * 1.1;
+      const reach = 0.3 + 0.06 * Math.sin(stirPhase * 0.37);
+      const x = 0.5 + reach * Math.cos(stirPhase) * 1.2;
+      const y = 0.5 + reach * Math.sin(stirPhase) * 1.1;
+      if (!stir.ready) {
+        stir.x = stir.px = x;
+        stir.y = stir.py = y;
+        stir.ready = true;
+        return;
+      }
+      stir.x = x;
+      stir.y = y;
+    };
 
     const advanceIntro = (now: number) => {
       if (introStart < 0) return;
@@ -944,8 +980,15 @@ function SplashCursor({
       const s = settingsRef.current;
       const dt = clamp((now - last) / 1000, 0, 1 / 60);
       last = now;
+      const driven = s.drive?.current;
+      const flow = Math.max(drivePace(driven), 0.01);
       resize();
       advanceIntro(now);
+      if (driven && !reduced && dt > 0) {
+        advanceStir(dt * flow);
+        // Ink is laid by the distance the hand travels, up to upstream's own per frame, so a hold does not pool it.
+        flush(stir, dt, now, Math.min(1, flow), driveSwell(driven, 0.25));
+      }
       if (introPointer.moved) {
         introPointer.moved = false;
         flush(introPointer, dt, now);
@@ -956,10 +999,15 @@ function SplashCursor({
         flush(pointer, dt, now);
       });
       bursts.splice(0).forEach(point => burst(point.x, point.y, now));
-      step(dt);
+      const kick = takeKick(driven);
+      if (kick > 0 && !reduced) {
+        const [px, py] = spreadPoint(++beats);
+        burst(0.1 + 0.8 * px, 0.1 + 0.8 * py, now, kick);
+      }
+      step(dt * flow, flow);
       render();
       const quiet = (2.2 * s.trail + 0.4) * 1000;
-      if (introStart >= 0 || now - lastActivity < quiet) raf = requestAnimationFrame(frame);
+      if (introStart >= 0 || now - lastActivity < quiet || (s.drive && !reduced)) raf = requestAnimationFrame(frame);
       else clearScreen();
     };
 
@@ -980,6 +1028,8 @@ function SplashCursor({
     };
 
     const track = (id: string, clientX: number, clientY: number) => {
+      // Upstream has no switch for the cursor; a projector wants none.
+      if (!settingsRef.current.pointerInteraction) return;
       const point = locate(clientX, clientY);
       let pointer = pointers.get(id);
       if (!point) {
@@ -1003,7 +1053,7 @@ function SplashCursor({
     };
 
     const press = (clientX: number, clientY: number) => {
-      if (!settingsRef.current.clickSplash) return;
+      if (!settingsRef.current.clickSplash || !settingsRef.current.pointerInteraction) return;
       const point = locate(clientX, clientY);
       if (!point) return;
       bursts.push(point);
@@ -1069,7 +1119,7 @@ function SplashCursor({
     };
 
     if (ready) resize();
-    if (introStart >= 0) wake();
+    if (introStart >= 0 || (settingsRef.current.drive && !reduced)) wake();
 
     return () => {
       dispose();

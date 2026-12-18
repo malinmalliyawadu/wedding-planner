@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, type CSSProperties } from 'react';
+import { drivePace, driveSwell, takeKick, type MusicDriveRef } from './music-drive';
 
 export interface OrbProps {
   colors?: string[];
@@ -24,6 +25,8 @@ export interface OrbProps {
   opacity?: number;
   paused?: boolean;
   dpr?: number;
+  /** The music (`music-drive.ts`): the orb swirls and its light orbits faster with the level, it swells on the beat, and a kick gives it the click's pulse. Never brighter. */
+  drive?: MusicDriveRef;
   className?: string;
   style?: CSSProperties;
 }
@@ -50,6 +53,7 @@ type Settings = {
   opacity: number;
   paused: boolean;
   dpr?: number;
+  drive?: MusicDriveRef;
 };
 
 type Program = { program: WebGLProgram; uniforms: Record<string, WebGLUniformLocation | null> };
@@ -268,6 +272,7 @@ const Orb = ({
   opacity = 1,
   paused = false,
   dpr,
+  drive,
   className = '',
   style
 }: OrbProps) => {
@@ -296,10 +301,15 @@ const Orb = ({
     intro,
     opacity: clamp(opacity, 0, 1),
     paused,
-    dpr
+    dpr,
+    drive
   };
   const settingsRef = useRef(settings);
-  settingsRef.current = settings;
+  // Upstream assigns the ref during render; React 19's rules want it done
+  // after commit. Declared before the drawing effect so it runs first.
+  useEffect(() => {
+    settingsRef.current = settings;
+  });
 
   useEffect(() => {
     const container = containerRef.current;
@@ -374,7 +384,8 @@ const Orb = ({
       pulse: 0,
       pulseSpeed: 0,
       kick: settingsRef.current.intro && !reduce ? 2.5 : 0,
-      reveal: settingsRef.current.intro && !reduce ? 0 : 1
+      reveal: settingsRef.current.intro && !reduce ? 0 : 1,
+      swell: 1
     };
     let raf = 0;
     let last = 0;
@@ -423,7 +434,7 @@ const Orb = ({
       gl.uniform3fv(u.uColor1, c1);
       gl.uniform3fv(u.uColor2, c2);
       gl.uniform3fv(u.uColor3, c3);
-      gl.uniform1f(u.uScale, 1 / (s.size * (1 + state.pulse) * (0.62 + 0.38 * grow)));
+      gl.uniform1f(u.uScale, 1 / (s.size * state.swell * (1 + state.pulse) * (0.62 + 0.38 * grow)));
       gl.uniform1f(u.uWobble, s.wobble);
       gl.uniform1f(u.uGlow, s.glow);
       gl.uniform1f(u.uBleed, s.bleed);
@@ -471,7 +482,16 @@ const Orb = ({
       state.reachY += state.reachSpeedY * dt;
       state.near += (aimed * s.hoverIntensity - state.near) * (1 - Math.exp(-dt / 0.12));
 
-      const step = dt * s.speed * motion;
+      const driven = s.drive?.current;
+      const beat = motion ? takeKick(driven) : 0;
+      if (beat > 0) {
+        const strength = Math.min(1.5, beat);
+        state.pulseSpeed += 0.9 * strength;
+        state.kick = 2.2 * strength;
+        state.echo = 0;
+      }
+      state.swell = motion ? driveSwell(driven, 0.1) : 1;
+      const step = dt * s.speed * motion * drivePace(driven);
       state.time += step;
       state.swirl += step * 2 * (1 + state.kick);
       state.echo = Math.min(1, state.echo + dt / 1.2);

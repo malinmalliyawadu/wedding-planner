@@ -40,6 +40,7 @@ const DEFAULT_FLOOR: FloorSettings = {
   shareCode: null,
   bridgeEffects: [],
   screenBackdrop: "auto",
+  screenAutoExcluded: [],
   screenDelayMs: 0,
   screenBeatTest: false,
   screenBeatPercent: 100,
@@ -61,6 +62,7 @@ export async function updateFloor(
       | "shareCode"
       | "bridgeEffects"
       | "screenBackdrop"
+      | "screenAutoExcluded"
       | "screenDelayMs"
       | "screenBeatTest"
       | "screenBeatPercent"

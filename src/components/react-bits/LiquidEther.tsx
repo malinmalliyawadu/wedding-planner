@@ -1,11 +1,13 @@
 'use client';
 
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { drivePace, driveSwell, spreadPoint, takeKick, type MusicDriveRef } from './music-drive';
 
 export interface LiquidEtherProps {
   colors?: string[];
   intensity?: number;
   mouseForce?: number;
+  mouseInteraction?: boolean;
   cursorSize?: number;
   persistence?: number;
   viscosity?: number;
@@ -20,15 +22,19 @@ export interface LiquidEtherProps {
   lightMode?: boolean;
   backgroundColor?: string;
   maxDevicePixelRatio?: number;
+  /** The music (`music-drive.ts`): the fluid flows faster with the level and lurches on the beat, the demo's hand stirring wider, and a kick is the click's burst. Never brighter. */
+  drive?: MusicDriveRef;
   className?: string;
   style?: CSSProperties;
 }
 
 interface Settings {
+  drive?: MusicDriveRef;
   colors: string[];
   paletteKey: string;
   intensity: number;
   force: number;
+  pointer: boolean;
   radius: number;
   persistence: number;
   viscosity: number;
@@ -337,6 +343,7 @@ const LiquidEther = ({
   colors = ['#5227FF', '#FF9FFC', '#B497CF'],
   intensity = 1,
   mouseForce = 20,
+  mouseInteraction = true,
   cursorSize = 100,
   persistence = 0.75,
   viscosity = 0,
@@ -351,6 +358,7 @@ const LiquidEther = ({
   lightMode = false,
   backgroundColor = 'transparent',
   maxDevicePixelRatio = 2,
+  drive,
   className = '',
   style
 }: LiquidEtherProps) => {
@@ -366,6 +374,7 @@ const LiquidEther = ({
     paletteKey: palette.join(','),
     intensity: Math.max(0, intensity),
     force: Math.max(0, mouseForce),
+    pointer: mouseInteraction,
     radius: clamp(cursorSize, 4, 600),
     persistence: clamp(persistence, 0, 1),
     viscosity: clamp(viscosity, 0, 1),
@@ -379,10 +388,15 @@ const LiquidEther = ({
     intro,
     light: lightMode,
     background: background ? [...background, 1] : [0, 0, 0, 0],
-    maxRatio: clamp(maxDevicePixelRatio, 0.5, 3)
+    maxRatio: clamp(maxDevicePixelRatio, 0.5, 3),
+    drive
   };
   const settingsRef = useRef(settings);
-  settingsRef.current = settings;
+  // Upstream assigns the ref during render; React 19's rules want it done
+  // after commit. Declared before the drawing effect so it runs first.
+  useEffect(() => {
+    settingsRef.current = settings;
+  });
 
   useEffect(() => {
     wakeRef.current?.();
@@ -444,6 +458,7 @@ const LiquidEther = ({
     let pageVisible = document.visibilityState !== 'hidden';
     let lost = false;
     let paletteKey = '';
+    let beats = 0;
 
     const paletteTexture = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, paletteTexture);
@@ -547,7 +562,7 @@ const LiquidEther = ({
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     };
 
-    const simulate = (s: Settings, dt: number) => {
+    const simulate = (s: Settings, dt: number, flow: number) => {
       gl.viewport(0, 0, grid.width, grid.height);
       const walls = s.walls ? 1 : 0;
       splats.forEach(splat => {
@@ -589,7 +604,7 @@ const LiquidEther = ({
       swap('velocity', 'velocityNext');
       run(programs.advect, targets.velocityNext, u => {
         bindTexture(0, targets.velocity.texture, u.uVelocity);
-        gl.uniform2f(u.uStep, dt / size.width, dt / size.height);
+        gl.uniform2f(u.uStep, flow / size.width, flow / size.height);
         gl.uniform1f(u.uKeep, keepFor(s.persistence, dt));
         gl.uniform1f(u.uWalls, walls);
       });
@@ -646,6 +661,9 @@ const LiquidEther = ({
       last = Math.max(last, now);
       const pace = Math.min(1, dt * 60);
       const idle = now - lastInput > s.autoResumeDelay && !pointer.inside;
+      const driven = s.drive?.current;
+      const drift = drivePace(driven);
+      const flow = dt * drift;
 
       if (opening.active && dt > 0) {
         const from = sweep(opening.time);
@@ -656,12 +674,15 @@ const LiquidEther = ({
         if (opening.time > 1.4) opening.active = false;
       } else if (s.autoDemo && !reduced && idle && dt > 0) {
         auto.ramp = Math.min(1, auto.ramp + dt / 0.8);
-        auto.phase += dt * s.autoSpeed * 1.6;
+        auto.phase += flow * s.autoSpeed * 1.6;
         const spot = wander(auto.phase);
         if (auto.ready) {
           const gust = 0.3 + 0.7 * Math.pow(0.5 + 0.5 * Math.sin(auto.phase * 2.6), 2);
-          const scale = (s.force / 20) * 0.45 * s.autoIntensity * auto.ramp * auto.ramp * gust * pace;
-          addStroke([auto.x, auto.y], spot, dt, scale, s.radius);
+          // The hand slows with the music but never pushes harder than upstream's,
+          // so a faster pace is never a brighter one.
+          const push = Math.min(1, drift);
+          const scale = (s.force / 20) * 0.45 * s.autoIntensity * auto.ramp * auto.ramp * gust * pace * push;
+          addStroke([auto.x, auto.y], spot, flow, scale, s.radius * driveSwell(driven, 0.25));
         }
         auto.x = spot[0];
         auto.y = spot[1];
@@ -681,16 +702,45 @@ const LiquidEther = ({
         energy = 1;
       }
 
+      const kick = takeKick(driven);
+      if (kick > 0 && !reduced) {
+        const [px, py] = spreadPoint(++beats);
+        const angle = beats * 2.39996323;
+        const dirX = Math.cos(angle);
+        const dirY = Math.sin(angle);
+        const x = (0.1 + 0.8 * px) * size.width;
+        const y = (0.1 + 0.8 * py) * size.height;
+        const reach = s.radius * 0.5;
+        const push = 1400 * (s.force / 20) * kick;
+        puffs.push({
+          ax: x - dirX * reach,
+          ay: y - dirY * reach,
+          bx: x + dirX * reach,
+          by: y + dirY * reach,
+          vx: dirX * push,
+          vy: dirY * push,
+          radius: s.radius * 0.9
+        });
+        if (puffs.length > 4) puffs.shift();
+        energy = 1;
+      }
+
       const puff = puffs.shift();
       if (puff) splats.push(puff);
 
       gl.bindVertexArray(vao);
       gl.disable(gl.BLEND);
-      if (dt > 0) simulate(s, dt);
+      if (dt > 0) simulate(s, dt, flow);
       render(s);
 
       energy *= keepFor(s.persistence, dt);
-      const busy = opening.active || (s.autoDemo && !reduced) || energy > 0.002 || puffs.length > 0 || pointer.moved;
+      const busy =
+        opening.active ||
+        (s.autoDemo && !reduced) ||
+        (!!s.drive && !reduced) ||
+        energy > 0.002 ||
+        puffs.length > 0 ||
+        pointer.moved;
       if (busy && visible && pageVisible) raf = requestAnimationFrame(frame);
     };
 
@@ -719,6 +769,8 @@ const LiquidEther = ({
     };
 
     const onPointerMove = (event: PointerEvent) => {
+      // Upstream has no switch for the cursor, and a hand over it pauses the demo; a projector wants neither.
+      if (!settingsRef.current.pointer) return;
       const spot = locate(event);
       pointer.inside = spot.inside;
       if (!spot.inside) {
@@ -749,6 +801,7 @@ const LiquidEther = ({
 
     const onPointerDown = (event: PointerEvent) => {
       const s = settingsRef.current;
+      if (!s.pointer) return;
       const spot = locate(event);
       if (!spot.inside) return;
       lastInput = performance.now();

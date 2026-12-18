@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
+import { drivePace, takeKick, type MusicDriveRef } from './music-drive';
 
 export type HyperspeedCurve = 'straight' | 'gentle' | 'winding' | 'hills' | 'racing' | 'deep';
 
@@ -36,6 +37,8 @@ export type HyperspeedProps = {
   boosting?: boolean;
   onBoostStart?: () => void;
   onBoostEnd?: () => void;
+  /** The music (`music-drive.ts`): the road runs faster with the level, and a kick is the held click's boost, easing off over about a bar. Never brighter. */
+  drive?: MusicDriveRef;
   className?: string;
   style?: React.CSSProperties;
 };
@@ -84,6 +87,7 @@ type Settings = {
   dustColor: string;
   interactive: boolean;
   boosting: boolean;
+  drive?: MusicDriveRef;
 };
 
 const TRAVEL = 400;
@@ -550,6 +554,7 @@ const Hyperspeed = ({
   boosting = false,
   onBoostStart,
   onBoostEnd,
+  drive,
   className = '',
   style
 }: HyperspeedProps) => {
@@ -584,12 +589,17 @@ const Hyperspeed = ({
     background: background ?? palette.background,
     dustColor: palette.dust,
     interactive,
-    boosting
+    boosting,
+    drive
   };
   const settingsRef = useRef(settings);
-  settingsRef.current = settings;
   const callbacksRef = useRef({ onBoostStart, onBoostEnd });
-  callbacksRef.current = { onBoostStart, onBoostEnd };
+  // Upstream assigns the ref during render; React 19's rules want it done
+  // after commit. Declared before the drawing effect so it runs first.
+  useEffect(() => {
+    settingsRef.current = settings;
+    callbacksRef.current = { onBoostStart, onBoostEnd };
+  });
 
   useEffect(() => {
     const container = containerRef.current;
@@ -881,6 +891,8 @@ const Hyperspeed = ({
 
     const state = {
       boost: 0,
+      kicked: 0,
+      rush: 0,
       held: false,
       boosted: false,
       fov: settingsRef.current.fov,
@@ -974,9 +986,17 @@ const Hyperspeed = ({
 
       const wanted = (state.held && s.interactive) || s.boosting ? 1 : 0;
       state.boost += (wanted - state.boost) * (1 - Math.exp(-dt / (wanted > state.boost ? 0.28 : 0.85)));
-      const pace = s.speed * (reduce ? 0.3 : 1) * (1 + (s.boost - 1) * state.boost);
+      // The kick is the held click's boost, eased off over about a bar: in speed, stretch and
+      // view, never in the lights' intensity, which stays on the click's own boost.
+      const driven = s.drive?.current;
+      const kick = takeKick(driven);
+      if (kick > 0 && !reduce) state.kicked = Math.max(state.kicked, Math.min(1, 0.75 * kick));
+      state.kicked *= Math.exp(-dt / 0.5);
+      state.rush += (state.kicked - state.rush) * (1 - Math.exp(-dt / (state.kicked > state.rush ? 0.12 : 0.6)));
+      const rush = Math.max(state.boost, state.rush);
+      const pace = s.speed * (reduce ? 0.3 : 1) * (1 + (s.boost - 1) * rush) * drivePace(driven);
       shared.uTime.value += dt * pace;
-      shared.uStretch.value = state.boost * 1.1;
+      shared.uStretch.value = rush * 1.1;
       shared.uCurvature.value = s.curvature;
 
       const target = CURVES.indexOf(s.curve) - 1;
@@ -1018,7 +1038,7 @@ const Hyperspeed = ({
       roadUniforms.uOpacity.value = s.roadOpacity;
       roadMaterial.depthWrite = s.roadOpacity > 0.5;
 
-      const fovTarget = reduce ? s.fov : s.fov + (s.boostFov - s.fov) * state.boost;
+      const fovTarget = reduce ? s.fov : s.fov + (s.boostFov - s.fov) * rush;
       state.fovVelocity += ((fovTarget - state.fov) * 90 - state.fovVelocity * 13) * dt;
       state.fov += state.fovVelocity * dt;
       camera.fov = state.fov;
@@ -1132,6 +1152,9 @@ const Hyperspeed = ({
       window.removeEventListener('blur', onUp);
       disposables.forEach(item => item.dispose());
       renderer.dispose();
+      // Upstream leaves the context for the collector; the screen remounts a backdrop at every
+      // song change, and live contexts pile up until the browser drops the oldest.
+      renderer.forceContextLoss();
       renderer.domElement.remove();
     };
   }, []);

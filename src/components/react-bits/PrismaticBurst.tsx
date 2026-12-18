@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { drivePace, driveSwell, takeKick, type MusicDriveRef } from './music-drive';
 
 const BLOOM_LEVELS = 4;
 const MAX_PULSES = 4;
@@ -32,11 +33,14 @@ export interface PrismaticBurstProps {
   mixBlendMode?: CSSProperties['mixBlendMode'] | 'none';
   paused?: boolean;
   dpr?: number;
+  /** The music (`music-drive.ts`): the burst turns faster with the level and leans in on the beat, and a kick gives it the click's rush of turn without its ring of light. Never brighter. */
+  drive?: MusicDriveRef;
   className?: string;
   style?: CSSProperties;
 }
 
 interface Settings {
+  drive?: MusicDriveRef;
   colors: string[];
   intensity: number;
   speed: number;
@@ -470,15 +474,15 @@ const PrismaticBurst = ({
   mixBlendMode,
   paused = false,
   dpr,
+  drive,
   className = '',
   style
 }: PrismaticBurstProps) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wakeRef = useRef<(() => void) | null>(null);
-  const settingsRef = useRef<Settings>(null as unknown as Settings);
   const [generation, setGeneration] = useState(0);
-  settingsRef.current = {
+  const settings: Settings = {
     colors: Array.isArray(colors) ? colors.slice(0, 64).map(String) : [],
     intensity: Math.max(0, intensity),
     speed,
@@ -503,8 +507,15 @@ const PrismaticBurst = ({
     scale: clamp(resolution ?? QUALITY[quality] ?? QUALITY.high, MIN_SCALE, 1),
     lightMode,
     paused,
-    dpr
+    dpr,
+    drive
   };
+  const settingsRef = useRef(settings);
+  // Upstream assigns the ref during render; React 19's rules want it done
+  // after commit. Declared before the drawing effect so it runs first.
+  useEffect(() => {
+    settingsRef.current = settings;
+  });
 
   useEffect(() => {
     const container = containerRef.current;
@@ -655,6 +666,7 @@ const PrismaticBurst = ({
       const offsetY = s.offsetY * toScene - ny * parallax;
 
       const t = state.phase;
+      const zoom = s.zoom * (reduce ? 1 : driveSwell(s.drive?.current, 0.1));
       let orient: Float32Array | number[];
       if (s.animation === 0) {
         const a = t * 0.2;
@@ -699,11 +711,11 @@ const PrismaticBurst = ({
       gl.uniform2f(b.uOffset, offsetX, offsetY);
       gl.uniform1f(b.uNoiseAmount, s.grain);
       gl.uniform1i(b.uRayCount, s.rayCount);
-      gl.uniform1f(b.uZoom, s.zoom);
+      gl.uniform1f(b.uZoom, zoom);
       gl.uniform1f(b.uRayWidth, s.rayWidth);
       gl.uniform1f(b.uTwist, s.twist);
       gl.uniform1f(b.uFlow, state.flow);
-      gl.uniform1f(b.uCenterFade, s.centerFade * Math.max(1, s.zoom));
+      gl.uniform1f(b.uCenterFade, s.centerFade * Math.max(1, zoom));
       gl.uniform4f(
         b.uPointer,
         state.smoothX * toScene,
@@ -791,10 +803,15 @@ const PrismaticBurst = ({
       else if (state.intro < 1) state.intro = Math.min(1, state.intro + dt / INTRO_SECONDS);
       const rush = 3 * Math.pow(1 - state.intro, 2);
       const running = !s.paused && !reduce;
+      const driven = s.drive?.current;
+      const pace = drivePace(driven);
+      // The click's rush of turn, without its pulses: those are rings of light.
+      const kick = takeKick(driven);
+      if (kick > 0 && running) state.kick = Math.min(5, state.kick + 2.4 * kick);
       if (running) {
         state.time += dt;
-        state.phase += dt * s.speed * (1 + rush) + state.kick * dt;
-        state.flow += dt * s.flow * 1.2;
+        state.phase += dt * s.speed * (1 + rush) * pace + state.kick * dt;
+        state.flow += dt * s.flow * 1.2 * pace;
       }
       state.kick *= Math.exp(-dt * 3.5);
       if (state.kick < 1e-3) state.kick = 0;
@@ -809,7 +826,8 @@ const PrismaticBurst = ({
       state.smoothX += (pointer.x - state.smoothX) * follow;
       state.smoothY += (pointer.y - state.smoothY) * follow;
       state.touch += ((engaged ? 1 : 0) - state.touch) * (1 - Math.exp(-dt * (engaged ? 5 : 2.5)));
-      if (s.animation === 2 && pointer.inside) {
+      // Upstream follows the pointer in 'hover' even with `mouseInteraction` off; a projector wants neither.
+      if (s.animation === 2 && s.mouseInteraction && pointer.inside) {
         const width = Math.max(1, container.clientWidth);
         const height = Math.max(1, container.clientHeight);
         state.hoverX += (clamp(pointer.x / width, 0, 1) - state.hoverX) * follow;

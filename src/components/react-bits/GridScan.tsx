@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type CSSProperties, type HTMLAttributes } from 'react';
+import { drivePace, spreadPoint, takeKick, type MusicDriveRef } from './music-drive';
 
 export type GridScanLineStyle = 'solid' | 'dashed' | 'dotted';
 
@@ -36,6 +37,8 @@ export interface GridScanProps extends Omit<HTMLAttributes<HTMLDivElement>, 'sty
   intro?: boolean;
   lightMode?: boolean;
   dpr?: number;
+  /** The music (`music-drive.ts`): the scan sweeps and the room drifts faster with the level, and a kick fires the click effect - a fresh sweep, or a ping. Never brighter. */
+  drive?: MusicDriveRef;
   style?: CSSProperties;
 }
 
@@ -64,6 +67,7 @@ type Settings = {
   intro: boolean;
   lightMode: boolean;
   dpr?: number;
+  drive?: MusicDriveRef;
 };
 
 type Program = { program: WebGLProgram; uniforms: Record<string, WebGLUniformLocation | null> };
@@ -536,6 +540,7 @@ export const GridScan = ({
   intro = true,
   lightMode = false,
   dpr,
+  drive,
   className = '',
   style,
   ...rest
@@ -570,10 +575,15 @@ export const GridScan = ({
     enableGyro,
     intro,
     lightMode,
-    dpr
+    dpr,
+    drive
   };
   const settingsRef = useRef(settings);
-  settingsRef.current = settings;
+  // Upstream assigns the ref during render; React 19's rules want it done
+  // after commit. Declared before the drawing effect so it runs first.
+  useEffect(() => {
+    settingsRef.current = settings;
+  });
 
   useEffect(() => {
     const container = containerRef.current;
@@ -632,6 +642,7 @@ export const GridScan = ({
     const pingData = new Float32Array(MAX_PINGS * 4);
     const pingAlpha = new Float32Array(MAX_PINGS);
     let time = 0;
+    let beats = 0;
     let introClock = settingsRef.current.intro && !reduce ? 0 : 1;
     let raf = 0;
     let last = 0;
@@ -837,8 +848,18 @@ export const GridScan = ({
       const s = settingsRef.current;
       const dt = last ? clamp((now - last) / 1000, 0.001, 0.05) : 1 / 60;
       last = now;
-      time += dt;
+      const driven = s.drive?.current;
+      time += dt * drivePace(driven);
       if (introClock < 1) introClock = Math.min(1, introClock + dt / INTRO_SECONDS);
+      if (takeKick(driven) > 0 && !reduce && s.clickEffect !== 'none') {
+        if (s.clickEffect === 'scan') {
+          if (introClock >= 1) startSweep(s);
+        } else {
+          const [px, py] = spreadPoint(++beats);
+          pings.unshift({ ...castRay(0.1 + 0.8 * px, 0.1 + 0.8 * py), age: 0 });
+          if (pings.length > MAX_PINGS) pings.pop();
+        }
+      }
       const { roomDepth } = roomSize();
       updateScan(s, roomDepth);
       aimEye(s);
@@ -884,7 +905,8 @@ export const GridScan = ({
         settling ||
         hover.strength > 0.002 ||
         (!reduce && s.parallax > 0 && !look.held) ||
-        (s.points && !reduce && scan.alpha > 0);
+        (s.points && !reduce && scan.alpha > 0) ||
+        (!reduce && !!driven);
       if (busy) raf = requestAnimationFrame(frame);
       else last = 0;
     };
@@ -925,7 +947,8 @@ export const GridScan = ({
     const onPointerDown = (event: PointerEvent) => {
       const s = settingsRef.current;
       const { u, v, inside } = locate(event);
-      if (!inside || reduce || s.clickEffect === 'none') return;
+      // Upstream fires its click effect even with `interactive` off; a projector wants neither.
+      if (!inside || reduce || !s.interactive || s.clickEffect === 'none') return;
       if (s.clickEffect === 'scan') {
         if (introClock >= 1) startSweep(s);
       } else {

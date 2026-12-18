@@ -15,7 +15,7 @@ import {
   recentHistory,
   type QueueRow,
 } from "@/lib/dj-floor";
-import { parseBackdropChoice } from "@/lib/dj-backdrops";
+import { parseAutoExcluded, parseBackdropChoice } from "@/lib/dj-backdrops";
 import { effectLabel, pressState } from "@/lib/dj-effects";
 import { tally, upcoming } from "@/lib/dj-queue";
 import { requestOrigin } from "@/lib/request-origin";
@@ -174,7 +174,10 @@ export default async function DanceFloorAdminPage() {
 
         <section>
           <h2 className="eyebrow mb-2 text-brass">Lyrics screen backdrop</h2>
-          <BackdropPicker backdrop={parseBackdropChoice(floor.screenBackdrop)} />
+          <BackdropPicker
+            backdrop={parseBackdropChoice(floor.screenBackdrop)}
+            autoExcluded={parseAutoExcluded(floor.screenAutoExcluded)}
+          />
         </section>
 
         <section>

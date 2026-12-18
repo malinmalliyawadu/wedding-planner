@@ -169,6 +169,20 @@
       "when": 1797574371199,
       "tag": "0023_lyrics_screen_movement",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797579518696,
+      "tag": "0024_lyrics_screen_auto_pool",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797579519972,
+      "tag": "0025_lyrics_screen_threads_rename",
+      "breakpoints": true
     }
   ]
 }

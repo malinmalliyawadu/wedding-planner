@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, type HTMLAttributes } from 'react';
+import { drivePace, driveSwell, spreadPoint, takeKick, type MusicDriveRef } from './music-drive';
 
 export interface PlasmaWaveProps extends HTMLAttributes<HTMLDivElement> {
   colors?: string[];
@@ -27,9 +28,12 @@ export interface PlasmaWaveProps extends HTMLAttributes<HTMLDivElement> {
   lightMode?: boolean;
   paused?: boolean;
   dpr?: number;
+  /** The music (`music-drive.ts`): the beams twist faster with the level and bend wider on the beat, and a kick raises the pointer's swell along them. Never brighter. */
+  drive?: MusicDriveRef;
 }
 
 type Settings = {
+  drive?: MusicDriveRef;
   color1: string;
   color2: string;
   speed: number;
@@ -326,6 +330,7 @@ export default function PlasmaWave({
   lightMode = false,
   paused = false,
   dpr,
+  drive,
   className = '',
   ...rest
 }: PlasmaWaveProps) {
@@ -357,10 +362,15 @@ export default function PlasmaWave({
     opacity: clamp(opacity, 0, 1),
     lightMode,
     paused,
-    dpr
+    dpr,
+    drive
   };
   const settingsRef = useRef(settings);
-  settingsRef.current = settings;
+  // Upstream assigns the ref during render; React 19's rules want it done
+  // after commit. Declared before the drawing effect so it runs first.
+  useEffect(() => {
+    settingsRef.current = settings;
+  });
 
   useEffect(() => {
     const container = containerRef.current;
@@ -449,6 +459,9 @@ export default function PlasmaWave({
       heat: 0,
       heatVelocity: 0,
       heatX: 0,
+      swell: 0,
+      swellVelocity: 0,
+      beats: 0,
       lensX: 0,
       lensY: 0
     };
@@ -480,10 +493,11 @@ export default function PlasmaWave({
       gl.uniform1f(u.uSpeed1, s.speed1);
       gl.uniform1f(u.uSpeed2, s.speed2);
       gl.uniform1f(u.uDir2, s.dir2);
-      gl.uniform1f(u.uBend1, s.bend1 * (0.3 + 0.7 * presence));
-      gl.uniform1f(u.uBend2, s.bend2 * (0.3 + 0.7 * presence));
+      const breathe = reduce ? 1 : driveSwell(s.drive?.current, 0.2);
+      gl.uniform1f(u.uBend1, s.bend1 * (0.3 + 0.7 * presence) * breathe);
+      gl.uniform1f(u.uBend2, s.bend2 * (0.3 + 0.7 * presence) * breathe);
       gl.uniform1f(u.uThickness, s.thickness);
-      gl.uniform3f(u.uHeat, state.heatX, state.heat, 1.4);
+      gl.uniform3f(u.uHeat, state.heatX, state.heat + state.swell, 1.4);
       gl.uniform3fv(u.uColor1, toLinear(s.color1));
       gl.uniform3fv(u.uColor2, toLinear(s.color2));
       gl.uniform1f(u.uCore, s.core);
@@ -558,13 +572,17 @@ export default function PlasmaWave({
       run(composite, null, canvas.width, canvas.height);
     };
 
-    const heatTarget = (s: Settings): number | null => {
-      if (!(s.mouseInteraction && pointer.inside) || reduce) return null;
-      const x = pointer.x + s.xOffset - view.width / 2;
-      const y = view.height - pointer.y + s.yOffset - view.height / 2;
+    const heatAt = (s: Settings, px: number, py: number) => {
+      const x = px + s.xOffset - view.width / 2;
+      const y = view.height - py + s.yOffset - view.height / 2;
       const c = Math.cos(s.rotation);
       const sn = Math.sin(s.rotation);
       return (7 * (c * x + sn * y)) / view.height / s.focalLength - 15;
+    };
+
+    const heatTarget = (s: Settings): number | null => {
+      if (!(s.mouseInteraction && pointer.inside) || reduce) return null;
+      return heatAt(s, pointer.x, pointer.y);
     };
 
     const frame = (now: number) => {
@@ -574,7 +592,18 @@ export default function PlasmaWave({
       const dt = last ? Math.min(0.05, (now - last) / 1000) : 1 / 60;
       last = now;
       const moving = !s.paused && !reduce;
-      if (moving) state.time += dt * s.speed;
+      const driven = s.drive?.current;
+      if (moving) state.time += dt * s.speed * drivePace(driven);
+      const kick = takeKick(driven);
+      if (kick > 0 && moving && !(s.mouseInteraction && pointer.inside)) {
+        // The pointer's swell, raised where the music lands rather than under a hand: lens
+        // and all would brighten, so the kick bends the beams and leaves the light alone.
+        const [px, py] = spreadPoint(++state.beats);
+        state.heatX = heatAt(s, (0.1 + 0.8 * px) * view.width, (0.1 + 0.8 * py) * view.height);
+        state.swellVelocity += 7 * Math.min(kick, 1.6);
+      }
+      state.swellVelocity += (-40 * state.swell - 9 * state.swellVelocity) * dt;
+      state.swell = clamp(state.swell + state.swellVelocity * dt, 0, 1.15);
       if (!s.intro || reduce) state.intro = 1;
       else if (state.intro < 1) state.intro = Math.min(1, state.intro + dt / INTRO_SECONDS);
       const target = heatTarget(s);
@@ -584,7 +613,12 @@ export default function PlasmaWave({
       state.lensX += (pointer.x - state.lensX) * (1 - Math.exp(-dt * 8));
       state.lensY += (pointer.y - state.lensY) * (1 - Math.exp(-dt * 8));
       render();
-      const settling = state.intro < 1 || state.heat > 0.001 || Math.abs(state.heatVelocity) > 0.001;
+      const settling =
+        state.intro < 1 ||
+        state.heat > 0.001 ||
+        Math.abs(state.heatVelocity) > 0.001 ||
+        state.swell > 0.001 ||
+        Math.abs(state.swellVelocity) > 0.001;
       if (moving || settling) raf = requestAnimationFrame(frame);
       else last = 0;
     };
