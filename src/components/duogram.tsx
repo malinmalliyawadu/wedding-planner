@@ -14,9 +14,11 @@ export function Duogram({
   tone?: "light" | "dark";
   /**
    * "sm" for the phone header, where the mark sits beside the names;
-   * "display" for the wall, where it is read from across a marquee.
+   * "display" for the wall, where it is read from across a marquee;
+   * "inherit" takes the font size of whatever holds it, for a page that
+   * sizes its own type (the lyrics screen, in vh).
    */
-  size?: "sm" | "lg" | "display";
+  size?: "sm" | "lg" | "display" | "inherit";
 }) {
   const initialA = (a[0] ?? "A").toUpperCase();
   const initialB = (b[0] ?? "B").toUpperCase();
@@ -32,7 +34,9 @@ export function Duogram({
           ? "text-2xl"
           : size === "display"
             ? "text-[clamp(4rem,10vw,10rem)]"
-            : "text-[2.75rem]"
+            : size === "inherit"
+              ? ""
+              : "text-[2.75rem]"
       }`}
     >
       <span className={colorA}>{initialA}</span>

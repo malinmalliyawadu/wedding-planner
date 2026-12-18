@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { MirrorBall } from "@/app/(public)/_dance-floor/mirror-ball";
+import { Duogram } from "@/components/duogram";
 import { RESTING_DRIVE, type MusicDrive } from "@/components/react-bits/music-drive";
 import {
   autoPool,
@@ -800,6 +801,7 @@ export function ScreenView({
         {mode !== "idle" && scene.comingIn && <ComingIn song={scene.comingIn} />}
       </div>
       {mode !== "idle" && danceQr && <QrCorner danceQr={danceQr} />}
+      {mode !== "idle" && <Mark couple={couple} />}
 
       {beatTest.on && <BeatTest boxRef={beatRef} delayMs={beatTest.delayMs} />}
 
@@ -1038,6 +1040,21 @@ function QrCorner({ danceQr }: { danceQr: string }) {
         <span className="dj-screen-qr-hint">Scan to ask and vote</span>
       </figcaption>
     </figure>
+  );
+}
+
+/**
+ * Whose night this is, in the top corner while a song is on: the
+ * duogram, as the sidebar and the wall carry it. The welcome names the
+ * couple large between songs; this keeps the mark up once the words take
+ * the screen, so a projector showing lyrics reads as part of the wedding
+ * rather than as somebody's karaoke software.
+ */
+function Mark({ couple }: { couple: { a: string; b: string } }) {
+  return (
+    <div className="dj-screen-mark">
+      <Duogram a={couple.a} b={couple.b} tone="light" size="inherit" />
+    </div>
   );
 }
 
