@@ -1,16 +1,17 @@
 "use server";
 
-import { requestDanceSong, voteOnDanceSong } from "@/lib/public/mutations";
+import { requestDanceSong, voteOnDanceSong, withdrawDanceSong } from "@/lib/public/mutations";
 import {
   floorRequestResult,
   floorVoteResult,
+  floorWithdrawResult,
   parseFloorSong,
   type FloorActionResult,
   type FloorSongInput,
 } from "../../../_dance-floor/action-results";
 
 /**
- * The dance floor's two public actions behind the venue's QR code. They
+ * The dance floor's public actions behind the venue's QR code. They
  * take the code and nothing else: the phone asking is read from its own
  * cookie inside `src/lib/public/mutations.ts`, never from the caller.
  */
@@ -29,4 +30,8 @@ export async function voteOnSong(
 ): Promise<FloorActionResult> {
   if (kind !== "up" && kind !== "down" && kind !== "skip") return { ok: false, message: "Unknown vote." };
   return floorVoteResult(await voteOnDanceSong({ shareCode: code }, itemId, kind, on === true));
+}
+
+export async function withdrawSong(code: string, itemId: number): Promise<FloorActionResult> {
+  return floorWithdrawResult(await withdrawDanceSong({ shareCode: code }, itemId));
 }

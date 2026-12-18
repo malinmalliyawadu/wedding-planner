@@ -52,14 +52,6 @@ export async function saveArrangement(
   return { status: "success" };
 }
 
-/** Put everyone back in the pool and let the solver have the room. */
-export async function clearSeating(): Promise<void> {
-  await requireAdmin();
-
-  await db.update(guests).set({ tableId: null, pinned: false });
-  revalidateSeating();
-}
-
 /* ------------------------------------------------------------ constraints */
 
 const constraintSchema = z

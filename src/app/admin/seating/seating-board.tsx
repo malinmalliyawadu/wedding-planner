@@ -8,6 +8,7 @@ import {
   PinOff,
   Play,
   Save,
+  Undo2,
   Users,
 } from "lucide-react";
 import { Button } from "@/components/ui";
@@ -21,7 +22,7 @@ import {
   type SeatingInput,
   type SeatingTable,
 } from "@/lib/seating";
-import { clearSeating, saveArrangement } from "./actions";
+import { saveArrangement } from "./actions";
 import { GuestChip, type BoardGuest } from "./guest-chip";
 
 type Props = {
@@ -181,16 +182,27 @@ export function SeatingBoard({
               Unpin all ({pins.size})
             </button>
           )}
+          {/* Clearing only empties the plan on screen: nothing is lost
+              until Save, and Undo puts back what was saved. It used to
+              wipe every seat and pin on the server at one tap. */}
+          {dirty && (
+            <button
+              onClick={() => {
+                setSeats(new Map(guests.map((g) => [g.id, g.tableId])));
+                setPins(new Set(guests.filter((g) => g.pinned).map((g) => g.id)));
+              }}
+              className="inline-flex items-center gap-1.5 text-xs text-ink-soft hover:text-ink pointer-coarse:min-h-11"
+            >
+              <Undo2 size={13} aria-hidden />
+              Undo changes
+            </button>
+          )}
           <button
-            onClick={() =>
-              startSaving(async () => {
-                await clearSeating();
-                setSeats(new Map(guests.map((g) => [g.id, null])));
-                setPins(new Set());
-                router.refresh();
-              })
-            }
-            className="inline-flex items-center gap-1.5 text-xs text-ink-soft hover:text-ink"
+            onClick={() => {
+              setSeats(new Map(guests.map((g) => [g.id, null])));
+              setPins(new Set());
+            }}
+            className="inline-flex items-center gap-1.5 text-xs text-ink-soft hover:text-ink pointer-coarse:min-h-11"
           >
             <Eraser size={13} aria-hidden />
             Clear

@@ -178,7 +178,8 @@ export default async function DanceFloorAdminPage() {
             <ActButton
               kind="importReplies"
               variant="ghost"
-              confirmText="Add every song from the reply cards to the queue, with a vote from each household that asked for it?"
+              confirmText="Adds every song from the reply cards to the queue, with a vote from each household that asked for it."
+              confirmLabel="Add them"
             >
               Add the reply cards&rsquo; songs
             </ActButton>

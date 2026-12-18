@@ -1,4 +1,5 @@
-import { EmptyState, PageHeader } from "@/components/ui";
+import { Plus } from "lucide-react";
+import { Button, EmptyState, PageHeader } from "@/components/ui";
 import { getSettings } from "@/lib/queries";
 import { MoneyGap } from "../money-gap";
 import { loadMoneyPicture } from "../money-picture";
@@ -29,7 +30,18 @@ export default async function BudgetPage() {
         <EmptyState
           title="No budget items yet"
           hint="Add what you are paying for. Split each cost into the part that is fixed and the part that scales with the guest count."
-          action={<BudgetItemDialog />}
+          action={
+            <BudgetItemDialog
+              categories={[]}
+              names={{ a: settings.partnerAName, b: settings.partnerBName }}
+              trigger={
+                <Button size="sm">
+                  <Plus size={14} aria-hidden />
+                  Add budget item
+                </Button>
+              }
+            />
+          }
         />
       ) : (
         <>

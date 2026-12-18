@@ -11,6 +11,7 @@ import {
 } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Copy, Disc3, Download, Lock, QrCode, RefreshCw } from "lucide-react";
+import { Confirm } from "@/components/confirm";
 import { Button, Field, inputClass } from "@/components/ui";
 import { idleResult, type ActionResult } from "@/lib/action-result";
 import { FLOOR_ACCESS, type FloorAccess } from "@/lib/dj-queue";
@@ -79,15 +80,17 @@ const ACCESS: Record<
 export function AccessSwitch({ access }: { access: FloorAccess }) {
   const [shown, setShown] = useOptimistic(access);
   const [pending, startTransition] = useTransition();
+  const [error, setError] = useState<string | null>(null);
   const current = ACCESS[shown];
   const Icon = current.icon;
 
   function choose(next: FloorAccess) {
     if (next === shown) return;
+    setError(null);
     startTransition(async () => {
       setShown(next);
       const result = await setFloorAccess(next);
-      if (result.status === "error") alert(result.message);
+      if (result.status === "error") setError(result.message);
     });
   }
 
@@ -147,6 +150,11 @@ export function AccessSwitch({ access }: { access: FloorAccess }) {
           })}
         </div>
       </div>
+      {error && (
+        <p role="alert" className="mt-3 text-sm text-madder">
+          {error}
+        </p>
+      )}
     </div>
   );
 }
@@ -168,31 +176,49 @@ export function ActButton({
   itemId = 0,
   variant = "subtle",
   confirmText,
+  confirmLabel,
   children,
 }: {
   kind: keyof typeof RUN;
   itemId?: number;
   variant?: "primary" | "subtle" | "ghost" | "danger";
   confirmText?: string;
+  /** The confirm button's label when `confirmText` asks first. */
+  confirmLabel?: string;
   children: ReactNode;
 }) {
   const [pending, startTransition] = useTransition();
-  return (
-    <Button
-      size="sm"
-      variant={variant}
-      disabled={pending}
-      className="pointer-coarse:min-h-11"
-      onClick={() => {
-        if (confirmText && !confirm(confirmText)) return;
-        startTransition(async () => {
-          const result = await RUN[kind](itemId);
-          if (result.status === "error") alert(result.message);
-        });
-      }}
-    >
+  const [error, setError] = useState<string | null>(null);
+
+  function run() {
+    setError(null);
+    startTransition(async () => {
+      const result = await RUN[kind](itemId);
+      if (result.status === "error") setError(result.message);
+    });
+  }
+
+  const button = (onClick: () => void) => (
+    <Button size="sm" variant={variant} disabled={pending} className="pointer-coarse:min-h-11" onClick={onClick}>
       {children}
     </Button>
+  );
+
+  return (
+    <>
+      {confirmText ? (
+        <Confirm question={confirmText} confirmLabel={confirmLabel ?? "Go ahead"} cancelLabel="Not now" tone="primary" onConfirm={run}>
+          {button}
+        </Confirm>
+      ) : (
+        button(run)
+      )}
+      {error && (
+        <span role="alert" className="self-center text-xs text-madder">
+          {error}
+        </span>
+      )}
+    </>
   );
 }
 
@@ -282,20 +308,21 @@ export function ShareCodeCard({
   const [pending, startTransition] = useTransition();
   const [copied, setCopied] = useState(false);
 
+  const [error, setError] = useState<string | null>(null);
+
   function replace() {
-    if (
-      url &&
-      !confirm(
-        "Make a new QR code? Every printed copy of the current one stops working straight away.",
-      )
-    ) {
-      return;
-    }
+    setError(null);
     startTransition(async () => {
       const result = await newShareCode();
-      if (result.status === "error") alert(result.message);
+      if (result.status === "error") setError(result.message);
     });
   }
+
+  const errorLine = error && (
+    <p role="alert" className="mt-2 text-sm text-madder">
+      {error}
+    </p>
+  );
 
   async function copy() {
     if (!url) return;
@@ -318,6 +345,7 @@ export function ShareCodeCard({
         <Button variant="subtle" disabled={pending} onClick={replace} className="shrink-0 pointer-coarse:min-h-11">
           {pending ? "Making…" : "Make the QR code"}
         </Button>
+        {errorLine}
       </div>
     );
   }
@@ -356,11 +384,22 @@ export function ShareCodeCard({
             <Download size={15} aria-hidden />
             Download to print
           </a>
-          <Button size="sm" variant="ghost" disabled={pending} onClick={replace} className="pointer-coarse:min-h-11">
-            <RefreshCw size={15} aria-hidden />
-            {pending ? "Replacing…" : "Replace the code"}
-          </Button>
+          <Confirm
+            question="Every printed copy of the current code stops working straight away."
+            confirmLabel="Replace it"
+            pendingLabel="Replacing…"
+            pending={pending}
+            onConfirm={replace}
+          >
+            {(ask) => (
+              <Button size="sm" variant="ghost" onClick={ask} className="pointer-coarse:min-h-11">
+                <RefreshCw size={15} aria-hidden />
+                Replace the code
+              </Button>
+            )}
+          </Confirm>
         </div>
+        {errorLine}
       </div>
     </div>
   );

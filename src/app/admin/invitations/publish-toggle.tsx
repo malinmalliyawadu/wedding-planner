@@ -2,6 +2,7 @@
 
 import { Globe, Lock } from "lucide-react";
 import { useTransition } from "react";
+import { Confirm } from "@/components/confirm";
 import { Button } from "@/components/ui";
 import { mintMissingLinks, setPublished } from "./actions";
 
@@ -57,25 +58,39 @@ export function PublishToggle({ published }: { published: boolean }) {
           >
             Create any missing links
           </Button>
-          <Button
-            variant={published ? "subtle" : "primary"}
-            disabled={pending}
-            onClick={() => {
-              if (
-                !published &&
-                !confirm(
-                  "Going live means anyone with a link can read the invitation, the schedule and your venue address. Continue?",
-                )
-              ) {
-                return;
+          {published ? (
+            <Button
+              variant="subtle"
+              disabled={pending}
+              onClick={() =>
+                startTransition(() => {
+                  void setPublished(false);
+                })
               }
-              startTransition(() => {
-                void setPublished(!published);
-              });
-            }}
-          >
-            {published ? "Take it offline" : "Take it live"}
-          </Button>
+            >
+              Take it offline
+            </Button>
+          ) : (
+            <Confirm
+              question="Anyone with a link will be able to read the invitation, the schedule and the venue address."
+              confirmLabel="Take it live"
+              cancelLabel="Not yet"
+              tone="primary"
+              pending={pending}
+              pendingLabel="Going live…"
+              onConfirm={() =>
+                startTransition(() => {
+                  void setPublished(true);
+                })
+              }
+            >
+              {(ask) => (
+                <Button variant="primary" disabled={pending} onClick={ask}>
+                  Take it live
+                </Button>
+              )}
+            </Confirm>
+          )}
         </div>
       </div>
     </div>

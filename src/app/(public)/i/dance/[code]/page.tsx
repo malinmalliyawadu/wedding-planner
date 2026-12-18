@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { readPhoneKey } from "@/lib/public/dance-phone";
 import { getCouple, getDanceFloorForShareCode } from "@/lib/public/queries";
 import { danceViewport, DanceFloorScreen } from "../../../_dance-floor/screen";
-import { requestSong, voteOnSong } from "./actions";
+import { requestSong, voteOnSong, withdrawSong } from "./actions";
 
 /**
  * The dance floor through the QR code at the venue - on the tables, the
@@ -41,6 +41,7 @@ export default async function SharedDanceFloorPage({
       searchPath={`/i/dance/${code}/songs`}
       request={requestSong.bind(null, code)}
       vote={voteOnSong.bind(null, code)}
+      withdraw={withdrawSong.bind(null, code)}
       goneHint="Scan the QR code at the venue again."
     />
   );

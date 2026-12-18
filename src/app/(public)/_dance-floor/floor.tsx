@@ -43,7 +43,8 @@ type Direction = "up" | "down";
 type Patch =
   | { type: Direction; id: number; on: boolean }
   | { type: "skip"; id: number; on: boolean }
-  | { type: "request"; song: FloorSongInput; tempId: number };
+  | { type: "request"; song: FloorSongInput; tempId: number }
+  | { type: "withdraw"; id: number };
 
 /**
  * A tap, applied ahead of the server. Each is written to be harmless if
@@ -66,6 +67,15 @@ function applyPatch(state: DanceFloorState, patch: Patch): DanceFloorState {
       return {
         ...state,
         nowPlaying: { ...on, votedSkip: patch.on, skipVotes: Math.max(0, on.skipVotes + (patch.on ? 1 : -1)) },
+      };
+    }
+    case "withdraw": {
+      const gone = state.upNext.find((song) => song.id === patch.id && song.mine && song.stage === "waiting");
+      if (!gone) return state;
+      return {
+        ...state,
+        yourWaiting: Math.max(0, state.yourWaiting - 1),
+        upNext: state.upNext.filter((song) => song !== gone),
       };
     }
     case "request": {
@@ -125,6 +135,7 @@ export function Floor({
   searchPath,
   request,
   vote,
+  withdraw,
   invitationHref,
   goneHint,
 }: {
@@ -134,6 +145,7 @@ export function Floor({
   searchPath: string;
   request: (song: FloorSongInput) => Promise<FloorActionResult>;
   vote: (itemId: number, kind: Direction | "skip", on: boolean) => Promise<FloorActionResult>;
+  withdraw: (itemId: number) => Promise<FloorActionResult>;
   /** Back to the guest's own invitation, when they came in by it. */
   invitationHref?: string;
   /** What to do when the link stops working. */
@@ -143,7 +155,7 @@ export function Floor({
   const [connection, setConnection] = useState<Connection>("live");
   const [view, addPatch] = useOptimistic(floor, applyPatch);
   const [, startTransition] = useTransition();
-  const [toast, setToast] = useState<{ id: number; text: string; tone: "ok" | "no" } | null>(null);
+  const [toast, setToast] = useState<ToastState>(null);
   const [flashKey, setFlashKey] = useState<string | null>(null);
   const misses = useRef(0);
   /** The first poll, which is what hands a QR-code phone its cookie. */
@@ -309,6 +321,7 @@ export function Floor({
                 flashKey={flashKey}
                 onFlashed={() => setFlashKey(null)}
                 onVote={(id, direction, on) => run({ type: direction, id, on }, () => vote(id, direction, on))}
+                onWithdraw={(id) => run({ type: "withdraw", id }, () => withdraw(id))}
               />
               <HowItWorks floor={view} />
             </>
@@ -327,17 +340,18 @@ export function Floor({
         )}
       </main>
 
-      {live && (
-        <RequestBar floor={live} onOpen={openSearch} />
+      {live ? (
+        <RequestBar floor={live} toast={toast} onOpen={openSearch} />
+      ) : (
+        <Toast toast={toast} />
       )}
-
-      <Toast toast={toast} />
 
       <SearchSheet
         sheetRef={sheetRef}
         inputRef={searchRef}
         searchPath={searchPath}
         queued={queued}
+        suggestions={view.open ? view.upNext.filter((song) => song.stage === "waiting" && !song.votedUp && !song.votedDown && !song.mine).slice(0, 5) : []}
         onPick={pick}
       />
     </>
@@ -537,18 +551,47 @@ function Meter({ value, max }: { value: number; max: number }) {
  * the rows glide to their new places rather than jumping, which is most
  * of what makes the page feel live.
  */
+/** How long the list holds still after a vote, so the next tap lands where the thumb aimed. */
+const HOLD_MS = 1500;
+
 function UpNext({
-  songs,
+  songs: live,
   flashKey,
   onFlashed,
   onVote,
+  onWithdraw,
 }: {
   songs: FloorSong[];
   flashKey: string | null;
   onFlashed: () => void;
   onVote: (id: number, direction: Direction, on: boolean) => void;
+  onWithdraw: (id: number) => void;
 }) {
   const listRef = useRef<HTMLOListElement>(null);
+  /*
+   * A vote reorders the list, and a guest voting down a run of songs
+   * would otherwise find the next row had slid away under their thumb
+   * and vote for whatever took its place. So after a vote the rows keep
+   * the order they had, for a moment after the last tap, and then glide
+   * to where the room has put them. New songs join at the bottom
+   * meanwhile; songs that have gone simply go.
+   */
+  const [held, setHeld] = useState<number[] | null>(null);
+  const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (holdTimer.current) clearTimeout(holdTimer.current);
+    },
+    [],
+  );
+  const songs = held ? holdOrder(live, held) : live;
+
+  function vote(id: number, direction: Direction, on: boolean) {
+    setHeld((order) => order ?? songs.map((song) => song.id));
+    if (holdTimer.current) clearTimeout(holdTimer.current);
+    holdTimer.current = setTimeout(() => setHeld(null), HOLD_MS);
+    onVote(id, direction, on);
+  }
   /** Where each row sat in the layout at the last render, by song. */
   const tops = useRef(new Map<string, number>());
   const glides = useRef(new WeakMap<HTMLElement, Animation>());
@@ -655,6 +698,23 @@ function UpNext({
                     <p className="mt-1 flex items-center gap-1.5 text-[0.75rem] font-semibold text-(--champagne)">
                       <span className="size-1.5 rounded-full bg-(--champagne)" aria-hidden />
                       Your request
+                      {/* Yours alone until someone else votes for it;
+                          after that it is the room's song too. */}
+                      {song.stage === "waiting" && song.id > 0 && song.upVotes <= (song.votedUp ? 1 : 0) && (
+                        <>
+                          <span className="text-(--moon-faint)" aria-hidden>
+                            ·
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => onWithdraw(song.id)}
+                            aria-label={`Take back your request for ${song.title}`}
+                            className="-my-3 inline-flex min-h-11 cursor-pointer items-center font-semibold text-(--moon-soft) underline decoration-(--line-strong) underline-offset-4 hover:text-(--moon)"
+                          >
+                            Take it back
+                          </button>
+                        </>
+                      )}
                     </p>
                   )}
                 </div>
@@ -664,7 +724,7 @@ function UpNext({
                     Next
                   </span>
                 ) : (
-                  <Votes song={song} onVote={onVote} />
+                  <Votes song={song} onVote={vote} />
                 )}
               </li>
             );
@@ -673,6 +733,13 @@ function UpNext({
       )}
     </section>
   );
+}
+
+/** `songs` in the order of `held` (ids), with anything new after, in its own order. */
+function holdOrder(songs: FloorSong[], held: number[]): FloorSong[] {
+  const at = new Map(held.map((id, i) => [id, i]));
+  const kept = songs.filter((song) => at.has(song.id)).sort((a, b) => at.get(a.id)! - at.get(b.id)!);
+  return [...kept, ...songs.filter((song) => !at.has(song.id))];
 }
 
 /**
@@ -733,22 +800,29 @@ function Votes({
           <ChevronUp size={20} strokeWidth={2.5} aria-hidden className={icon} />
         )}
       </button>
-      <button
-        type="button"
-        disabled={pending}
-        aria-pressed={song.votedDown}
-        aria-label={`${song.votedDown ? "Take back your vote against" : "Vote against"} ${song.title}. ${tally}.`}
-        onClick={() => onVote(song.id, "down", !song.votedDown)}
-        className={`${half} items-end pb-1.5 ${
-          song.votedDown ? "text-(--rose)" : "text-(--moon-soft) hover:bg-white/[0.06] hover:text-(--moon)"
-        }`}
-      >
-        {song.votedDown ? (
-          <ArrowBigDown size={20} strokeWidth={2} fill="currentColor" aria-hidden className={icon} />
-        ) : (
-          <ChevronDown size={20} strokeWidth={2.5} aria-hidden className={icon} />
-        )}
-      </button>
+      {/* Voting your own request down makes no sense: Take it back is
+          the way to change your mind. The half stays, empty, so the
+          score sits where it does on every other row. */}
+      {song.mine ? (
+        <span className="h-11" aria-hidden />
+      ) : (
+        <button
+          type="button"
+          disabled={pending}
+          aria-pressed={song.votedDown}
+          aria-label={`${song.votedDown ? "Take back your vote against" : "Vote against"} ${song.title}. ${tally}.`}
+          onClick={() => onVote(song.id, "down", !song.votedDown)}
+          className={`${half} items-end pb-1.5 ${
+            song.votedDown ? "text-(--rose)" : "text-(--moon-soft) hover:bg-white/[0.06] hover:text-(--moon)"
+          }`}
+        >
+          {song.votedDown ? (
+            <ArrowBigDown size={20} strokeWidth={2} fill="currentColor" aria-hidden className={icon} />
+          ) : (
+            <ChevronDown size={20} strokeWidth={2.5} aria-hidden className={icon} />
+          )}
+        </button>
+      )}
       <span
         aria-hidden
         className={`pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 text-center text-[0.9375rem] leading-none font-bold tabular-nums ${
@@ -815,16 +889,44 @@ function HowItWorks({ floor }: { floor: DanceFloor }) {
   );
 }
 
-function RequestBar({ floor, onOpen }: { floor: DanceFloor; onOpen: () => void }) {
+type ToastState = { id: number; text: string; tone: "ok" | "no" } | null;
+
+/**
+ * The bar at the thumb. What the floor says back to a tap is written in
+ * it, under the button, rather than floated over the list: a message
+ * hovering above the bar sat on top of the very rows being voted on.
+ */
+function RequestBar({ floor, toast, onOpen }: { floor: DanceFloor; toast: ToastState; onOpen: () => void }) {
   const full = floor.yourWaiting >= floor.maxWaiting;
+  const said = toast && (
+    <span
+      key={toast.id}
+      className={`dance-toast block font-medium ${toast.tone === "no" ? "text-(--rose)" : "text-(--champagne)"}`}
+    >
+      {toast.text}
+    </span>
+  );
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 bg-linear-to-t from-(--edge) from-45% to-transparent px-4 pt-12 pb-[calc(env(safe-area-inset-bottom)+0.875rem)]">
       <div className="pointer-events-auto mx-auto max-w-[28rem]">
         {full ? (
-          <p className="rounded-2xl border border-(--line-strong) bg-(--night-raised) px-4 py-3.5 text-center text-[0.9375rem] leading-snug">
-            You can have {floor.maxWaiting} songs waiting at a time.
-            <span className="block text-(--moon-soft)">Once one is up next, ask for another.</span>
-          </p>
+          <div className="rounded-2xl border border-(--line-strong) bg-(--night-raised) px-4 py-3.5 text-center text-[0.9375rem] leading-snug">
+            <p>You can have {floor.maxWaiting} songs waiting at a time.</p>
+            <p className="text-(--moon-soft)">Once one is up next, ask for another.</p>
+            {/* Search is how you vote for a song you cannot see in the
+                list, so it stays to hand at the limit. */}
+            <button
+              type="button"
+              onClick={onOpen}
+              className="mt-2 inline-flex min-h-11 cursor-pointer items-center gap-2 px-3 font-semibold text-(--champagne) underline decoration-(--champagne)/40 underline-offset-4"
+            >
+              <Search size={16} strokeWidth={2.5} aria-hidden />
+              Search to vote
+            </button>
+            <p role="status" aria-live="polite" className="text-[0.875rem]">
+              {said}
+            </p>
+          </div>
         ) : (
           <>
             <button
@@ -835,10 +937,11 @@ function RequestBar({ floor, onOpen }: { floor: DanceFloor; onOpen: () => void }
               <Search size={20} strokeWidth={2.5} aria-hidden />
               Request a song
             </button>
-            <p className="mt-2 text-center text-[0.8125rem] text-(--moon-faint)">
-              {floor.yourWaiting === 0
-                ? `Up to ${floor.maxWaiting} at a time`
-                : `${floor.yourWaiting} of your ${floor.maxWaiting} waiting`}
+            <p role="status" aria-live="polite" className="mt-2 min-h-[1.25rem] text-center text-[0.875rem] leading-snug text-(--moon-faint)">
+              {said ??
+                (floor.yourWaiting === 0
+                  ? `Up to ${floor.maxWaiting} at a time`
+                  : `${floor.yourWaiting} of your ${floor.maxWaiting} waiting`)}
             </p>
           </>
         )}
@@ -847,17 +950,18 @@ function RequestBar({ floor, onOpen }: { floor: DanceFloor; onOpen: () => void }
   );
 }
 
-function Toast({ toast }: { toast: { id: number; text: string; tone: "ok" | "no" } | null }) {
+/** Only for when there is no bar to write in: the floor shut or the link gone mid-tap. */
+function Toast({ toast }: { toast: ToastState }) {
   return (
     <div
       role="status"
       aria-live="polite"
-      className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+7.5rem)] z-30 flex justify-center px-4"
+      className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+1rem)] z-30 flex justify-center px-4"
     >
       {toast && (
         <p
           key={toast.id}
-          className={`dance-toast max-w-[26rem] rounded-2xl px-4 py-3 text-center text-[0.9375rem] font-medium shadow-[0_1rem_2.5rem_-0.75rem_rgb(0_0_0/0.6)] backdrop-blur-md ${
+          className={`dance-toast max-w-[26rem] rounded-2xl px-4 py-3 text-center text-[0.9375rem] font-medium shadow-[0_1rem_2.5rem_-0.75rem_rgb(0_0_0/0.6)] ${
             toast.tone === "no"
               ? "border border-(--rose)/40 bg-[rgb(60_28_40/0.92)] text-(--moon)"
               : "border border-(--line-strong) bg-[rgb(46_37_57/0.92)] text-(--moon)"

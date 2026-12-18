@@ -55,6 +55,8 @@ export function BudgetModeller({
   const [loadedId, setLoadedId] = useState<number | null>(opened.scenarioId);
   const [counts, setCounts] = useUrlCounts(guestListCounts);
   const [choices, setChoices] = useState<Map<number, ItemChoice>>(opened.choices);
+  const categories = useMemo(() => [...new Set(items.map((item) => item.category))].sort(), [items]);
+  const names = useMemo(() => ({ a: nameA, b: nameB }), [nameA, nameB]);
 
   useEffect(() => {
     // Read once; leaving them in the address would re-apply the cut on a
@@ -439,7 +441,7 @@ export function BudgetModeller({
                     </td>
                     <td className="px-2 py-2.5 max-sm:col-start-2 max-sm:row-start-2 max-sm:p-0">
                       <div className="flex items-center justify-end gap-0.5 row-actions">
-                        <BudgetItemDialog item={line.item} />
+                        <BudgetItemDialog item={line.item} categories={categories} names={names} />
                         <DeleteButton
                           action={deleteBudgetItem.bind(null, line.item.id)}
                           label={`Delete ${line.item.name}`}
@@ -467,6 +469,8 @@ export function BudgetModeller({
 
       <div className="mt-4 flex justify-end">
         <BudgetItemDialog
+          categories={categories}
+          names={names}
           trigger={
             <Button variant="subtle" size="sm">
               <Plus size={14} aria-hidden />

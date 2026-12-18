@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getDanceFloorForHousehold, getSiteContent } from "@/lib/public/queries";
 import { danceViewport, DanceFloorScreen } from "../../../_dance-floor/screen";
-import { requestSong, voteOnSong } from "./actions";
+import { requestSong, voteOnSong, withdrawSong } from "./actions";
 
 /**
  * The dance floor, through a household's invitation link: ask for a song,
@@ -38,6 +38,7 @@ export default async function DanceFloorPage({
       searchPath={`/i/${token}/songs`}
       request={requestSong.bind(null, token)}
       vote={voteOnSong.bind(null, token)}
+      withdraw={withdrawSong.bind(null, token)}
       invitationHref={`/i/${token}`}
       goneHint="Open the link from your invitation again."
     />
