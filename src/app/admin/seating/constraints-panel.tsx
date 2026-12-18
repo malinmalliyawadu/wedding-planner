@@ -57,7 +57,7 @@ export function ConstraintsPanel({
               <span className="figures w-6 shrink-0 text-xs text-ink-faint">
                 {c.weight}
               </span>
-              <Chip tone={c.kind === "together" ? "sage" : "madder"}>
+              <Chip tone={c.kind === "together" ? "neutral" : "brass"}>
                 {c.kind === "together" ? "Together" : "Apart"}
               </Chip>
               <span className="min-w-0 flex-1 truncate text-sm">

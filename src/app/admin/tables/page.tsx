@@ -70,7 +70,7 @@ export default async function TablesPage() {
                         className={`h-2 w-2 rounded-full ${
                           i < t.guests.length
                             ? i < t.capacity
-                              ? "bg-sage-mid"
+                              ? "bg-ink-soft"
                               : "bg-madder"
                             : "border border-hairline-strong"
                         }`}

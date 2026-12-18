@@ -10,7 +10,7 @@ import {
   useTransition,
 } from "react";
 import Link from "next/link";
-import { Check, ChevronDown, ChevronUp, Disc3, Search, SkipForward } from "lucide-react";
+import { ArrowBigDown, ArrowBigUp, Check, ChevronDown, ChevronUp, Disc3, Search, SkipForward } from "lucide-react";
 import type { DanceFloor, DanceFloorState, FloorSong } from "@/lib/public/queries";
 import { songKey } from "@/lib/songs";
 import type { FloorActionResult, FloorSongInput } from "./action-results";
@@ -688,6 +688,11 @@ function UpNext({
  * that skipping uses, the room's colour for moving on, for down. The
  * whole capsule, not the half: a tint stopping at the seam would cut the
  * score in two.
+ *
+ * Colour is never the only sign of it. The arrow you voted with turns
+ * from an open chevron into a solid arrow, and the capsule's rim
+ * thickens, so the difference survives a dim marquee and colour
+ * blindness alike.
  */
 function Votes({
   song,
@@ -704,12 +709,12 @@ function Votes({
   const icon = "transition-transform duration-150 ease-(--ease-out) group-active:scale-75";
   return (
     <div
-      className={`relative flex w-12 shrink-0 flex-col overflow-hidden rounded-2xl border transition-colors duration-200 ${
+      className={`relative flex w-12 shrink-0 flex-col overflow-hidden rounded-2xl transition-colors duration-200 ${
         song.votedUp
-          ? "border-(--champagne)/50 bg-(--champagne)/12"
+          ? "border border-(--champagne)/70 bg-(--champagne)/14 ring-1 ring-(--champagne)/70 ring-inset"
           : song.votedDown
-            ? "border-(--rose)/50 bg-(--rose)/12"
-            : "border-(--line-strong) bg-white/[0.04]"
+            ? "border border-(--rose)/70 bg-(--rose)/14 ring-1 ring-(--rose)/70 ring-inset"
+            : "border border-(--line-strong) bg-white/[0.04]"
       }`}
     >
       <button
@@ -722,7 +727,11 @@ function Votes({
           song.votedUp ? "text-(--champagne)" : "text-(--moon) hover:bg-white/[0.06]"
         }`}
       >
-        <ChevronUp size={20} strokeWidth={2.5} aria-hidden className={icon} />
+        {song.votedUp ? (
+          <ArrowBigUp size={20} strokeWidth={2} fill="currentColor" aria-hidden className={icon} />
+        ) : (
+          <ChevronUp size={20} strokeWidth={2.5} aria-hidden className={icon} />
+        )}
       </button>
       <button
         type="button"
@@ -734,7 +743,11 @@ function Votes({
           song.votedDown ? "text-(--rose)" : "text-(--moon-soft) hover:bg-white/[0.06] hover:text-(--moon)"
         }`}
       >
-        <ChevronDown size={20} strokeWidth={2.5} aria-hidden className={icon} />
+        {song.votedDown ? (
+          <ArrowBigDown size={20} strokeWidth={2} fill="currentColor" aria-hidden className={icon} />
+        ) : (
+          <ChevronDown size={20} strokeWidth={2.5} aria-hidden className={icon} />
+        )}
       </button>
       <span
         aria-hidden

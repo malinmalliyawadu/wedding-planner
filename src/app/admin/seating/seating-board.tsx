@@ -266,7 +266,7 @@ export function SeatingBoard({
                     className={`h-1.5 w-1.5 rounded-full ${
                       i < seated.length
                         ? i < table.capacity
-                          ? "bg-sage-mid"
+                          ? "bg-ink-soft"
                           : "bg-madder"
                         : "border border-hairline-strong"
                     }`}

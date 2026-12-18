@@ -222,14 +222,14 @@ export function VenueComparison({
             label="Adults"
             value={counts.adults}
             max={200}
-            tone="sage"
+            tone="ink"
             onChange={(adults) => setCounts((c) => ({ ...c, adults }))}
           />
           <CountSlider
             label="Children"
             value={counts.children}
             max={60}
-            tone="rose"
+            tone="brass"
             onChange={(children) => setCounts((c) => ({ ...c, children }))}
           />
         </div>
@@ -715,7 +715,7 @@ function CountSlider({
   label: string;
   value: number;
   max: number;
-  tone: "sage" | "rose";
+  tone: "ink" | "brass";
   onChange: (value: number) => void;
 }) {
   const id = `venue-count-${label.toLowerCase()}`;

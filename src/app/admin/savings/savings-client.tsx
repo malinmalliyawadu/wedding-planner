@@ -181,7 +181,7 @@ export function SavingsClient({
             id="monthly"
             value={Math.min(monthlyCents, sliderMax)}
             max={sliderMax}
-            tone={solvent ? "sage" : "rose"}
+            tone={solvent ? "fern" : "madder"}
             valueText={`${formatCentsWhole(monthlyCents)} a month`}
             onChange={(value) =>
               setMonthlyCents(Math.round(value / SLIDER_STEP) * SLIDER_STEP)
