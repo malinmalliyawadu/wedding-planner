@@ -92,6 +92,14 @@ function rig() {
       send(`/djay/turntable${n}/song/duration`, durationS);
       send(`/djay/turntable${n}/song/loaded`, 1);
     },
+    /** Empties a deck, as djay does to the one a mix has just freed. */
+    empty(n) {
+      time[n] = 0;
+      send(`/djay/turntable${n}/song/duration`, 0);
+      send(`/djay/turntable${n}/song/loaded`, 0);
+      send(`/djay/turntable${n}/song/title`, "");
+      send(`/djay/turntable${n}/song/artist`, "");
+    },
     /** Moves the clock on, streaming deck times as djay does. */
     advance(ms) {
       for (let t = 0; t < ms; t += 20) {
@@ -111,12 +119,12 @@ test("a deck already playing when the bridge starts has no title to give", () =>
   r.advance(2000);
   assert.equal(r.decks.live(r.now), true);
   assert.equal(r.decks.onAir(r.now), undefined);
-  // But which deck is idle is known from the times alone.
-  assert.deepEqual(r.decks.cueTarget(r.now), { deck: 2 });
+  // A deck djay has not mentioned is not taken as empty.
+  assert.equal(r.decks.queueWait(r.now), null);
   assert.equal(r.decks.onAirDeck(r.now), 1);
 });
 
-test("an Automix mix: on air at the crossfader's halfway, idle once the deck has settled", () => {
+test("an Automix mix: on air at the crossfader's halfway, and adding to the Queue never waits on it", () => {
   const r = rig();
   r.load(1, "Manchild", "Sabrina Carpenter", 213);
   r.play(1);
@@ -127,13 +135,13 @@ test("an Automix mix: on air at the crossfader's halfway, idle once the deck has
 
   r.load(2, "Creative", "Twi Shorts", 200);
   r.advance(4000);
-  assert.deepEqual(r.decks.cueTarget(r.now), { deck: 2 });
+  assert.equal(r.decks.queueWait(r.now), null);
 
   // The mix: deck 2 comes in and the crossfader travels across.
   r.play(2);
   r.advance(500);
   assert.equal(r.decks.mixing(r.now), true);
-  assert.deepEqual(r.decks.cueTarget(r.now), { wait: "a mix is under way" });
+  assert.equal(r.decks.queueWait(r.now), null, "adding touches no deck, so a mix is no reason to wait");
   r.send("/djay/mixer/crossfader", 0.4);
   r.advance(100);
   assert.equal(r.decks.onAir(r.now).onAir.title, "Manchild");
@@ -147,9 +155,7 @@ test("an Automix mix: on air at the crossfader's halfway, idle once the deck has
   r.load(1, "Love Galore (feat. Travis Scott)", "SZA", 275);
   r.advance(1000);
   assert.equal(r.decks.mixing(r.now), false);
-  assert.deepEqual(r.decks.cueTarget(r.now), { wait: "deck 1 has only just come free" }, "Automix may still be loading it");
-  r.advance(3000);
-  assert.deepEqual(r.decks.cueTarget(r.now), { deck: 1 });
+  assert.equal(r.decks.queueWait(r.now), null);
   assert.equal(r.decks.onAir(r.now).onAir.title, "Creative");
 });
 
@@ -178,15 +184,15 @@ test("a pause keeps the song on air, and silence from djay forgets it", () => {
   const later = r.now + 5000;
   assert.equal(r.decks.live(later), false);
   assert.equal(r.decks.onAir(later), undefined);
-  assert.deepEqual(r.decks.cueTarget(later), { deck: null });
+  assert.equal(r.decks.queueWait(later), null);
 });
 
-test("with nothing playing, the driver chooses the deck", () => {
+test("with nothing playing, a song can be added", () => {
   const r = rig();
   r.load(1, "A", "X", 200);
   r.load(2, "B", "Y", 200);
   r.advance(4000);
-  assert.deepEqual(r.decks.cueTarget(r.now), { deck: null });
+  assert.equal(r.decks.queueWait(r.now), null);
 });
 
 test("loading a track or jumping to a cue point is not play", () => {
@@ -214,6 +220,56 @@ test("loadsSince lists what landed, on which deck", () => {
     [{ deck: 2, title: "Dancing Queen", artist: "ABBA" }],
   );
   assert.deepEqual(r.decks.loadsSince(r.now + 1), []);
+});
+
+test("a mix settles for a moment after it ends, while Automix loads the freed deck", () => {
+  const r = rig();
+  r.load(1, "A", "X", 200);
+  r.load(2, "B", "Y", 200);
+  r.play(1);
+  r.advance(4000);
+  assert.equal(r.decks.mixSettling(r.now), false);
+  r.play(2);
+  r.advance(1000);
+  assert.equal(r.decks.mixSettling(r.now), true);
+  r.play(1, false);
+  r.advance(1500);
+  assert.equal(r.decks.mixing(r.now), false);
+  assert.equal(r.decks.mixSettling(r.now), true, "Automix is still loading deck 1");
+  r.advance(3000);
+  assert.equal(r.decks.mixSettling(r.now), false);
+});
+
+test("nothing next: the freed deck stays empty because djay's Queue ran dry", () => {
+  const r = rig();
+  r.load(1, "Subha Hone Na De", "Mohit Chauhan", 300);
+  r.load(2, "Run Away With Me", "Carly Rae Jepsen", 250);
+  r.play(1);
+  r.advance(4000);
+  r.play(2);
+  r.advance(2000);
+  // As measured on 6.0.2: the deck that played out is emptied, and with
+  // the Queue empty Automix switches off rather than loading anything.
+  r.play(1, false);
+  r.empty(1);
+  r.advance(1000);
+  assert.equal(r.decks.nothingNext(r.now), false, "Automix may still be loading it");
+  assert.match(r.decks.queueWait(r.now), /deck 1 is empty/, "an added song might not be played");
+  r.advance(4500);
+  assert.equal(r.decks.nothingNext(r.now), true);
+
+  // Something lands on the deck: djay has a next song again.
+  r.load(1, "Love Galore (feat. Travis Scott)", "SZA", 275);
+  r.advance(100);
+  assert.equal(r.decks.nothingNext(r.now), false);
+  assert.equal(r.decks.queueWait(r.now), null);
+});
+
+test("nothing next is never guessed from a deck djay has not mentioned", () => {
+  const r = rig();
+  r.play(1);
+  r.advance(10_000);
+  assert.equal(r.decks.nothingNext(r.now), false);
 });
 
 test("the screen's frame: each deck's place in the song and the bar, and its level", () => {

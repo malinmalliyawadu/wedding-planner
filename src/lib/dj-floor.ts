@@ -8,7 +8,11 @@ import { newInviteToken } from "./invite-token";
 import {
   ACTIVE_STATUSES,
   SKIP_GAP_MS,
+  FALLBACK_MEMORY_MS,
+  cueAfter,
+  needsFallback,
   nextToCue,
+  pickFallback,
   planOnAir,
   shouldSkip,
   staleCues,
@@ -160,6 +164,7 @@ export async function applyEvent(
     .set({
       status: next,
       ...(next === "cued" ? { cuedAt: now, note: null } : {}),
+      ...(event === "returned" ? { cuedAt: null } : {}),
       ...(next === "unavailable" ? { note } : {}),
       ...(next === "removed" || next === "unavailable" ? { endedAt: now } : {}),
     })
@@ -366,8 +371,12 @@ export type BridgeSong = { id: number; title: string; artist: string | null };
 
 /** Everything the bridge needs to know on each poll. */
 export type BridgeInstructions = {
-  /** Load this onto djay's idle deck, then report `cued` or `cue_failed`. */
-  cue: BridgeSong | null;
+  /**
+   * Add this request to the end of djay's Queue, then report `cued` or
+   * `cue_failed`. `after` is the request djay already holds that it goes
+   * behind (`cueAfter`), or null when djay holds none.
+   */
+  cue: (BridgeSong & { after: BridgeSong | null }) | null;
   /** Press Skip: this is on air and has been voted (or asked) off. */
   skip: BridgeSong | null;
   /** What the app believes is on air, so the bridge can tell when it changed. */
@@ -411,19 +420,86 @@ export async function bridgeInstructions(): Promise<BridgeInstructions> {
   if (stale.length > 0 || dropped) ({ items, votes } = await loadQueue(now));
 
   const floor = await getFloor();
+  if (needsFallback(items, votes, floor.skipVotesNeeded) && (await addFallback(now))) {
+    ({ items, votes } = await loadQueue(now));
+  }
   const skipVotes = tally(votes, "skip");
   const playing = items.find((item) => item.status === "playing") ?? null;
   const next = nextToCue(items, votes, floor.skipVotesNeeded);
+  const after = next ? cueAfter(items) : null;
 
   return {
     effects: await collectEffects(now),
-    cue: next ? asSong(next) : null,
+    cue: next ? { ...asSong(next), after: after ? asSong(after) : null } : null,
     skip:
       playing && shouldSkip(playing, skipVotes.get(playing.id) ?? 0, floor.skipVotesNeeded)
         ? asSong(playing)
         : null,
     onAir: playing ? asSong(playing) : null,
   };
+}
+
+/**
+ * The reply-card song the app would add next when nothing else is
+ * waiting (`pickFallback`), or null once every one has been on tonight.
+ */
+export async function replyCardFallback(now: Date = new Date()) {
+  const [requests, recent] = await Promise.all([
+    db
+      .select({ householdId: songRequests.householdId, title: songRequests.title, artist: songRequests.artist })
+      .from(songRequests)
+      .orderBy(songRequests.id),
+    db
+      .select({ title: djQueueItems.title, artist: djQueueItems.artist, songKey: djQueueItems.songKey })
+      .from(djQueueItems)
+      .where(
+        or(
+          inArray(djQueueItems.status, [...ACTIVE_STATUSES]),
+          gt(djQueueItems.createdAt, new Date(now.getTime() - FALLBACK_MEMORY_MS)),
+        ),
+      ),
+  ]);
+  return pickFallback(buildPlaylist(requests), recent);
+}
+
+/**
+ * Put the next reply-card song on the list, so djay is not left to run
+ * dry. It goes on as nobody's request and with no votes, so it sorts
+ * behind anything a guest asks for in the meantime and counts against no
+ * household's limit; guests can still vote it up, or off. Returns whether
+ * one was added.
+ */
+async function addFallback(now: Date): Promise<boolean> {
+  const entry = await replyCardFallback(now);
+  if (!entry) return false;
+  const rows = await db
+    .insert(djQueueItems)
+    .values({
+      title: entry.title,
+      artist: entry.artist,
+      songKey: songKey(entry.title, entry.artist),
+      householdId: null,
+      fromReplyCards: true,
+    })
+    .onConflictDoNothing()
+    .returning({ id: djQueueItems.id });
+  fillCoversLater(rows.map((row) => row.id));
+  return rows.length > 0;
+}
+
+/**
+ * djay switched Automix off: its Queue ran dry, and it emptied the idle
+ * deck as it did. Nothing the bridge handed it is still there, so every
+ * cued request goes back to the app's list (`returned`) to be cued again
+ * once the bridge has started Automix. Returns how many went back.
+ */
+export async function returnCues(): Promise<number> {
+  const rows = await db
+    .update(djQueueItems)
+    .set({ status: transition("cued", "returned")!, cuedAt: null })
+    .where(eq(djQueueItems.status, "cued"))
+    .returning({ id: djQueueItems.id });
+  return rows.length;
 }
 
 // ---------------------------------------------------------------------------

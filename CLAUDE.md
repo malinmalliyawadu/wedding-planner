@@ -1362,11 +1362,35 @@ or a thumbnail, and `coarse` (fewer tiles, no shimmer) in list rows.
 
 Decisions worth knowing before changing any of it:
 
-- **djay holds one request at a time** (`CUE_DEPTH`), loaded onto the
-  idle deck (⌘←/⌘→, or the library's right-click menu), so Automix mixes into
-  it next. The deck holds one song, so a second would replace the
-  first; djay's Queue is not used, because Automix does not play from
-  it. Everything else stays in the app, where votes still move it.
+- **Automix plays from djay's Queue, and djay holds two requests**
+  (`CUE_DEPTH`). Measured on 6.0.2: Automix's next song is the one on
+  the idle deck, and as a mix ends it loads the Queue's first song onto
+  the deck it freed, so djay's line is the idle deck, then the Queue,
+  all of it taken from the Queue. **Every request is appended to the
+  Queue (⌘↩), and nothing is ever loaded onto a deck**, so djay plays
+  them in the order they were cued. Loading onto the idle deck was the
+  first design - in theory it puts a song at the front and sends the one
+  there back to the Queue - and was dropped after djay twice put back
+  the song Automix already had and lost the request. OSC cannot see the
+  Queue, so a request that never got there is caught by `staleCues`;
+  `cue.after` (`cueAfter`) only tells the bridge what it goes behind.
+  Two rather than one because a song skipped the moment it comes on is
+  then followed by a request at once, not by whatever djay had while
+  the bridge spends half a minute adding one; not more, because what
+  djay holds is out of the votes' reach. Cued rows are shown in
+  `cuedAt` order, which is djay's.
+- **djay stops when its Queue runs dry**: Automix switches itself off,
+  the song on air plays out, and adding to the Queue does not start it
+  again. Two defences. The app adds a reply-card song (`needsFallback`,
+  `pickFallback`, `from_reply_cards`) whenever djay has room and nothing
+  the floor wants is waiting - one at a time, most asked for first,
+  nothing on the list in the last `FALLBACK_MEMORY_MS`, as nobody's
+  request and with no votes so a guest's request always goes first. And
+  the bridge watches OSC for the freed deck staying empty
+  (`nothingNext`), reports `automix_stopped` (the app hands every cued
+  request back to the list, `returned`), and puts the next one in by
+  adding it to the Queue and pressing ⇧⌘A - a toggle, so only on that
+  evidence. `DJ_KEEP_AUTOMIX=0` turns the second off.
 - **Only ever a single song is picked from djay's search.** Its Apple
   Music results mix songs with artists, albums and playlists, and
   opening one of those replaces the list Automix plays from for the
@@ -1403,7 +1427,7 @@ Decisions worth knowing before changing any of it:
   `computer_toolset_20260801` (the only form Claude Opus 5.5 takes);
   zoom, scroll, middle click and hold key are switched off because the
   Mac side (screencapture, sips, osascript, cliclick) does not do them.
-  A cue is about four turns (search, load, check and clear, answer),
+  A cue is about four turns (search, add, clear and check, answer),
   which looks like the floor: a `search_library` tool of its own
   beside the toolset types a search and returns the results in one
   call (choosing one stays Claude's), and every batch of actions that
@@ -1427,11 +1451,11 @@ Decisions worth knowing before changing any of it:
   tested with `node --test` in `bridge/dj`), turned on in djay's
   Settings > Advanced and heard on 127.0.0.1:10000 only, so the venue's
   wifi cannot say what is playing. It is the first thing djay has
-  offered a program, and it is output only. It names the idle deck for
-  a cue (so Claude no longer judges it, and the keystroke driver can
-  load at all), holds a cue while a mix runs and for three seconds
-  after, because Automix loads its own pick onto the freed deck in that
-  moment, and fails a cue no deck loaded. The song on air is the deck
+  offered a program, and it is output only. It says when djay has run
+  dry (above), holds a cue while one deck plays and the other is empty
+  - Automix is either filling it or has switched off, and an added song
+  might not play - and checks that starting Automix again loaded a
+  song. The song on air is the deck
   whose time moves, the crossfader deciding at halfway during a mix.
   Two things measured on 6.0.2 shape it: a deck's title is sent only
   when it loads (so the song playing at startup is unknown to OSC until
@@ -1472,8 +1496,13 @@ Decisions worth knowing before changing any of it:
   Playing, so a browser video on the laptop is never what gets skipped.
   Without media-control the bridge posts the key event itself
   (`pressNextTrackKey`), blind - a skip that always went to Claude was
-  the worse failure. If the song is still on air afterwards (8 seconds,
-  or 30 when blind, since the driver has to look) the driver skips it.
+  the worse failure. If the song is still on air afterwards (20 seconds,
+  since Mix Now waits up to ten for a phrase, or 30 when blind, since
+  the driver has to look) the driver skips it. **But never during a
+  mix** (`mixSettling`): Mix Now pressed mid-mix only finishes the mix,
+  and the song coming in plays on - the second of two quick skips was
+  lost that way. The key waits for the mix to end and Automix to load
+  the next song. A cue does not wait for a skip: it touches no deck.
 - **Without either, the driver reads the decks, and that is not a job.**
   Claude screenshots djay's window alone (`screencapture -l`), so it
   works with another app in front, alongside an add or skip. Each
@@ -1487,10 +1516,11 @@ Decisions worth knowing before changing any of it:
   ends a request as `unavailable`, which holds nothing against anyone,
   so whoever wanted it asks again; there is no "needs a hand" state to
   wait in, for Claude or for a person. A blind cue can also fail
-  silently, and would then hold djay's one slot all night, so
+  silently, and would then hold one of djay's two places all night, so
   `staleCues` drops a cued request the same way once two other songs
-  have started since - counted in songs, not minutes, so the speeches
-  do not trip it.
+  have started since - not counting requests cued before it, which were
+  ahead of it in djay's line - counted in songs, not minutes, so the
+  speeches do not trip it.
 - The `dj_queue_items_active_song` partial unique index is the real lock
   on duplicates; `checkRequest` is what lets the page say why.
 - **Down votes sink a waiting song, and enough of them take it off.**

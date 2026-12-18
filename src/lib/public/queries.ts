@@ -584,7 +584,8 @@ async function readDanceFloor(asker: Asker | null, door: FloorDoor): Promise<Dan
     mine: isMine(item),
     stage,
   });
-  const byId = (a: QueueItem, b: QueueItem) => a.id - b.id;
+  const byCued = (a: QueueItem, b: QueueItem) =>
+    (a.cuedAt?.getTime() ?? 0) - (b.cuedAt?.getTime() ?? 0) || a.id - b.id;
 
   return {
     open: true,
@@ -601,7 +602,8 @@ async function readDanceFloor(asker: Asker | null, door: FloorDoor): Promise<Dan
         }
       : null,
     upNext: [
-      ...items.filter((i) => i.status === "cued").sort(byId).map((i) => song(i, "next")),
+      // In the order djay was given them, which is the order it plays them.
+      ...items.filter((i) => i.status === "cued").sort(byCued).map((i) => song(i, "next")),
       ...upcoming(items, votes)
         .filter((i) => !off.has(i.id))
         .map((i) => song(i, "waiting")),

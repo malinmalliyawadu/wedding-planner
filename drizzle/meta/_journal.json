@@ -183,6 +183,13 @@
       "when": 1797579519972,
       "tag": "0025_lyrics_screen_threads_rename",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797584771403,
+      "tag": "0026_dance_floor_reply_card_fallback",
+      "breakpoints": true
     }
   ]
 }

@@ -8,11 +8,14 @@ touches djay. Every few seconds it asks the app what to do and does it:
 
 | The app says | The bridge does |
 |---|---|
-| `cue` | loads that song onto djay's **idle deck**, so Automix plays it next (one at a time, so votes keep moving the rest) |
-| `skip` | moves on to the next track - the floor voted the song off, or you did |
+| `cue` | adds that song to the end of djay's **Queue**, which Automix plays from |
+| `skip` | moves on to the next track - the floor voted the song off, or you did - once any mix has finished |
 
-A song djay cannot find is dropped from the queue; whoever wanted it can
-ask again.
+djay holds two requests at most, so votes keep moving the rest. A song
+djay cannot find is dropped from the queue; whoever wanted it can ask
+again. When nobody is asking, the app hands djay the songs households
+asked for on their reply cards, one at a time, most asked for first, so
+djay's Queue never runs dry (below).
 
 and reports what is **on air** whenever it changes. It reports what it
 sees rather than what it did, so you can take over djay by hand at any
@@ -32,19 +35,23 @@ look at:
   moving is playing; during a mix both are, and the song coming in goes
   on air when the crossfader passes halfway towards it. A pause keeps
   the song on air, as with Now Playing.
-- **Which deck is idle.** A request is loaded onto that deck, named for
-  the driver: Claude no longer judges it off the screen, and the
-  keystroke driver can load at all (`{ "load": "idle" }`). A request
-  waits while a mix is under way and for three seconds after one, until
-  Automix has loaded its own next pick onto the deck the mix freed - a
-  request loaded in that moment could land first and be replaced. It
-  waits a minute at most, then goes to the driver with no deck named.
-- **Whether a request landed.** After a cue the bridge waits a few
-  seconds for a deck other than the one on air to say it loaded a
-  track. If none does, the cue failed, whatever the driver said, and the
-  request is dropped at once rather than two songs later (`staleCues`,
-  below). The title is not compared: djay's catalogue and the one
-  guests pick from spell songs differently.
+- **Whether djay has a next song.** The deck a mix frees is filled from
+  djay's Queue within half a second. One left empty for five seconds
+  while the other plays means the Queue ran dry and Automix switched
+  itself off (below, "djay's line").
+- **Whether starting Automix again worked.** Starting it loads the
+  Queue's first song onto a deck; if no deck says it loaded one within a
+  few seconds, it did not start. A request added to the Queue is not
+  checked this way, because it lands on no deck: OSC cannot see the
+  Queue. The title is not compared: djay's catalogue and the one guests
+  pick from spell songs differently.
+
+A request waits for one thing only: a deck playing and the other said
+to be empty. Automix fills a freed deck from the Queue within half a
+second, or finds the Queue empty and switches itself off, and until one
+or the other is clear an added song might not be played. It waits a
+minute at most. A mix is no reason to wait: adding touches no deck, and
+a song added mid-mix is simply the one Automix pulls next.
 
 What it cannot do, measured on djay 6.0.2:
 
@@ -95,13 +102,19 @@ misread, no window that has to be in view, and nothing billed. Apple closed this
 
 A skip is the ⏭ key: macOS's own next-track, instant and free, where
 the driver finding djay's button takes Claude tens of seconds. It is
-pressed the moment the app asks, even while Claude is in the middle of
-adding a song - it touches no screen, so it waits for nothing.
+pressed as soon as the app asks, even while Claude is in the middle of
+adding a song - it touches no screen, so it waits for nothing - except
+for a mix. Pressed during one, djay only hurries the mix along and the
+song coming in plays on, which is how the second of two quick skips used
+to be lost; so with OSC on the key waits for the mix to finish and for
+Automix to load the next song (a minute at most). Requests go on being
+added meanwhile: adding to the Queue touches no deck.
 
 With `media-control` it is `media-control next-track`, pressed only
 while djay holds Now Playing, so a browser video on the laptop is never
-what gets skipped; if the song is still on air eight seconds later the
-key did not take, and the driver skips it the long way (up to two more
+what gets skipped; if the song is still on air twenty seconds later
+(djay waits for the next phrase before it starts mixing, up to about ten
+seconds) the key did not take, and the driver skips it the long way (up to two more
 tries). Without `media-control` the bridge posts the key itself, as the
 keyboard would, but blind: it cannot tell who holds Now Playing. On the
 night that is djay; if it was not, the song is still on air and the
@@ -137,8 +150,8 @@ What that means on the night:
   seconds, and so does a skip when the media key cannot do it (above);
   one job runs at a time, skips first. The bridge
   keeps checking in with the app meanwhile, so the planner still shows
-  it as connected. A cue is about four model turns - search, load,
-  check and clear, answer - which looks like the floor. Claude searches
+  it as connected. A cue is about four model turns - search, add,
+  clear and check the Queue, answer - which looks like the floor. Claude searches
   with a `search_library` tool that types the search and returns the
   results in one step, and the bridge sends a fresh screenshot after
   every batch of actions, so no turn is spent asking to look.
@@ -150,13 +163,11 @@ What that means on the night:
   (`DJ_CLAUDE_MODEL`). Every step of a job is one turn of the model, so
   a quicker one shortens every step. Looks at the decks, timed on this
   laptop: Opus about 6 seconds, Sonnet about 4, both reading the title
-  and time left correctly every time. Opus is the default because a job
-  that clicks has to judge which deck is idle, and loading onto the
-  wrong one cuts the song on air. With OSC on, the bridge names the
-  idle deck and checks the load itself, so that judgement and the turn
-  spent checking are gone from the task, and Sonnet is the natural
-  thing to try at a rehearsal: watch the `turns, …s` line each add or
-  skip logs. Two more were tried and
+  and time left correctly every time. Opus is the default, from when a
+  cue meant judging which deck was idle and loading onto the wrong one
+  cut the song on air. A cue now only adds to the Queue and touches no
+  deck, so Sonnet is the natural thing to run: it did every cue in the
+  live test. Watch the `turns, …s` line each add or skip logs. Two more were tried and
   are not offered: Haiku was barely quicker than Sonnet and gave no
   answer on two of three looks, and Opus's fast mode has little output
   to speed up here, while its rate limit turned screenshot-sized
@@ -180,9 +191,10 @@ Only when neither OSC nor Now Playing says what is on air (see above):
   (`DJ_WATCH_FAST_SECONDS`) from 20 seconds before the end
   (`DJ_WATCH_LEAD_SECONDS`, because Automix mixes out early) until it sees
   the next one. The change reaches guests' phones within seconds, and
-  the next request is loaded as soon as this one is on air. If the time
-  left cannot be read, a request waiting on the idle deck is read every
-  5 seconds instead, as the only other sign that a change is near.
+  the next request is added as soon as this one is on air. If the time
+  left cannot be read, the decks are read every 5 seconds while a
+  request is first in djay's line, as the only other sign that a change
+  is near.
 - **It is billed per use** on your Anthropic API key, with prompt
   caching on. Watch the usage page in the Anthropic Console during a
   rehearsal to see what a night will cost.
@@ -209,9 +221,9 @@ then turn on OSC in djay (Settings > Advanced > OSC, leaving the address
 and port as they are), and give the terminal app you run it from two
 permissions, then quit and reopen it (System Settings > Privacy & Security):
 
-- **Device Control and Data Access** (called Accessibility before macOS
-  27; on 27 the Accessibility page lists only screen readers and the
-  like) - for keys and clicks. Without it every cue fails with "osascript
+- **System & App Protection Override** (so named on macOS 27.3; called
+  Accessibility before macOS 27, and on 27 the Accessibility page lists
+  only screen readers and the like) - for keys and clicks. Without it every cue fails with "osascript
   is not allowed to send keystrokes", and the bridge warns at startup.
 - **Screen & System Audio Recording** - for screenshots. Without it the
   screenshots show the desktop and no windows, and Claude is blind.
@@ -233,18 +245,51 @@ lock screen and screen saver to never, keep the laptop plugged in, and
 turn on Do Not Disturb: nothing can be clicked behind a lock screen, and
 a notification that takes focus gets in the way.
 
-djay should be in **Automix** with Apple Music signed in, started on a
-playlist long enough to fill the gaps between requests. Each request is
-loaded onto the idle deck (⌘← for deck 1, ⌘→ for deck 2, or the
-library's right-click menu), replacing
-whatever Automix had lined up there, and Automix mixes into it when the
-playing track ends. Only a single song is ever picked from the search
-results: opening an artist, album or playlist there replaces the list
-Automix plays from, so the drivers are told never to. The search is
-cleared after every cue, by keyboard: ⌘F to focus it, then Esc, which
-clears any macOS search field (⌘A and Delete if it does not). The app only hands over the next request once that
-one is on air, so a waiting request is never loaded over. djay's Queue
-(⌘↩) is not used: Automix does not play from it.
+### djay's line: Automix playing from the Queue
+
+Set djay up like this, once:
+
+- **Automix's source is the Queue.** In the Automix panel, scroll to the
+  top and click the source name under "Up Next"; choose **Queue**. The
+  Queue is the second tab of the sidebar on the right.
+- **djay > Settings > Library > Queue: turn on "Remove songs from queue
+  when played"**, so what has played does not come round again.
+- Apple Music signed in.
+
+How djay plays from it, measured on 6.0.2: Automix's next song is the
+one on the idle deck, and the moment a mix ends it loads the first song
+of the Queue onto the deck the mix freed. So djay's line is the idle
+deck, then the Queue, and everything in it came from the Queue. **Every
+request is added to the end of the Queue** (⌘↩), and nothing is loaded
+onto a deck: the order djay plays them is the order they were given. A
+song you add to the Queue by hand plays before any request added after
+it. OSC cannot see the Queue, so nothing but the driver checks a song
+landed; one that did not is dropped once two songs have started without
+it.
+
+Loading onto the idle deck was the first way in, since in theory it
+puts a song at the front and sends the one there back to the top of the
+Queue. In practice, twice in a live test, djay put back the song
+Automix already had there and the request was lost; once with a second
+request being slotted in behind, once with a single one.
+
+**When the Queue runs dry, Automix switches itself off**: the song on air
+plays out and then there is silence, and adding to the Queue does not
+start it again. The app keeps that from happening by handing djay the
+reply-card songs whenever no guest's request is waiting. If it happens
+anyway - every reply-card song has been on, or the bridge was down - the
+bridge sees the empty deck, tells the app (which takes back what it
+thought djay held), and puts the next request in by adding it to the
+Queue and starting Automix again (⇧⌘A, which is a switch - Claude only
+presses it when it can see Automix is off). `DJ_KEEP_AUTOMIX=0` turns
+that off, for a DJ mixing by hand. If the bridge stops, djay plays what
+it holds - two songs at most - and stops.
+
+Only a single song is ever picked from the search results: opening an
+artist, album or playlist there replaces what Automix plays, so the
+drivers are told never to. The search is cleared after every cue, by
+keyboard: ⌘F to focus it, then Esc, which clears any macOS search field
+(⌘A and Delete if it does not).
 
 ### Trying it without djay
 
@@ -252,8 +297,9 @@ one is on air, so a waiting request is never loaded over. djay's Queue
 DJ_DRIVER=fake FAKE_SONG_SECONDS=20 node bridge.mjs
 ```
 
-A pretend djay: each song "plays" for 20 seconds, Skip moves on at once,
-and it plays "DJ's choice N" when its queue runs dry. A song with
+A pretend djay: each song "plays" for 20 seconds, requests go into its
+line first or second as they would in djay, Skip moves on at once, and
+it plays "DJ's choice N" when its line runs dry. A song with
 "missing" in the title is never found, so a failed cue gets
 exercised too. Run it against a local `pnpm dev` with requests open and
 two phones on two invitation links.
@@ -279,22 +325,22 @@ the config uses them:
 
 | Shortcut | djay action | Used for |
 |---|---|---|
-| ⌘← / ⌘→ | `musicLibrary.load1` / `load2` | `cue`: load onto whichever deck is idle, which OSC names |
 | ⇧⌘↩ | `mixer.transitionActiveToInactive` | `skip`: mix into the next deck |
 | ⌘F | `musicLibrary.find` | the library search (one of djay's built-in bindings, not in the exported file) |
-| ⇧⌘A | `application.automix` | Automix on and off |
+| ⌘↩ | Add Selection to Queue | `cue` and `restart`: put a request at the end of the Queue |
+| ⇧⌘A | `application.automix` | `restart`: Automix on again |
 
-**This driver needs OSC on.** Nothing it can do blind says which deck is
-idle, and loading onto the one on air cuts the song; without OSC a cue
-fails and says why. There is nothing for reading the decks, which a
-shortcut cannot do. So check the `cue` steps by hand, in djay, before
-trusting them:
+**OSC is not required to cue**, since adding to the Queue touches no
+deck, but without it nothing notices djay running dry, and nothing
+reads the decks, which a shortcut cannot do. So check the `cue` steps
+by hand, in djay, before trusting them:
 
 - ⌘F, type a song, wait for the Apple Music results. Does ↓ highlight
   the first *song*? If the results list artists, albums or playlists
   first, ↓ lands on one of those, and opening one replaces the list
   Automix is playing from - change the steps so only a song is ever
-  selected. Does ⌘→ (or ⌘←) then load it onto that deck?
+  selected. Does ⌘↩ then add it as the Queue's last row, with no deck
+  loading it?
 - Then ⌘F and Esc: does the search field empty and the library go back
   to the list it was showing?
 - With Automix playing, does ⇧⌘↩ mix into the next track?
@@ -314,21 +360,27 @@ once it knows the song.
    Skip button, the library search field, and the text showing each
    deck's track title and artist.
 
-2. **`cue`** - the steps that get a song onto the idle deck. The
+2. **`cue`** - the steps that add a song to the end of the Queue. The
    guess: focus search (Cmd-F), paste `{query}` (title and artist), wait
-   for Apple Music results, select the first song, load it onto the idle
-   deck (`{ "load": "idle" }`), then Cmd-F and Escape to clear the
-   search. djay has no binding of its own for clearing it; Escape in a
-   focused macOS search field is the platform's. Change the steps until
-   a song lands on the idle deck every time; the bridge logs `djay
-   loaded deck N: ...` when OSC sees it land.
+   for Apple Music results, select the first song, ⌘↩ (Add Selection to
+   Queue), then Cmd-F and Escape to clear the search. djay has no
+   binding of its own for clearing it; Escape in a focused macOS search
+   field is the platform's. Change the steps until a song shows as the
+   Queue's last row every time, and no deck loads it.
 
-3. **`skip`** - ⇧⌘↩ (`mixer.transitionActiveToInactive`), so the floor
+3. **`restart`** - for when djay has run dry and Automix has switched
+   itself off: the same search, then ⌘↩ to add the song to the Queue,
+   clear the search, and ⇧⌘A to start Automix, which loads it. The
+   bridge runs these only once OSC shows nothing on the idle deck, since
+   ⇧⌘A is a switch; check by hand that, with Automix off and the Queue
+   empty, the steps start it on the song.
+
+4. **`skip`** - ⇧⌘↩ (`mixer.transitionActiveToInactive`), so the floor
    gets a mix into the next song rather than a hard cut. If you would
    rather it pressed Automix's own Skip button, use
    `{ "click": "Skip" }` with whatever name the probe shows for it.
 
-4. **`nowPlaying`** - reading the decks. `null` until calibrated, and
+5. **`nowPlaying`** - reading the decks. `null` until calibrated, and
    while it is `null` the bridge never reports what is on air: mark
    songs on air from `/admin/dance-floor` by hand, and vote-to-skip only
    works once a song is marked. Set it to
@@ -340,13 +392,12 @@ once it knows the song.
 Step kinds: `{ "activate": true }`, `{ "keystroke": "f", "using":
 ["command"] }`, `{ "key": "down" }` (return, tab, space, delete, escape,
 arrows), `{ "paste": "{query}" }`, `{ "click": "Skip" }`,
-`{ "load": "idle" }` (⌘← or ⌘→, whichever deck OSC says is idle),
 `{ "delay": 0.5 }`, `{ "applescript": "..." }`.
 
 **This is a good job to hand to Claude.** In a session with computer
 use on this Mac, ask it to run the probe, try the cue and skip steps
 against djay, and adjust `djay.config.json` until a test song reliably
-lands on the idle deck and Skip reliably skips.
+lands at the end of the Queue and Skip reliably skips.
 
 ## When djay cannot find a song
 
@@ -358,11 +409,10 @@ to djay. A cue can fail two ways:
 - **Loudly** - the driver said it could not find it (`NOT_FOUND`) or
   its steps errored.
 - **Silently** - the keystrokes ran but nothing was added, which looks
-  exactly like success from outside. With OSC on, the bridge sees no
-  deck load and fails the cue straight away. Otherwise the app notices when two other
+  exactly like success from outside. The app notices when two other
   songs have started since djay was given it, and drops it then
   (`staleCues`). It counts songs rather than minutes, so the speeches do
-  not trigger it. If it was on a deck after all and comes on later, it
+  not trigger it. If it was in djay after all and comes on later, it
   is added back as the DJ's own choice.
 
 ## Effects over MIDI
@@ -541,5 +591,6 @@ are left as written.
 | `DJ_MIDI_SETTLE_MS` | `1500` | `npm run fx -- <name>`: how long to wait for djay to notice the port |
 | `FAKE_SONG_SECONDS` | `20` | the fake driver's song length |
 | `DJ_KEEP_AWAKE` | on | `0` lets the Mac sleep while the bridge runs |
+| `DJ_KEEP_AUTOMIX` | on | `0` never starts Automix again when djay runs dry, for a DJ mixing by hand |
 
 All of these can live in `.env` beside the script (see `.env.example`).
