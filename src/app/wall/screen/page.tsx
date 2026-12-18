@@ -36,18 +36,9 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = { themeColor: "#000000", colorScheme: "dark" };
 
-export default async function LyricsScreenPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
-}) {
+export default async function LyricsScreenPage() {
   await requireAdmin();
-  const [settings, danceQr, floor, query] = await Promise.all([
-    getSettings(),
-    danceQrSvg(),
-    getFloor(),
-    searchParams,
-  ]);
+  const [settings, danceQr, floor] = await Promise.all([getSettings(), danceQrSvg(), getFloor()]);
 
   return (
     <div className={`${danceDisplay.variable} dance dj-screen`}>
@@ -56,8 +47,6 @@ export default async function LyricsScreenPage({
         couple={{ a: settings.partnerAName, b: settings.partnerBName }}
         danceQr={danceQr}
         backdrop={parseBackdropChoice(floor.screenBackdrop)}
-        // `?tune` puts the song-to-song handover on sliders, with a demo mix.
-        tune={query.tune !== undefined}
       />
     </div>
   );

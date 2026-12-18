@@ -41,16 +41,6 @@ import { describeSong } from "@/lib/songs";
 import type { ScreenLyricsResponse } from "./lyrics/route";
 import { useIdle } from "../use-idle";
 import { Backdrop } from "./backdrop";
-import {
-  DEFAULT_TUNING,
-  TUNING_STORAGE_KEY,
-  demoFrame,
-  demoLengthS,
-  readTuning,
-  type DemoMix,
-  type Tuning,
-} from "./handover-tuning";
-import { TunePanel } from "./tune-panel";
 /**
  * How often to read the app's clock, once it has been read a few times
  * quickly. The clock is all this asks for: frames arrive on their own,
@@ -72,13 +62,37 @@ const RETRY_MS = 20_000;
 const IDLE_MS = 2500;
 
 /*
- * The handover between songs: its numbers, and what each is for, are in
- * `handover-tuning.ts`, where `?tune` can move them. These two are not
- * worth a slider.
+ * The handover between songs (see `mixPresence` in dj-screen.ts). The
+ * song on screen has a presence, 0 to 1, that is its opacity and sets its
+ * scale; it follows the crossfader through a mix, and fades out by the
+ * clock before the next song when nothing better says how to.
  */
+/**
+ * How quickly the presence follows the crossfader, and fades a new song
+ * in: the time to close all but 1/e of the gap. Smooths the bridge's four
+ * readings a second into one fade.
+ */
+const FOLLOW_TAU_MS = 200;
+/** The same for a song fading out because the next is waiting for it to go: gone in under half a second. */
+const LEAVE_TAU_MS = 110;
 /** A presence this low is gone, and the next song takes its place. */
 const SWAP_AT = 0.02;
-/** A presence this high counts as fully up, for the album's rest. */
+/**
+ * The scale the song going out drifts up to as it fades, and the one the
+ * song coming in grows from: the room moving forward through one into
+ * the next, never one shrinking into the other.
+ */
+const LEAVE_SCALE = 1.06;
+const ARRIVE_SCALE = 0.94;
+/**
+ * How long a song that has just arrived rests on its album, fully up,
+ * before its words take over - even when they are already being sung.
+ * The handover is the one moment the room looks up to see what is on,
+ * and the album answers that; then the album flies to the corner as the
+ * words come in.
+ */
+const ALBUM_REST_MS = 1500;
+/** A presence this high counts as fully up, for the rest. */
 const RESTING_AT = 0.9;
 
 /** A finished lookup. One still out is in `inFlight`, not here. */
@@ -157,15 +171,12 @@ export function ScreenView({
   couple,
   danceQr,
   backdrop: initialChoice,
-  tune,
 }: {
   couple: { a: string; b: string };
   /** The dance floor's venue QR code as SVG markup, when it is open. */
   danceQr: string | null;
   /** The backdrop the couple chose in the planner when the page loaded; kept current by the clock's answers. */
   backdrop: BackdropChoice;
-  /** Opened with `?tune`: the handover on sliders, with a demo mix. */
-  tune: boolean;
 }) {
   const idle = useIdle(IDLE_MS);
   const frameRef = useRef<Held | null>(null);
@@ -177,29 +188,6 @@ export function ScreenView({
   const drawnRef = useRef<ScreenSong | null>(null);
   // The song that has rested on its album long enough for its words.
   const [rested, setRested] = useState<string | null>(null);
-
-  // The handover's numbers. The defaults, unless `?tune` has moved them -
-  // and then only in this browser, and only while it is opened that way.
-  const [tuning, setTuning] = useState<Tuning>(DEFAULT_TUNING);
-  const tuningRef = useRef<Tuning>(DEFAULT_TUNING);
-  useEffect(() => {
-    // Read after mounting, so the server and the first render agree.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (tune) setTuning(readTuning(window.localStorage.getItem(TUNING_STORAGE_KEY)));
-  }, [tune]);
-  useEffect(() => {
-    tuningRef.current = tuning;
-    if (tune) window.localStorage.setItem(TUNING_STORAGE_KEY, JSON.stringify(tuning));
-  }, [tune, tuning]);
-  // A demo mix, which stands in for the bridge while it runs.
-  const [demo, setDemo] = useState<DemoMix>({ mixS: 20, fader: true });
-  const [demoRunning, setDemoRunning] = useState(false);
-  const demoRef = useRef<(DemoMix & { startedAt: number }) | null>(null);
-  const readoutRef = useRef<HTMLParagraphElement>(null);
-  const runDemo = () => {
-    demoRef.current = { ...demo, startedAt: performance.now() };
-    setDemoRunning(true);
-  };
   const [reachable, setReachable] = useState(true);
   // Whether the first question to the app has been answered (or given
   // up on). The backdrop waits for it: the answer says what is on air, and
@@ -242,9 +230,7 @@ export function ScreenView({
       setScene((previous) => (previous.bridge ? NO_SCENE : previous));
     };
 
-    const take = (answer: ScreenAnswer, source: "app" | "demo" = "app") => {
-      // While a demo mix runs it is the only source of frames.
-      if (source === "app" && demoRef.current) return;
+    const take = (answer: ScreenAnswer) => {
       if (answer.frame === null || answer.at === null) return;
       lastFrame = performance.now();
       const previous = frameRef.current;
@@ -340,22 +326,6 @@ export function ScreenView({
       if (frameRef.current && performance.now() - lastFrame > RELAY_STALE_MS) lost();
     }, 500);
 
-    // A demo mix (`?tune`), sent four times a second like the bridge, and
-    // stamped in the app's clock like the bridge's, so it goes through
-    // exactly the path a real mix does.
-    const demoTimer = setInterval(() => {
-      const running = demoRef.current;
-      if (!running) return;
-      const elapsedS = (performance.now() - running.startedAt) / 1000;
-      if (elapsedS > demoLengthS(running)) {
-        demoRef.current = null;
-        setDemoRunning(false);
-        return;
-      }
-      const appNow = Date.now() + (clockOffset(samples) ?? 0);
-      take({ now: appNow, at: appNow, frame: demoFrame(running, elapsedS) }, "demo");
-    }, 250);
-
     void askClock();
     open();
     return () => {
@@ -363,7 +333,6 @@ export function ScreenView({
       clearTimeout(clockTimer);
       clearTimeout(reopenTimer);
       clearInterval(staleness);
-      clearInterval(demoTimer);
       inFlight?.abort();
       source?.close();
     };
@@ -467,17 +436,16 @@ export function ScreenView({
         waiting = false;
         if (want !== null && presence < SWAP_AT) phase = "arriving";
       }
-      const tuned = tuningRef.current;
-      const target = waiting ? 0 : fader !== null ? mixPresence(fader, tuned.gone, tuned.full) : 1;
-      presence = approach(presence, target, dt, waiting ? tuned.leaveTauMs : tuned.followTauMs);
+      const target = waiting ? 0 : fader !== null ? mixPresence(fader) : 1;
+      presence = approach(presence, target, dt, waiting ? LEAVE_TAU_MS : FOLLOW_TAU_MS);
       if (phase !== "arriving" && target < presence - 0.001) phase = "leaving";
       if (presence > 0.995) phase = "steady";
       const scale =
         reduced?.matches || phase === "steady"
           ? 1
           : phase === "arriving"
-            ? tuned.arriveScale + (1 - tuned.arriveScale) * presence
-            : 1 + (tuned.leaveScale - 1) * (1 - presence);
+            ? ARRIVE_SCALE + (1 - ARRIVE_SCALE) * presence
+            : 1 + (LEAVE_SCALE - 1) * (1 - presence);
       // The rest on the album, counted from when the song is fully up.
       const drawnKey = keyOf(drawnRef.current);
       if (drawnKey !== null && drawnKey !== restedKey) {
@@ -486,7 +454,7 @@ export function ScreenView({
           restFrom = null;
         }
         if (restFrom === null && presence >= RESTING_AT) restFrom = t;
-        if (restFrom !== null && t - restFrom >= tuned.albumRestMs) {
+        if (restFrom !== null && t - restFrom >= ALBUM_REST_MS) {
           restedKey = drawnKey;
           setRested(drawnKey);
         }
@@ -495,12 +463,6 @@ export function ScreenView({
       if (handover) {
         handover.style.opacity = String(presence);
         handover.style.transform = scale === 1 ? "" : `scale(${scale})`;
-      }
-      if (readoutRef.current) {
-        const resting = restFrom !== null && drawnKey !== restedKey ? " · resting" : "";
-        const cf = decks?.crossfader?.toFixed(2) ?? "–";
-        const mix = !decks?.mixing ? "no mix" : fader === null ? `mix, fader ${cf} not leading` : `mix, fader ${cf}`;
-        readoutRef.current.textContent = `${mix} · presence ${presence.toFixed(2)} · ${waiting ? "waiting" : phase}${resting}`;
       }
 
       // The words keep the time of the song drawn, which for a moment
@@ -622,17 +584,6 @@ export function ScreenView({
       {mode !== "idle" && danceQr && <QrCorner danceQr={danceQr} />}
 
       <Status reachable={reachable} bridge={scene.bridge} djay={scene.djay} song={scene.song} />
-      {tune && (
-        <TunePanel
-          tuning={tuning}
-          onTuning={setTuning}
-          demo={demo}
-          onDemo={setDemo}
-          running={demoRunning}
-          onRun={runDemo}
-          readoutRef={readoutRef}
-        />
-      )}
       <FullScreenHint />
     </div>
   );

@@ -401,8 +401,8 @@ const smoothstep = (from: number, to: number, x: number) => {
  * way the mix is going - the song on air is the deck the crossfader is
  * nearer, and the nearer it is, the more present its song.
  */
-export function mixPresence(crossfader: number, gone = HANDOVER_GONE, full = HANDOVER_FULL): number {
-  return smoothstep(gone, Math.max(full, gone + 0.001), Math.abs(crossfader - 0.5));
+export function mixPresence(crossfader: number): number {
+  return smoothstep(HANDOVER_GONE, HANDOVER_FULL, Math.abs(crossfader - 0.5));
 }
 
 /**

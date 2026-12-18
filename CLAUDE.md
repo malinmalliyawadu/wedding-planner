@@ -1610,19 +1610,12 @@ same room at the same hour.
   the channel faders parks it mid-way, and reading that as halfway would
   blank the whole mix, so then the song fades out by the clock and the
   next fades in. A new song rests on its album, fully up, before its
-  words take over even when they are due (`albumRestMs`). The music
+  words take over even when they are due (`ALBUM_REST_MS`). The music
   drive takes both decks as loud as the crossfader lets each be
   (`deckGain`), so the pulse carries across rather than jumping, and a
   segment kick counts only within one deck, never the next song's intro
   after the last one's outro. A bridge from before `crossfader` still
   parses and gets the clock fade.
-- **`/wall/screen?tune` puts the handover on sliders** (`tune-panel.tsx`,
-  numbers in `handover-tuning.ts`), with "Run a mix": a pretend Automix
-  mix of two real songs fed through the same path as the bridge's
-  frames, which stands in for the bridge while it runs. Tuned values
-  stay in that browser's storage and apply only with `?tune`, so an
-  experiment never reaches the projector on the night; bake the ones
-  that look right into `DEFAULT_TUNING`.
 - **The reel is transform and opacity only.** Every line is set at the
   sung size and scaled down when it is not the one being sung, keyed by
   its place in the song so it glides; slots are measured after each
