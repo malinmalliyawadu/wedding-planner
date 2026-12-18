@@ -1307,6 +1307,14 @@ stationery, on purpose - see below.
   iOS then puts the keyboard away without restoring the visual
   viewport: taps on "Request a song" landed on the row behind it until
   the page was scrolled.
+- **A swipe through the results puts the keyboard away only once the
+  list is at rest**, never mid-drag. Blurring on the first scroll made
+  iOS give up the drag as the keyboard went, and the list stopped
+  following the finger. With the keyboard up iOS also lets the document
+  scroll by the keyboard's height, pinned body or not: the sheet refuses
+  every touchmove the list cannot take, and puts back a document it
+  finds panned once no finger is down. Doing that on every scroll event
+  fights iOS for the same pixels, and the sheet shudders.
 - **Swear words in songs are masked on the guests' page once they are
   on the list**, as on the lyrics screen: the title and artist of what
   is playing, every row of the list (and its copy under "Already on the
