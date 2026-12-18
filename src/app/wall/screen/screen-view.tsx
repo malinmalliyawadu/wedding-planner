@@ -12,14 +12,15 @@ import {
   clockSample,
   deckFor,
   deckGain,
+  deckLevel,
   easeInto,
   easingAt,
   faderLeads,
-  levelFromDb,
   lyricView,
   mixPresence,
   onAirDeck,
   parseScreenAnswer,
+  parseScreenSettings,
   phraseBegins,
   NO_EASING,
   runOn,
@@ -36,7 +37,14 @@ import {
   type ScreenSong,
 } from "@/lib/dj-screen";
 import { RELAY_STALE_MS } from "@/lib/dj-screen-relay";
-import { easeEnergy, followSection, sectionEnergy, type SectionState } from "@/lib/dj-sections";
+import {
+  asHeard,
+  easeEnergy,
+  followSection,
+  sectionEnergy,
+  type SectionReading,
+  type SectionState,
+} from "@/lib/dj-sections";
 import type { LyricLine, Lyrics } from "@/lib/lyrics";
 import { describeSong } from "@/lib/songs";
 import type { ScreenLyricsResponse } from "./lyrics/route";
@@ -50,6 +58,12 @@ import { Backdrop } from "./backdrop";
  * through.
  */
 const CLOCK_MS = 2000;
+/**
+ * The same while the beat test is on: the couple are moving the sound
+ * delay in the planner and watching this screen for the change, and two
+ * seconds between a nudge and its effect is too long to tune by.
+ */
+const CLOCK_TUNING_MS = 500;
 const CLOCK_QUICK_MS = 250;
 const CLOCK_QUICK_TIMES = 8;
 /** An answer this slow is abandoned for the next question. */
@@ -96,6 +110,16 @@ const ALBUM_REST_MS = 1500;
 /** A presence this high counts as fully up, for the rest. */
 const RESTING_AT = 0.9;
 
+/*
+ * The music's level, as the backdrop hears it. The bridge sends a
+ * loudness already averaged over a second or so, four times a second;
+ * these blend one reading into the next, quicker going up than down, and
+ * by the clock rather than per frame, so a projector at 120Hz moves the
+ * same as one at 60.
+ */
+const LEVEL_RISE_TAU_MS = 150;
+const LEVEL_FALL_TAU_MS = 450;
+
 /** A finished lookup. One still out is in `inFlight`, not here. */
 type Entry =
   | { status: "ready"; lyrics: Lyrics; cover: string | null }
@@ -136,7 +160,11 @@ const NO_VIEW: LyricView = { index: -1, current: false, upcoming: false };
 /** The newest frame, as the screen keeps time from it. */
 type Held = {
   frame: ScreenFrame;
-  /** When the frame was true, by this device's clock (`Date.now()`). */
+  /**
+   * When the room hears what the frame says, by this device's clock
+   * (`Date.now()`): when it was true, plus the sound delay set in the
+   * planner. Everything timed by the song runs on from here.
+   */
   at: number;
   /** The same, in the app's clock as stamped: to tell a newer frame from an older one. */
   appAt: number;
@@ -201,6 +229,12 @@ export function ScreenView({
   const [seen, setSeen] = useState<{ lines: LyricLine[] | null; view: LyricView }>({ lines: null, view: NO_VIEW });
   const drive = useRef<MusicDrive>({ level: 0, beat: 0, kick: 0, energy: 1 });
   const [choice, setChoice] = useState<BackdropChoice>(initialChoice);
+  // The planner's sound delay, read as each frame arrives, and whether the
+  // beat test is up. Both kept current by the clock's answers.
+  const delayRef = useRef(0);
+  const [beatTest, setBeatTest] = useState<{ on: boolean; delayMs: number }>({ on: false, delayMs: 0 });
+  const beatTestOn = useRef(false);
+  const beatRef = useRef<HTMLDivElement>(null);
   const coverRef = useRef<HTMLDivElement>(null);
   const handoverRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -239,7 +273,7 @@ export function ScreenView({
       if (previous && answer.at <= previous.appAt) return;
       const frame = answer.frame;
       const nowMs = Date.now();
-      const at = answer.at - (clockOffset(samples) ?? 0);
+      const at = answer.at - (clockOffset(samples) ?? 0) + delayRef.current;
       const deck = onAirDeck(frame);
       // The same song playing on: ease out the difference rather than
       // jumping, so a frame a few hundredths behind the last never takes
@@ -280,8 +314,16 @@ export function ScreenView({
         const json: unknown = response.ok && !response.redirected ? await response.json() : null;
         const answer = parseScreenAnswer(json);
         if (!answer) throw new Error("not an answer");
-        // The answer is an object once it parses; the couple's choice rides beside the frame.
+        // The answer is an object once it parses; the couple's choices ride beside the frame.
         setChoice(parseBackdropChoice((json as { backdrop?: unknown }).backdrop));
+        const settings = parseScreenSettings(json);
+        delayRef.current = settings.delayMs;
+        beatTestOn.current = settings.beatTest;
+        setBeatTest((current) =>
+          current.on === settings.beatTest && current.delayMs === settings.delayMs
+            ? current
+            : { on: settings.beatTest, delayMs: settings.delayMs },
+        );
         samples = addClockSample(samples, clockSample(sentAt, Date.now(), answer.now));
         lastAnswer = performance.now();
         setReachable(true);
@@ -298,7 +340,10 @@ export function ScreenView({
       }
       asked += 1;
       if (!stopped) setSettled(true);
-      if (!stopped) clockTimer = setTimeout(askClock, asked < CLOCK_QUICK_TIMES ? CLOCK_QUICK_MS : CLOCK_MS);
+      if (!stopped) {
+        const wait = asked < CLOCK_QUICK_TIMES ? CLOCK_QUICK_MS : beatTestOn.current ? CLOCK_TUNING_MS : CLOCK_MS;
+        clockTimer = setTimeout(askClock, wait);
+      }
     };
 
     const open = () => {
@@ -401,6 +446,7 @@ export function ScreenView({
     let raf = 0;
     let level = 0;
     let lastBar: number | null = null;
+    let heard: SectionReading | null = null;
     let section: SectionState | null = null;
     let lastView = NO_VIEW;
     let lastLines: LyricLine[] | null = null;
@@ -491,28 +537,35 @@ export function ScreenView({
         for (const d of decks.decks) {
           if (!d.playing) continue;
           const gain = deckGain(d.deck, fader);
-          loudness = Math.max(loudness, gain * levelFromDb(d.meterDb));
+          loudness = Math.max(loudness, gain * deckLevel(d));
           flash = Math.max(flash, gain * beatFlash(runOn(d, nowMs - latest.at).barPhase));
         }
       } else if (moving && latest) {
-        loudness = levelFromDb(deck.meterDb);
+        loudness = deckLevel(deck);
         flash = beatFlash(shownAt(latest, nowMs).barPhase);
       }
-      // Quick to rise and slow to fall, like a meter's needle, so a kick
-      // drum lifts the backdrop and the gaps between do not drop it.
-      level += (loudness - level) * (loudness > level ? 0.35 : 0.06);
+      // How hard the music is going, not where the beat is: that is the
+      // flash's, from djay's grid. A single meter reading is no guide to
+      // the beat (it swings inside every one, at no steady point), so the
+      // level is an average, eased from one reading to the next.
+      level = approach(level, loudness, dt, loudness > level ? LEVEL_RISE_TAU_MS : LEVEL_FALL_TAU_MS);
       drive.current.level = level;
       drive.current.beat = flash;
-      const bar = moving && latest ? shownAt(latest, nowMs).bar : null;
+      const place = moving && latest ? shownAt(latest, nowMs) : null;
+      const bar = place?.bar ?? null;
       // The song's shape, from djay's sections (`dj-sections.ts`): how
       // fast the backdrop moves, eased, and how hard a new section lands.
       // While djay names sections they are the kicks, and the eight-bar
       // phrase is only for a song it has not analysed: the two would
-      // burst on the same bar line, the phrase a frame ahead.
-      const followed = followSection(
-        section,
+      // burst on the same bar line, the phrase a frame ahead. A new
+      // section waits for its downbeat to come round on screen
+      // (`asHeard`), so a sound delay moves it with the beat.
+      heard = asHeard(
+        heard,
         moving ? { deck: deck.deck, segment: deck.segment, upcoming: deck.upcomingSegment, bar } : null,
+        moving ? deck.segmentBar : null,
       );
+      const followed = followSection(section, heard);
       section = followed.state;
       drive.current.energy = easeEnergy(drive.current.energy, sectionEnergy(section, bar), dt);
       if (moving && section === null && phraseBegins(lastBar, bar) && level > 0.25) {
@@ -522,6 +575,20 @@ export function ScreenView({
       lastBar = bar;
 
       if (coverRef.current) coverRef.current.style.transform = `scale(${1 + flash * level * 0.03})`;
+
+      // The beat test: a flash on every beat of the deck on air, the
+      // downbeat brightest, for tuning the sound delay against the room.
+      const beatBox = beatRef.current;
+      if (beatBox) {
+        const phase = place?.barPhase ?? null;
+        const hit = phase === null ? 0 : beatFlash(phase);
+        beatBox.style.setProperty("--hit", String(phase !== null && phase < 1 ? hit : hit * 0.55));
+        const count = phase === null ? "" : String(Math.floor(phase) + 1);
+        const label = beatBox.querySelector<HTMLElement>("[data-count]");
+        if (label && label.textContent !== count) label.textContent = count;
+        if (phase === null) beatBox.dataset.silent = "";
+        else delete beatBox.dataset.silent;
+      }
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
@@ -565,7 +632,13 @@ export function ScreenView({
   }, [mode, songKey]);
 
   return (
-    <div ref={stageRef} className="dj-screen-stage" data-idle={idle ? "" : undefined} data-mode={mode}>
+    <div
+      ref={stageRef}
+      className="dj-screen-stage"
+      data-idle={idle ? "" : undefined}
+      data-mode={mode}
+      data-beat-test={beatTest.on ? "" : undefined}
+    >
       <div className="dj-screen-room" aria-hidden>
         {settled && <Backdrop backdrop={shown.backdrop} drive={drive} />}
       </div>
@@ -590,6 +663,8 @@ export function ScreenView({
         {mode !== "idle" && scene.comingIn && <ComingIn song={scene.comingIn} />}
       </div>
       {mode !== "idle" && danceQr && <QrCorner danceQr={danceQr} />}
+
+      {beatTest.on && <BeatTest boxRef={beatRef} delayMs={beatTest.delayMs} />}
 
       <Status reachable={reachable} bridge={scene.bridge} djay={scene.djay} song={scene.song} />
       <FullScreenHint />
@@ -889,6 +964,29 @@ function Status({
     <p className="dj-screen-status" data-loud={loud ? "" : undefined} role="status">
       {message}
     </p>
+  );
+}
+
+/**
+ * The beat test, over everything: a wash of light on every beat of the
+ * song on air and the beat's number, the downbeat brightest. Up while the
+ * couple are setting the sound delay in the planner, so they can move it
+ * until the flash lands with the kick drum in the room. Written to by the
+ * frame loop (`--hit`, the count, and `data-silent` while nothing is
+ * playing), never re-rendered per beat. The words and the song are hidden
+ * while it is up: it is a few minutes of setting up, and a count over a
+ * line of lyrics is two things to read at once.
+ */
+function BeatTest({ boxRef, delayMs }: { boxRef: RefObject<HTMLDivElement | null>; delayMs: number }) {
+  return (
+    <div ref={boxRef} className="dj-screen-beat" data-silent="" aria-hidden>
+      <span data-count className="dj-screen-beat-count dance-display" />
+      <p className="dj-screen-beat-note">
+        <span className="dj-screen-beat-waiting">Beat test: play a song to see its beat</span>
+        <span className="dj-screen-beat-going">Beat test</span> · sound delay{" "}
+        <span className="figures">{delayMs > 0 ? `+${delayMs}` : delayMs} ms</span>
+      </p>
+    </div>
   );
 }
 

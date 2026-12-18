@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   BUILD_BARS,
   BUILD_PEAK,
+  HOLD_MAX_BARS,
   SECTION_ENERGY,
   SECTION_KICK,
   SECTIONS,
   UNKNOWN_SECTION_KICK,
+  asHeard,
   easeEnergy,
   followSection,
   parseSection,
@@ -187,5 +189,53 @@ describe("easeEnergy", () => {
 
   it("stays put with no time passing", () => {
     expect(easeEnergy(1, 1.3, 0)).toBe(1);
+  });
+});
+
+describe("asHeard", () => {
+  /** Runs (reading, segmentBar) pairs through `asHeard` and then `followSection`, as the frame loop does. */
+  function heard(frames: [SectionReading | null, number | null][]) {
+    let shown: SectionReading | null = null;
+    let state: SectionState | null = null;
+    return frames.map(([fresh, beganOn]) => {
+      shown = asHeard(shown, fresh, beganOn);
+      const next = followSection(state, shown);
+      state = next.state;
+      return { segment: shown?.segment ?? null, kick: next.kick };
+    });
+  }
+
+  it("holds a new section until the bar it began on comes round on screen", () => {
+    // With a sound delay the frame naming bar 30's Chorus arrives while bar 29 is still drawn.
+    const frames = heard([
+      [reading("Pre-Chorus", "Chorus", 29), 22],
+      [reading("Chorus", "Drop", 29), 30],
+      [reading("Chorus", "Drop", 29), 30],
+      [reading("Chorus", "Drop", 30), 30],
+      [reading("Chorus", "Drop", 30), 30],
+    ]);
+    expect(frames.map((f) => f.segment)).toEqual(["Pre-Chorus", "Pre-Chorus", "Pre-Chorus", "Chorus", "Chorus"]);
+    expect(frames.map((f) => f.kick)).toEqual([null, null, null, SECTION_KICK.Chorus, null]);
+  });
+
+  it("holds nothing when the frame arrives after its downbeat is drawn", () => {
+    expect(heard([[reading("Pre-Chorus", "Chorus", 29), 22], [reading("Chorus", "Drop", 30), 30]])[1]).toEqual({
+      segment: "Chorus",
+      kick: SECTION_KICK.Chorus,
+    });
+  });
+
+  it("lets a section through at once when it is not known where it began, or that is far off", () => {
+    const fresh = reading("Breakdown", "Drop", 33);
+    const shown = reading("Chorus", "Drop", 33);
+    expect(asHeard(shown, fresh, null)).toBe(fresh);
+    // A jump back through the song leaves the last section's start ahead of the screen.
+    expect(asHeard(shown, reading("Verse", "Chorus", 12), 12 + HOLD_MAX_BARS + 1)?.segment).toBe("Verse");
+  });
+
+  it("never holds the next song back from the handover, or a screen just arriving", () => {
+    expect(asHeard(reading("Outro", null, 90, 1), reading("Intro", "Verse", 0, 2), 1)?.segment).toBe("Intro");
+    expect(asHeard(null, reading("Chorus", "Drop", 29), 30)?.segment).toBe("Chorus");
+    expect(asHeard(reading("Chorus", "Drop", 29), null, 30)).toBeNull();
   });
 });

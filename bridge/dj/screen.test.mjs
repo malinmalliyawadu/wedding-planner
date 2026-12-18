@@ -9,6 +9,7 @@ import {
   clockSample,
   frameChanged,
   relayScreen,
+  trueAt,
 } from "./screen.mjs";
 
 test("a round trip reads the app's clock from its middle", () => {
@@ -154,7 +155,18 @@ test("a seek, a stop, a new song, a new tempo and a handover are changes", () =>
   assert.equal(frameChanged(before, frameOf(deck({ title: "Waterloo", timeS: 0 })), 0), true, "a new song");
   assert.equal(frameChanged(before, frameOf(deck({ rate: 1.02 })), 0), true, "a new tempo");
   assert.equal(frameChanged(before, frameOf(deck({ segment: "chorus" })), 0), true, "a new part");
+  const chorus = frameOf(deck({ segment: "Chorus", segmentBar: 30 }));
+  assert.equal(frameChanged(chorus, frameOf(deck({ segment: "Chorus", segmentBar: 38 })), 0), true, "a part named like the last");
   const two = frameOf(deck(), deck({ deck: 2, title: "Waterloo", timeS: 10 }));
   assert.equal(frameChanged(two, { ...two, decks: { ...two.decks, onAir: 2 } }, 0), true, "a handover");
   assert.equal(frameChanged(before, { decks: null, song: null }, 0), true, "djay gone quiet");
+});
+
+test("a frame is stamped with when djay said where the decks were, not when it went", () => {
+  const frame = (seenAt) => ({ decks: { onAir: 1, mixing: false, seenAt, decks: [] }, song: null });
+  assert.equal(trueAt(frame(9_985), 10_000), 9_985);
+  // No reading yet, an older bridge, or a reading that claims to be from the future: when it went.
+  assert.equal(trueAt(frame(null), 10_000), 10_000);
+  assert.equal(trueAt({ decks: null, song: null }, 10_000), 10_000);
+  assert.equal(trueAt(frame(10_005), 10_000), 10_000);
 });

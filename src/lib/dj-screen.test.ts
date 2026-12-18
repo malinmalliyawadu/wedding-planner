@@ -21,11 +21,15 @@ import {
   mixPresence,
   clockOffset,
   clockSample,
+  deckLevel,
   levelFromDb,
   lyricView,
   parseScreenAnswer,
   parseScreenFrame,
+  parseScreenSettings,
   phraseBegins,
+  SOUND_DELAY_MAX_MS,
+  SOUND_DELAY_MIN_MS,
   runOn,
   samePlay,
   screenSongKey,
@@ -49,8 +53,10 @@ const deck = (overrides: Partial<ScreenDeck>): ScreenDeck => ({
   barPhase: 0,
   bar: 10,
   meterDb: -8,
+  loudnessDb: -9,
   playing: true,
   segment: null,
+  segmentBar: null,
   upcomingSegment: null,
   ...overrides,
 });
@@ -79,6 +85,15 @@ describe("parseScreenFrame", () => {
     const old = { decks: { onAir: 1, mixing: false, decks: [deck({})] }, song: null };
     expect(parseScreenFrame(old)?.decks?.crossfader).toBeNull();
     expect(parseScreenFrame({ ...old, decks: { ...old.decks, crossfader: 1.5 } })).toBeNull();
+  });
+
+  it("reads a deck from a bridge that sends no loudness or part's bar as not knowing them", () => {
+    const older: Partial<ScreenDeck> = deck({});
+    delete older.loudnessDb;
+    delete older.segmentBar;
+    const read = parseScreenFrame({ decks: { onAir: 1, mixing: false, decks: [older] }, song: null });
+    expect(read?.decks?.decks[0].loudnessDb).toBeNull();
+    expect(read?.decks?.decks[0].segmentBar).toBeNull();
   });
 });
 
@@ -130,6 +145,14 @@ describe("runOn", () => {
       barPhase: 1.5,
       bar: 11,
     });
+  });
+
+  it("looks back for a room that hears the song late, across the bar line", () => {
+    // Two beats a second: a quarter of a second before beat 0.25 of bar 10 is beat 3.75 of bar 9.
+    const back = runOn(deck({ timeS: 30, barPhase: 0.25, bpm: 120 }), -250);
+    expect(back.timeS).toBeCloseTo(29.75);
+    expect(back.barPhase).toBeCloseTo(3.75);
+    expect(back.bar).toBe(9);
   });
 
   it("holds a stopped deck where it is", () => {
@@ -231,6 +254,23 @@ describe("the music into the stars", () => {
     // A jump back to a cue point is not the music arriving somewhere.
     expect(phraseBegins(40, 8)).toBe(false);
     expect(phraseBegins(null, 16)).toBe(false);
+  });
+
+  it("reads a deck's level from its averaged loudness, or its meter from an older bridge", () => {
+    expect(deckLevel(deck({ loudnessDb: -20, meterDb: -4 }))).toBeCloseTo(0.5);
+    expect(deckLevel(deck({ loudnessDb: null, meterDb: -4 }))).toBe(1);
+    expect(deckLevel(deck({ loudnessDb: null, meterDb: null }))).toBe(0);
+  });
+});
+
+describe("the planner's settings for the screen", () => {
+  it("reads the sound delay and the beat test, and defaults what is missing or out of range", () => {
+    expect(parseScreenSettings({ delayMs: 120, beatTest: true, backdrop: "auto" })).toEqual({ delayMs: 120, beatTest: true });
+    expect(parseScreenSettings({ delayMs: -300 })).toEqual({ delayMs: -300, beatTest: false });
+    expect(parseScreenSettings({ delayMs: SOUND_DELAY_MAX_MS + 1, beatTest: "yes" })).toEqual({ delayMs: 0, beatTest: false });
+    expect(parseScreenSettings({ delayMs: SOUND_DELAY_MIN_MS - 1 }).delayMs).toBe(0);
+    expect(parseScreenSettings({ delayMs: 12.5 }).delayMs).toBe(0);
+    expect(parseScreenSettings(null)).toEqual({ delayMs: 0, beatTest: false });
   });
 });
 

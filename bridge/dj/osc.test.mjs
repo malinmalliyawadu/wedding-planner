@@ -255,7 +255,89 @@ test("the screen's frame: each deck's place in the song and the bar, and its lev
   assert.equal(d.meterDb, -7.5);
   assert.equal(d.playing, true);
   assert.equal(d.segment, "Chorus");
+  assert.equal(d.segmentBar, null, "named half way through a bar: what the part is, not where it began");
   assert.equal(d.upcomingSegment, null);
+  assert.equal(d.loudnessDb, -7.5, "the first reading is the average");
+  assert.equal(frame.seenAt, r.now, "the positions are as of the last time djay sent them");
+});
+
+test("a part of the song begins where the part djay announced arrives on its downbeat, and only there", () => {
+  const r = rig();
+  const at = (bar, barPhase) => {
+    r.send("/djay/turntable1/playback/bar", bar);
+    r.send("/djay/turntable1/playback/barPhase", barPhase);
+  };
+  // As djay sends them: the part after next announced, then the part that has begun named.
+  const parts = (type, upcoming) => {
+    r.send("/djay/turntable1/playback/segment/upcomingType", ...(upcoming === undefined ? [] : [upcoming]));
+    r.send("/djay/turntable1/playback/segment/type", ...(type === undefined ? [] : [type]));
+  };
+  const begins = () => r.decks.screen(r.now).decks[0].segmentBar;
+  r.load(1, "Clarity", "Zedd", 270);
+  r.play(1);
+  r.advance(100);
+  // The sequence measured on 6.0.2. Named half a beat into bar 6 as a mix finished: what, not where.
+  at(6, 0.51);
+  parts("Verse", "Pre-Chorus");
+  assert.equal(begins(), null);
+  // Cleared and named again 3.77 beats into the same bar after a tempo sync: still not where.
+  at(6, 3.77);
+  parts(undefined, undefined);
+  assert.equal(r.decks.screen(r.now).decks[0].segment, null);
+  parts("Verse", "Pre-Chorus");
+  assert.equal(begins(), null);
+  // Then each announced part, 0.002-0.04 beats after its downbeat.
+  at(22, 0.03);
+  parts("Pre-Chorus", "Chorus");
+  assert.equal(begins(), 22);
+  at(30, 0.002);
+  parts("Chorus", "Drop");
+  assert.equal(begins(), 30);
+  // Named again mid-bar, even near a downbeat, the count stays.
+  at(33, 3.9);
+  parts(undefined, undefined);
+  parts("Chorus", "Drop");
+  assert.equal(begins(), 30);
+  at(38, 0.04);
+  parts("Drop", "Chorus");
+  assert.equal(begins(), 38);
+  // A part nobody announced, or one named late into its bar, keeps the count it had.
+  at(41, 0.01);
+  parts("Breakdown", "Outro");
+  assert.equal(begins(), 38);
+  at(46, 1.2);
+  parts("Outro", undefined);
+  assert.equal(begins(), 38);
+  // A new song starts from nothing.
+  r.load(1, "Titanium", "David Guetta", 245);
+  assert.equal(begins(), null);
+});
+
+test("the screen's loudness is the meter averaged, not the latest reading", () => {
+  const r = rig();
+  r.load(1, "Clarity", "Zedd", 270);
+  r.play(1);
+  const loudness = () => r.decks.screen(r.now).decks[0].loudnessDb;
+  // A steady -9 dB, as a beat's worth of readings swinging either side of it.
+  for (let i = 0; i < 200; i++) {
+    r.send("/djay/mixer/turntable1/meter", i % 2 ? -6.5 : -11.5);
+    r.advance(20);
+  }
+  assert.ok(Math.abs(loudness() + 9) < 0.3, `loudness ${loudness()}`);
+  // One loud reading barely moves it.
+  r.send("/djay/mixer/turntable1/meter", -1);
+  assert.ok(loudness() < -8.5, `loudness ${loudness()}`);
+  // Silence pulls it down over about a second, and no further than the floor.
+  for (let i = 0; i < 50; i++) {
+    r.send("/djay/mixer/turntable1/meter", -300);
+    r.advance(20);
+  }
+  assert.ok(loudness() < -40 && loudness() > -60, `after a second of silence ${loudness()}`);
+  for (let i = 0; i < 500; i++) {
+    r.send("/djay/mixer/turntable1/meter", -300);
+    r.advance(20);
+  }
+  assert.ok(loudness() >= -60, `floored ${loudness()}`);
 });
 
 test("the screen's frame is null while djay is not sending, and names an untitled deck that plays", () => {

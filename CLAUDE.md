@@ -1511,7 +1511,9 @@ same room at the same hour.
   every minute, because one request can stay open all night and
   "sign out everywhere" still has to reach it.
 - **Frames carry when they were true, in the app's clock**, so wifi lag
-  costs the words nothing. Bridge and page each believe the quickest of
+  costs the words nothing. "When they were true" is when djay last said
+  where its decks are (`seenAt` in osc.mjs, `trueAt` in screen.mjs), not
+  when the frame happened to be sent - up to a packet later. Bridge and page each believe the quickest of
   their last `CLOCK_SAMPLES` round trips (`clockOffset`), which also
   follows a clock drifting through the night: the bridge off its own
   posts, the page off `/wall/screen/decks`, which it asks every two
@@ -1523,9 +1525,48 @@ same room at the same hour.
   of where the page had run the song to is eased out over `EASE_MS`
   rather than jumped to (`easeInto`), and since `EASE_MS` is the longer
   the time shown only ever goes forward, so a frame a few hundredths
-  behind the last can never take a line back down. The meter is the one
-  thing that cannot be run on, so the glow trails by a fraction of a
-  second, smoothed by the needle.
+  behind the last can never take a line back down. The loudness is the
+  one thing that cannot be run on, and it does not need to be: it is
+  already an average (below).
+- **What djay's OSC says, measured** (djay 6, a 90-second capture of a
+  128 BPM track synced to 130): positions every ~23.6ms (one audio
+  buffer), arriving within about ±9ms; `barPhase` is beats 0 to 4 and
+  exactly `(time × songBpm/60 − c) mod 4`, so the beat is djay's grid to
+  the millisecond and running it on for 250ms is out by about ±10ms. The
+  meter is **not** a beat signal: it swings about 5 dB inside every beat
+  but at no steady point in it - folded by place in the beat it is flat
+  to about 1.5 dB. Held from four readings a second it made the
+  backdrop lurch at random, the thing that read as "not on the beat", so
+  the bridge now sends `loudnessDb`, the meter averaged over about a
+  second (`LOUDNESS_TAU_MS`), and every rhythm on the screen comes from
+  the grid. To capture again, stop the bridge (it holds UDP 10000
+  alone) and record with `parseOsc`.
+- **A new section lands on the downbeat the room hears.** The bridge
+  says which bar each section began on (`segmentBar`), and the screen
+  holds a new one back until that bar comes round on screen (`asHeard`
+  in `dj-sections.ts`), so with a sound delay set its kick and its pace
+  move with the beat rather than ahead of it. djay names the section at
+  other moments too - half a beat into a bar as a mix finishes, cleared
+  and named again 3.77 beats into one after a tempo sync - so a section
+  only marks where it began when it is the one djay had announced as
+  coming next (`upcomingType`, sent just before) and arrives within
+  `SEGMENT_AFTER_DOWNBEAT_BEATS` of a downbeat, which every real change
+  in the capture did (0.002-0.04 beats). Otherwise it is let through at
+  once, as it is when the bar is more than `HOLD_MAX_BARS` off.
+- **The sound delay** (`dj_floor.screen_delay_ms`, `SOUND_DELAY_MIN_MS`
+  to `SOUND_DELAY_MAX_MS`, set at `/admin/dance-floor`) is how much later
+  the room hears the music than djay plays it, and the screen draws
+  everything timed by the song - words, beat, sections - that far behind
+  djay, by adding it to each frame's stamp (`runOn` takes a negative
+  elapsed for it). Neither the speakers (a wired PA near 0, Bluetooth
+  about +200, AirPlay about +2000) nor the projector (which pulls the
+  other way) can be measured from here, so it is set by eye against the
+  beat test (`dj_floor.screen_beat_test`): a wash on every beat and the
+  beat's number over everything, while the screen asks for the planner's
+  settings every half second instead of every two. Measured by replaying
+  the capture through the bridge into a dev server, the beat test's
+  count changes within -4 to +32ms of djay's beat (one frame is 12ms),
+  and +200 moves it by +205.
 - **`src/lib/dj-screen.ts` and `src/lib/lyrics.ts` are pure and
   tested**: reading the frame, which song is on air (falling back to
   the bridge's reported title for a deck OSC has not named), which line
@@ -1584,7 +1625,8 @@ same room at the same hour.
   neither.
 - **The music drives the backdrop through a ref** (`MusicDrive`,
   `music-drive.ts`), written every frame from the on-air deck: `level`
-  from the meter (djay sends dBFS, -300 for silence; `levelFromDb`),
+  from the averaged loudness (`deckLevel`; djay sends dBFS, -300 for
+  silence; `levelFromDb`), eased by the clock rather than per frame,
   `beat`, a flash on each beat from djay's own grid (`barPhase`), and
   `kick` at the top of each eight-bar phrase and on a new section,
   spent by whichever frame reads it (`takeKick`), and `energy`, the

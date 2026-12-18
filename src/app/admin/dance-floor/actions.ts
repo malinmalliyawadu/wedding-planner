@@ -17,6 +17,7 @@ import {
 import { isEffectName } from "@/lib/dj-effects";
 import { BACKDROP_CHOICES, type BackdropChoice } from "@/lib/dj-backdrops";
 import { FLOOR_ACCESS, type FloorAccess } from "@/lib/dj-queue";
+import { SOUND_DELAY_MAX_MS, SOUND_DELAY_MIN_MS } from "@/lib/dj-screen";
 import { cleanSongText } from "@/lib/songs";
 
 /**
@@ -42,6 +43,29 @@ export async function setScreenBackdrop(backdrop: BackdropChoice): Promise<Actio
 
   if (!BACKDROP_CHOICES.includes(backdrop)) return { status: "error", message: "Unknown background." };
   await updateFloor({ screenBackdrop: backdrop });
+  return done();
+}
+
+const delaySchema = z.number().int().min(SOUND_DELAY_MIN_MS).max(SOUND_DELAY_MAX_MS);
+
+/** How much later the room hears the music than djay plays it; the screen follows within half a second while the beat test is up. */
+export async function setSoundDelay(delayMs: number): Promise<ActionResult> {
+  await requireAdmin();
+
+  const parsed = delaySchema.safeParse(delayMs);
+  if (!parsed.success) {
+    return { status: "error", message: `Between ${SOUND_DELAY_MIN_MS} and ${SOUND_DELAY_MAX_MS} ms.` };
+  }
+  await updateFloor({ screenDelayMs: parsed.data });
+  return done();
+}
+
+/** The lyrics screen's beat test, on or off. */
+export async function setBeatTest(on: boolean): Promise<ActionResult> {
+  await requireAdmin();
+
+  if (typeof on !== "boolean") return { status: "error", message: "On or off." };
+  await updateFloor({ screenBeatTest: on });
   return done();
 }
 

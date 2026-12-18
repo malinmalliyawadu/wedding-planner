@@ -1474,6 +1474,8 @@ main[data-envelope="opened"] {
   border-radius: 9999px;
   background: linear-gradient(
     to right,
+    var(--color-hairline-strong) var(--fill-from, 0%),
+    var(--track-fill) var(--fill-from, 0%),
     var(--track-fill) var(--fill),
     var(--color-hairline-strong) var(--fill)
   );
@@ -1484,6 +1486,8 @@ main[data-envelope="opened"] {
   border-radius: 9999px;
   background: linear-gradient(
     to right,
+    var(--color-hairline-strong) var(--fill-from, 0%),
+    var(--track-fill) var(--fill-from, 0%),
     var(--track-fill) var(--fill),
     var(--color-hairline-strong) var(--fill)
   );

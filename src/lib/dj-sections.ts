@@ -143,6 +143,38 @@ export type SectionReading = {
 };
 
 /**
+ * The most bars a new section is held back for. A frame naming one
+ * arrives a moment after djay starts it, and the screen draws the song
+ * `screen_delay_ms` behind djay - at most 2.5 seconds, which is under two
+ * bars at any tempo a dance floor plays. Anything further off is not a
+ * section waiting for its downbeat but a stale `segmentBar` (a jump back
+ * through the song, say), and is let through at once.
+ */
+export const HOLD_MAX_BARS = 2;
+
+/**
+ * The reading as the room hears it. `fresh` is this frame's, with `bar`
+ * the bar being drawn; `beganOn` is the bar the bridge saw its section
+ * begin on (`segmentBar`), and `shown` is what this returned last frame.
+ * A new section is held back - the last one's names, today's bar - until
+ * the bar it began on comes round on screen, so with a sound delay set
+ * its kick and its pace land on the downbeat the room hears rather than
+ * the one djay played. With none, the frame arrives a moment after its
+ * downbeat has been drawn and nothing is held.
+ */
+export function asHeard(
+  shown: SectionReading | null,
+  fresh: SectionReading | null,
+  beganOn: number | null,
+): SectionReading | null {
+  if (fresh === null || shown === null || shown.deck !== fresh.deck || shown.segment === fresh.segment) return fresh;
+  if (beganOn === null || fresh.bar === null || fresh.bar >= beganOn || beganOn - fresh.bar > HOLD_MAX_BARS) {
+    return fresh;
+  }
+  return { ...shown, bar: fresh.bar };
+}
+
+/**
  * The section after this frame, and the kick it starts with, if any.
  * Only a change within one deck kicks: a different deck is the handover
  * to the next song, which the screen fades rather than bursts, and the

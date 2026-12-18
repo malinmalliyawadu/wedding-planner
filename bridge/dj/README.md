@@ -468,7 +468,7 @@ about fifty times a second a deck:
 
 | Address | What it is |
 |---|---|
-| `/djay/mixer/turntableN/meter` | the deck's level in dBFS: about -5 to -16 playing, -300 silent |
+| `/djay/mixer/turntableN/meter` | the deck's level in dBFS: about -5 to -16 playing, -300 silent; not a beat signal |
 | `/djay/turntableN/playback/barPhase` | beats into the bar, 0 to just under 4, on djay's beat grid |
 | `/djay/turntableN/playback/phase` | the same within one beat, 0 to 1 |
 | `/djay/turntableN/playback/beat` | which beat of the bar, 1 to 4 |
@@ -480,11 +480,26 @@ and, only when they change, `song/album` and the part of the song:
 strip - Intro, Verse, Pre-Chorus, Chorus, Buildup, Drop, Breakdown,
 Break, Bridge, Instrumental, Main, Outro - sent on the bar line where
 the section changes. djay analyses streamed songs too, so an Apple Music
-track has them. The stars brighten with the meter, flash on each beat
-and leap into warp at the top of every eight-bar phrase; a new section
-leaps hardest into a drop and not at all into a breakdown, and the
-backdrop moves faster through a chorus or a drop, slower through a
-breakdown, and winds up through the bars before a drop.
+track has them.
+
+The meter swings about 5 dB inside every beat at no steady point in it,
+so it says how hard the music is going, not where the beat is: the
+bridge sends it averaged over about a second (`loudnessDb`), and every
+rhythm on the screen comes from djay's beat grid. The stars brighten
+with that loudness, flash on each beat and leap into warp at the top of
+every eight-bar phrase; a new section leaps hardest into a drop and not
+at all into a breakdown, on its own downbeat, and the backdrop moves
+faster through a chorus or a drop, slower through a breakdown, and
+winds up through the bars before a drop.
+
+**Set the sound delay before the night.** djay reports its own
+playhead; the room hears it later through the speakers (a wired PA
+next to nothing, Bluetooth about a fifth of a second, AirPlay about
+two), and the projector shows every picture late too. On the planner's
+dance floor page, turn on "Beat test on the screen", play a song with a
+steady kick drum, and move the sound delay until the flash on the
+projector lands with the kick in the room. It is applied to the words,
+the beat and the sections alike.
 
 The lyrics are LRCLIB's synced lyrics, matched by title, artist and
 length: a recording of a different length is taken for another edit

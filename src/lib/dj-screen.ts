@@ -27,8 +27,17 @@ const deck = z.object({
   barPhase: z.number().nullable(),
   bar: z.number().nullable(),
   meterDb: z.number().nullable(),
+  /**
+   * The meter averaged over a second or so (`LOUDNESS_TAU_MS` in osc.mjs):
+   * how hard the music is going, where `meterDb` is a single reading that
+   * swings about 5 dB inside every beat. Null from a bridge that predates
+   * it, and the screen falls back to the meter.
+   */
+  loudnessDb: z.number().nullable().default(null),
   playing: z.boolean(),
   segment: z.union([z.string(), z.number()]).nullable(),
+  /** The bar the part of the song playing began on; null until djay has named a part, or from an older bridge. */
+  segmentBar: z.number().nullable().default(null),
   upcomingSegment: z.union([z.string(), z.number()]).nullable(),
 });
 export type ScreenDeck = z.infer<typeof deck>;
@@ -216,17 +225,50 @@ export function songsWaiting(f: ScreenFrame): ScreenSong[] {
  * times a second, and between changes only as a re-sync, so this is what
  * the screen keeps time by - drawing at its own rate, and never showing
  * a late frame as a stall.
+ *
+ * `elapsedMs` may be negative - a moment before the frame - which is how
+ * the screen allows for a room that hears the music later than djay plays
+ * it (`SOUND_DELAY_MAX_MS`): it draws where the song was that long ago.
  */
 export function runOn(
   d: ScreenDeck,
   elapsedMs: number,
 ): { timeS: number | null; barPhase: number | null; bar: number | null } {
-  const step = d.playing ? Math.max(0, elapsedMs) / 1000 : 0;
+  const step = d.playing ? elapsedMs / 1000 : 0;
   const timeS = d.timeS === null ? null : d.timeS + step * d.rate;
   if (d.barPhase === null || d.bpm === null) return { timeS, barPhase: d.barPhase, bar: d.bar };
   // bpm is the playing tempo, so beats go by at bpm/60 a second of wall time.
   const beats = d.barPhase + (step * d.bpm) / 60;
-  return { timeS, barPhase: beats % 4, bar: d.bar === null ? null : d.bar + Math.floor(beats / 4) };
+  const barPhase = ((beats % 4) + 4) % 4;
+  return { timeS, barPhase, bar: d.bar === null ? null : d.bar + Math.floor(beats / 4) };
+}
+
+/*
+ * The sound delay: how much later the room hears the music than djay
+ * says it plays it, set in the planner and applied to everything the
+ * screen times by the song - the words, the beat, the surges.
+ *
+ * djay's positions are its own playhead, measured to within about ten
+ * milliseconds. Between that and the room are the speakers - a wired PA
+ * adds next to nothing, Bluetooth about a fifth of a second, AirPlay about
+ * two - and the projector, which shows every picture late by tens of
+ * milliseconds and pulls the other way. Neither can be measured from
+ * here, so it is tuned by eye against a flash on every beat
+ * (`beatTest`). Negative is the projector being the later of the two.
+ */
+export const SOUND_DELAY_MIN_MS = -500;
+export const SOUND_DELAY_MAX_MS = 2500;
+
+const settings = z.object({
+  delayMs: z.number().int().min(SOUND_DELAY_MIN_MS).max(SOUND_DELAY_MAX_MS).catch(0),
+  beatTest: z.boolean().catch(false),
+});
+export type ScreenSettings = z.infer<typeof settings>;
+
+/** The planner's settings for the screen as `/wall/screen/decks` sends them, with the defaults for anything missing. */
+export function parseScreenSettings(json: unknown): ScreenSettings {
+  const parsed = settings.safeParse(json && typeof json === "object" ? json : {});
+  return parsed.success ? parsed.data : { delayMs: 0, beatTest: false };
 }
 
 /**
@@ -350,6 +392,11 @@ export const PHRASE_BARS = 8;
 export function phraseBegins(previous: number | null, bar: number | null): boolean {
   if (previous === null || bar === null || bar === previous) return false;
   return bar > previous && bar % PHRASE_BARS === 0;
+}
+
+/** How loud a deck is, 0 to 1: its averaged loudness, or from an older bridge its last meter reading. */
+export function deckLevel(d: ScreenDeck): number {
+  return levelFromDb(d.loudnessDb ?? d.meterDb);
 }
 
 /*

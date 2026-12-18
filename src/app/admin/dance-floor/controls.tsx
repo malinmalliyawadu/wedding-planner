@@ -4,18 +4,21 @@ import {
   useActionState,
   useEffect,
   useOptimistic,
+  useRef,
   useState,
   useTransition,
   type KeyboardEvent,
   type ReactNode,
 } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Copy, Disc3, Download, Lock, QrCode, RefreshCw } from "lucide-react";
+import { Check, Copy, Disc3, Download, Lock, Minus, Plus, QrCode, RefreshCw } from "lucide-react";
 import { Confirm } from "@/components/confirm";
-import { Button, Field, inputClass } from "@/components/ui";
+import { Slider } from "@/components/slider";
+import { Button, Field, IconButton, inputClass } from "@/components/ui";
 import { idleResult, type ActionResult } from "@/lib/action-result";
 import { BACKDROP_CHOICES, BACKDROP_INFO, type BackdropChoice } from "@/lib/dj-backdrops";
 import { FLOOR_ACCESS, type FloorAccess } from "@/lib/dj-queue";
+import { SOUND_DELAY_MAX_MS, SOUND_DELAY_MIN_MS } from "@/lib/dj-screen";
 import {
   addSong,
   fireEffect,
@@ -23,8 +26,10 @@ import {
   newShareCode,
   setFloorAccess,
   setOnAir,
+  setBeatTest,
   setScreenBackdrop,
   setSkipVotesNeeded,
+  setSoundDelay,
   skipOrRemove,
 } from "./actions";
 
@@ -348,6 +353,150 @@ export function AddSongForm() {
         <input name="artist" maxLength={200} className={inputClass} />
       </Field>
     </InlineForm>
+  );
+}
+
+/** The sound delay moves in steps of this many milliseconds: finer than anyone can see on a projector. */
+const DELAY_STEP_MS = 10;
+/** How long after the last nudge the delay is saved, so a drag is one save rather than fifty. */
+const DELAY_SAVE_MS = 300;
+
+const formatDelay = (ms: number) => (ms > 0 ? `+${ms} ms` : `${ms} ms`);
+
+/**
+ * The lyrics screen's timing: how much later the room hears the music than
+ * djay plays it, and the beat test to set it by. The screen follows a
+ * change within half a second while the test is up, so this is meant to be
+ * moved while looking at the projector and listening to the speakers.
+ */
+export function ScreenTiming({ delayMs, beatTest }: { delayMs: number; beatTest: boolean }) {
+  const [value, setValue] = useState(delayMs);
+  // A nudge here not yet saved, or being saved.
+  const [dirty, setDirty] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [testOn, setTestOn] = useOptimistic(beatTest);
+  const [, startTransition] = useTransition();
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Taken from the server when it changes there, except while a nudge here
+  // is waiting to be saved: the page refreshing itself must not snap the
+  // slider back from under a finger.
+  const [seen, setSeen] = useState(delayMs);
+  if (delayMs !== seen) {
+    setSeen(delayMs);
+    if (!dirty) setValue(delayMs);
+  }
+
+  useEffect(() => () => {
+    if (timer.current !== null) clearTimeout(timer.current);
+  }, []);
+
+  function nudge(next: number) {
+    const clamped = Math.min(SOUND_DELAY_MAX_MS, Math.max(SOUND_DELAY_MIN_MS, next));
+    setValue(clamped);
+    setDirty(true);
+    setError(null);
+    if (timer.current !== null) clearTimeout(timer.current);
+    timer.current = setTimeout(async () => {
+      timer.current = null;
+      const result = await setSoundDelay(clamped);
+      // A nudge made while this one was saving has its own save coming.
+      if (timer.current === null) setDirty(false);
+      if (result.status === "error") setError(result.message);
+    }, DELAY_SAVE_MS);
+  }
+
+  function toggleTest() {
+    startTransition(async () => {
+      setTestOn(!testOn);
+      const result = await setBeatTest(!testOn);
+      if (result.status === "error") setError(result.message);
+    });
+  }
+
+  return (
+    <div className="rounded-lg border border-hairline bg-card p-5">
+      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+        <div className="min-w-0 max-w-prose">
+          <p id="sound-delay-label" className="text-sm font-medium text-ink">
+            Sound delay
+          </p>
+          <p className="mt-1 text-sm text-ink-soft">
+            How much later the room hears the music than djay plays it. Turn on the beat test, play a song with a
+            steady kick drum, and move this until the flash on the screen lands with the kick. A wired PA is near 0,
+            Bluetooth speakers about +200, AirPlay about +2000. A slow projector can need a little below 0.
+          </p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={testOn}
+          onClick={toggleTest}
+          className={`inline-flex shrink-0 items-center gap-2 rounded-md border px-3.5 py-2 text-sm font-medium transition-colors duration-150 pointer-coarse:min-h-11 pointer-coarse:text-base ${
+            testOn
+              ? "border-brass/50 bg-brass-tint/60 text-ink"
+              : "border-hairline-strong bg-card text-ink-soft hover:border-ink-faint hover:text-ink"
+          }`}
+        >
+          <span
+            aria-hidden
+            className={`size-2 rounded-full transition-colors duration-150 ${testOn ? "bg-brass" : "bg-ink-faint/50"}`}
+          />
+          Beat test on the screen
+        </button>
+      </div>
+      <div className="mt-4 flex items-center gap-3">
+        <IconButton
+          label={`${DELAY_STEP_MS} ms earlier`}
+          onClick={() => nudge(value - DELAY_STEP_MS)}
+          disabled={value <= SOUND_DELAY_MIN_MS}
+        >
+          <Minus className="size-4" aria-hidden />
+        </IconButton>
+        <div className="min-w-0 flex-1">
+          <Slider
+            value={value / DELAY_STEP_MS}
+            min={SOUND_DELAY_MIN_MS / DELAY_STEP_MS}
+            max={SOUND_DELAY_MAX_MS / DELAY_STEP_MS}
+            origin={0}
+            tone="brass"
+            label="Sound delay"
+            valueText={formatDelay(value)}
+            onChange={(steps) => nudge(steps * DELAY_STEP_MS)}
+          />
+        </div>
+        <IconButton
+          label={`${DELAY_STEP_MS} ms later`}
+          onClick={() => nudge(value + DELAY_STEP_MS)}
+          disabled={value >= SOUND_DELAY_MAX_MS}
+        >
+          <Plus className="size-4" aria-hidden />
+        </IconButton>
+        <span className="figures w-20 shrink-0 text-right text-sm text-ink" aria-live="polite">
+          {formatDelay(value)}
+        </span>
+      </div>
+      {(value !== 0 || dirty) && (
+        <div className="mt-1 flex items-center justify-between gap-3 text-xs text-ink-faint">
+          <span>
+            {value !== 0 && (
+              <button
+                type="button"
+                onClick={() => nudge(0)}
+                className="underline-offset-2 hover:text-ink hover:underline pointer-coarse:min-h-11"
+              >
+                Back to 0
+              </button>
+            )}
+          </span>
+          <span>{dirty ? "Saving…" : null}</span>
+        </div>
+      )}
+      {error && (
+        <p role="alert" className="mt-2 text-sm text-madder">
+          {error}
+        </p>
+      )}
+    </div>
   );
 }
 
