@@ -13,7 +13,6 @@ import {
   lastEffectPress,
   loadQueue,
   recentHistory,
-  replyCardFallback,
   type QueueRow,
 } from "@/lib/dj-floor";
 import { parseAutoExcluded, parseBackdropChoice } from "@/lib/dj-backdrops";
@@ -74,9 +73,7 @@ export default async function DanceFloorAdminPage() {
       ? (names.get(item.householdId) ?? "A household")
       : item.phoneKey !== null
         ? "A phone, from the QR code"
-        : item.fromReplyCards
-          ? "The reply cards"
-          : "You / the DJ";
+        : "You / the DJ";
 
   const shareUrl = floor.shareCode ? danceShareUrl(await requestOrigin(), floor.shareCode) : null;
   const shareSvg = shareUrl
@@ -96,15 +93,12 @@ export default async function DanceFloorAdminPage() {
     .filter((item) => item.status === "cued")
     .sort((a, b) => (a.cuedAt?.getTime() ?? 0) - (b.cuedAt?.getTime() ?? 0) || a.id - b.id);
   const waiting = upcoming(items, votes);
-  const skipOpen = canSkip(items);
+  const skipOpen = canSkip(items, votes, floor.skipVotesNeeded);
   // Voted off: off the list when the next song starts.
   const going = new Set(leaving(items, votes, floor.skipVotesNeeded));
 
   const bridge = bridgeHealth(floor);
   const now = new Date();
-  // What keeps djay going when nobody is asking: once these run out too,
-  // djay's Queue empties and the music stops after the song on air.
-  const fallbackLeft = waiting.length === 0 && (await replyCardFallback(now)) !== null;
 
   return (
     <>
@@ -217,13 +211,13 @@ export default async function DanceFloorAdminPage() {
                     <span className="figures">{floor.skipVotesNeeded}</span> votes to skip
                     {playing.skipRequested && (
                       <span className="text-madder">
-                        {skipOpen ? " · skipping" : " · skipping once djay has the next song"}
+                        {skipOpen ? " · skipping" : " · skipping once the next request is on djay's deck"}
                       </span>
                     )}
                   </p>
                   {!skipOpen && !playing.skipRequested && (
                     <p className="mt-1 text-xs text-ink-faint">
-                      Skipping opens once djay has the next song lined up.
+                      Skipping opens once the next request is on djay&rsquo;s deck.
                     </p>
                   )}
                 </div>
@@ -390,12 +384,8 @@ export default async function DanceFloorAdminPage() {
             </div>
           )}
           {waiting.length === 0 && (
-            // djay plays from its own Queue, and turns Automix off when that
-            // runs out: the song on air finishes and then there is silence.
-            <p className={`mt-2 max-w-[70ch] text-sm ${fallbackLeft ? "text-ink-faint" : "text-madder"}`}>
-              {fallbackLeft
-                ? "When nobody is asking, djay is given the reply cards’ songs one at a time, most asked for first."
-                : "Every song from the reply cards has been on tonight. When djay runs out of songs it stops after the one on air, so add some yourselves."}
+            <p className="mt-2 max-w-[70ch] text-sm text-ink-faint">
+              When nobody is asking, Automix plays your Wedding playlist in djay.
             </p>
           )}
         </section>

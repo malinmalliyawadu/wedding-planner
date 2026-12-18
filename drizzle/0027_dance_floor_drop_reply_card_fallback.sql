@@ -1,0 +1,1 @@
+ALTER TABLE "dj_queue_items" DROP COLUMN "from_reply_cards";

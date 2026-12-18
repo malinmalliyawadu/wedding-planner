@@ -18,6 +18,7 @@ import {
   DEFAULT_SKIP_VOTES_NEEDED,
   doorOf,
   floorIsOpen,
+  isActive,
   isAsker,
   leaving,
   transition,
@@ -256,8 +257,8 @@ export async function requestDanceSong(
 
 /**
  * What became of a vote: counted; counted, and the song is now on its way
- * off the list at the next song (`leaving`); too late; or a skip before
- * djay holds the next request (`canSkip`).
+ * off the list at the next song (`leaving`); too late; or a skip while
+ * the next request is still waiting to be loaded (`canSkip`).
  */
 export type VoteOutcome = "counted" | "leaving" | "stale" | "not_yet";
 
@@ -265,7 +266,7 @@ export type VoteOutcome = "counted" | "leaving" | "stale" | "not_yet";
  * Cast or take back a vote. `up` and `down` only count on a song still
  * waiting in the app, a skip only on the song on air: anything else is a
  * stale page, and is quietly ignored rather than reported. A skip is not
- * taken until djay holds the next request (`not_yet`).
+ * taken while the next request waits to be loaded (`not_yet`).
  *
  * Up and down are one choice with three answers, so casting one takes
  * back the other; the `_direction` indexes on `dj_votes` refuse a row
@@ -296,6 +297,10 @@ export async function voteOnDanceSong(
       inArray(djVotes.kind, kinds),
     );
 
+  // Skipping is shut while the next request waits to be loaded. Taking a
+  // skip vote back is always allowed.
+  if (kind === "skip" && on && !(await skipIsOpen())) return "not_yet";
+
   return db.transaction(async (tx) => {
     const [item] = await tx
       .select({ id: djQueueItems.id, status: djQueueItems.status })
@@ -304,16 +309,6 @@ export async function voteOnDanceSong(
       .for("update");
     const votable = kind === "skip" ? "playing" : "queued";
     if (item?.status !== votable) return "stale";
-    // Skipping is shut until djay holds the next request. Taking a skip
-    // vote back is always allowed.
-    if (kind === "skip" && on) {
-      const cued = await tx
-        .select({ status: djQueueItems.status })
-        .from(djQueueItems)
-        .where(eq(djQueueItems.status, "cued"))
-        .limit(1);
-      if (!canSkip(cued)) return "not_yet";
-    }
 
     if (!on) {
       await tx.delete(djVotes).where(mineOf([kind]));
@@ -340,6 +335,25 @@ export async function voteOnDanceSong(
     const needed = floor?.skipVotesNeeded ?? DEFAULT_SKIP_VOTES_NEEDED;
     return leaving([item], votes, needed).length > 0 ? "leaving" : "counted";
   });
+}
+
+/** Whether the song on air can be skipped yet (`canSkip`). */
+async function skipIsOpen(): Promise<boolean> {
+  const items = (await getRequestContext(new Date())).filter((item) => isActive(item.status));
+  const [floor] = await db.select({ skipVotesNeeded: djFloor.skipVotesNeeded }).from(djFloor).limit(1);
+  const votes =
+    items.length === 0
+      ? []
+      : await db
+          .select({
+            itemId: djVotes.itemId,
+            householdId: djVotes.householdId,
+            phoneKey: djVotes.phoneKey,
+            kind: djVotes.kind,
+          })
+          .from(djVotes)
+          .where(inArray(djVotes.itemId, items.map((item) => item.id)));
+  return canSkip(items, votes, floor?.skipVotesNeeded ?? DEFAULT_SKIP_VOTES_NEEDED);
 }
 
 /** What became of taking a request back. */
