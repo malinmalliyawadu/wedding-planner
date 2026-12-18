@@ -293,6 +293,19 @@ export function parseScreenSettings(json: unknown): ScreenSettings {
 }
 
 /**
+ * Whether the app has been deployed again since this page was loaded:
+ * `/wall/screen/decks` says which build is answering, and the page knows
+ * which build served it (both `NEXT_DEPLOYMENT_ID`, stamped per build in
+ * the Dockerfile). A projector page stays open all night and would
+ * otherwise go on running the old code against the new server - reading
+ * a backdrop it has never heard of as Auto, say. Unknown on either side
+ * (a dev server, a build with no stamp) is never a new deploy.
+ */
+export function isNewDeploy(page: string | null | undefined, served: unknown): boolean {
+  return typeof page === "string" && page !== "" && typeof served === "string" && served !== "" && served !== page;
+}
+
+/**
  * A difference between where the screen had run a song on to and where a
  * new frame puts it, at most this large, is the two clocks' wobble and is
  * eased out. Anything larger is the DJ seeking, and is shown at once.
