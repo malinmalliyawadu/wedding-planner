@@ -8,8 +8,11 @@ import { lineIndexAt, type LyricLine } from "./lyrics";
  *
  * A frame is `bridge/dj/screen.mjs`'s: djay's decks as its OSC reports
  * them (`osc.mjs`, `screen()`), and the song the bridge last told the
- * app was on air. The shapes here are that file's, written down again
- * because the bridge is a separate program with no types to share.
+ * app was on air. The bridge sends it to the app, stamped with when it
+ * was true in the app's clock, and the screen - on another device, since
+ * djay needs the DJ laptop's focus - reads it back from there
+ * (`dj-screen-relay.ts`). The shapes here are that file's, written down
+ * again because the bridge is a separate program with no types to share.
  */
 
 const deck = z.object({
@@ -46,6 +49,59 @@ export type ScreenFrame = z.infer<typeof frame>;
 export function parseScreenFrame(json: unknown): ScreenFrame | null {
   const parsed = frame.safeParse(json);
   return parsed.success ? parsed.data : null;
+}
+
+const answer = z.object({
+  /** The app's clock as it answered, for `clockSample`. */
+  now: z.number(),
+  /** When the frame was true, in the app's clock. */
+  at: z.number().nullable(),
+  /** Null while the bridge is not sending. */
+  frame: frame.nullable(),
+});
+export type ScreenAnswer = z.infer<typeof answer>;
+
+/** `/wall/screen/decks`'s answer, or null when it is not one (a sign-in page, say). */
+export function parseScreenAnswer(json: unknown): ScreenAnswer | null {
+  const parsed = answer.safeParse(json);
+  return parsed.success ? parsed.data : null;
+}
+
+/**
+ * One round trip to the app, as a reading of how far this device's clock
+ * is from the app's. The app said `serverNow` somewhere between sending
+ * and receiving; taking the middle is wrong by at most half the round
+ * trip, so a quick trip is a good reading and a slow one a poor one.
+ */
+export type ClockSample = { offsetMs: number; rttMs: number };
+
+export function clockSample(sentAt: number, receivedAt: number, serverNow: number): ClockSample {
+  return { offsetMs: serverNow - (sentAt + receivedAt) / 2, rttMs: Math.max(0, receivedAt - sentAt) };
+}
+
+/**
+ * How many recent readings to choose from. Few enough that a clock
+ * drifting through the night is followed - a laptop's can wander a
+ * tenth of a second in an hour - and enough that one of them caught the
+ * wifi quiet.
+ */
+export const CLOCK_SAMPLES = 30;
+
+/** The readings to keep after `sample`: the newest `CLOCK_SAMPLES`. */
+export function addClockSample(samples: readonly ClockSample[], sample: ClockSample): ClockSample[] {
+  return [...samples, sample].slice(-CLOCK_SAMPLES);
+}
+
+/**
+ * The app's clock less this device's, from the quickest recent round
+ * trip; null before the first. Added to `Date.now()` it gives the app's
+ * time, which is the clock frames are stamped in - so how long a frame
+ * took to cross the marquee's wifi does not put the words late.
+ */
+export function clockOffset(samples: readonly ClockSample[]): number | null {
+  let best: ClockSample | null = null;
+  for (const sample of samples) if (best === null || sample.rttMs < best.rttMs) best = sample;
+  return best === null ? null : best.offsetMs;
 }
 
 export type ScreenSong = {

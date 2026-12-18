@@ -3,9 +3,14 @@ import {
   LEAD_MS,
   LINGER_MS,
   PREVIEW_MS,
+  CLOCK_SAMPLES,
+  addClockSample,
   beatFlash,
+  clockOffset,
+  clockSample,
   levelFromDb,
   lyricView,
+  parseScreenAnswer,
   parseScreenFrame,
   phraseBegins,
   runOn,
@@ -152,5 +157,43 @@ describe("the music into the stars", () => {
     // A jump back to a cue point is not the music arriving somewhere.
     expect(phraseBegins(40, 8)).toBe(false);
     expect(phraseBegins(null, 16)).toBe(false);
+  });
+});
+
+describe("the app's clock", () => {
+  it("reads the offset from the middle of the round trip", () => {
+    // Sent at 1000 by this clock, back at 1100; the app said 5050.
+    expect(clockSample(1_000, 1_100, 5_050)).toEqual({ offsetMs: 4_000, rttMs: 100 });
+  });
+
+  it("believes the quickest recent trip, since its middle is the surest", () => {
+    let samples = addClockSample([], clockSample(0, 400, 1_400)); // slow: says 1200
+    samples = addClockSample(samples, clockSample(1_000, 1_020, 2_010)); // quick: says 1000
+    samples = addClockSample(samples, clockSample(2_000, 2_300, 3_450)); // slow: says 1300
+    expect(clockOffset(samples)).toBe(1_000);
+  });
+
+  it("has nothing to say before the first trip", () => {
+    expect(clockOffset([])).toBeNull();
+  });
+
+  it("keeps only the recent trips, so a drifting clock is followed", () => {
+    let samples = addClockSample([], clockSample(0, 2, 1_001));
+    for (let i = 1; i <= CLOCK_SAMPLES; i++) samples = addClockSample(samples, clockSample(i * 1_000, i * 1_000 + 50, i * 1_000 + 25 + 900));
+    expect(samples).toHaveLength(CLOCK_SAMPLES);
+    expect(clockOffset(samples)).toBe(900);
+  });
+});
+
+describe("parseScreenAnswer", () => {
+  it("reads the relay's answer, with or without a frame", () => {
+    expect(parseScreenAnswer({ now: 5, at: null, frame: null })).toEqual({ now: 5, at: null, frame: null });
+    const frame: ScreenFrame = { decks: null, song: null };
+    expect(parseScreenAnswer({ now: 5, at: 4, frame })).toEqual({ now: 5, at: 4, frame });
+  });
+
+  it("is null for anything else, such as a sign-in page read as JSON", () => {
+    expect(parseScreenAnswer(null)).toBeNull();
+    expect(parseScreenAnswer({ error: "Bad song" })).toBeNull();
   });
 });

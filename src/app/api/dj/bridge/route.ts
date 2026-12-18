@@ -8,6 +8,8 @@ import {
   verifyBridgeToken,
 } from "@/lib/dj-floor";
 import { MAX_EFFECTS, isEffectName } from "@/lib/dj-effects";
+import { parseScreenFrame } from "@/lib/dj-screen";
+import { relayFrame, screenRelay } from "@/lib/dj-screen-relay";
 import { MAX_SONG_TEXT } from "@/lib/songs";
 
 /**
@@ -22,6 +24,12 @@ import { MAX_SONG_TEXT } from "@/lib/songs";
  * The bridge reports what it *sees* - the song on air - rather than what
  * it did, because the DJ can take over from the laptop at any moment and
  * the queue should follow the room (`planOnAir`).
+ *
+ * It also carries the lyrics screen's decks (`type: "screen"`), a few
+ * times a second while a screen is watching. Those are answered with the
+ * app's clock and whether anyone is watching, and nothing else: they
+ * touch no table, and handing out instructions four times a second would
+ * be a query apiece for nothing.
  *
  * Like the photo booth's drop, the proxy lets this through without a
  * session (`carriesOwnCredential`) and the bearer token is the lock.
@@ -44,6 +52,9 @@ const report = z.discriminatedUnion("type", [
     itemId: z.number().int().positive(),
     note: z.string().trim().max(500).nullable().optional(),
   }),
+  // djay's decks for the lyrics screen (dj-screen-relay.ts), stamped in
+  // the app's clock; null until the bridge has measured it.
+  z.object({ type: z.literal("screen"), at: z.number().finite().nullable(), frame: z.unknown() }),
   // The effects djay was taught on this laptop (fx.config.json), sent
   // when the bridge starts and whenever it reconnects.
   z.object({
@@ -91,6 +102,13 @@ export async function POST(request: Request) {
   }
 
   const event = parsed.data;
+  if (event.type === "screen") {
+    const frame = parseScreenFrame(event.frame);
+    if (!frame) return json(400, { error: "That is not a frame of djay's decks" });
+    const now = Date.now();
+    return json(200, { accepted: true, now, ...relayFrame(screenRelay(), frame, event.at, now) });
+  }
+
   let accepted = true;
   if (event.type === "on_air") {
     await recordOnAir(

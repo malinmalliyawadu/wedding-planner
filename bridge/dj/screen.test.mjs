@@ -1,44 +1,86 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { corsHeaders, serveScreen, sseEvent } from "./screen.mjs";
+import { SEND_IDLE_MS, SEND_WATCHED_MS, clockOffset, clockSample, relayScreen } from "./screen.mjs";
 
-test("frames go out as server-sent events", () => {
-  assert.equal(sseEvent({ a: 1 }), 'data: {"a":1}\n\n');
+test("a round trip reads the app's clock from its middle", () => {
+  assert.deepEqual(clockSample(1_000, 1_100, 5_050), { offsetMs: 4_000, rttMs: 100 });
 });
 
-test("only the app's own origin may read the stream", () => {
-  assert.equal(corsHeaders("https://wedding.example")["Access-Control-Allow-Origin"], "https://wedding.example");
+test("the quickest trip is the one believed", () => {
+  const samples = [clockSample(0, 400, 1_400), clockSample(1_000, 1_020, 2_010), clockSample(2_000, 2_300, 3_450)];
+  assert.equal(clockOffset(samples), 1_000);
+  assert.equal(clockOffset([]), null);
 });
 
-test("the feed streams frames to a reader, on loopback, and answers nothing else", async () => {
-  let n = 0;
-  const screen = await serveScreen({
-    port: 0,
-    origin: "http://localhost:3000",
+/** A relay driven by hand: a fake clock, timers run one at a time, and the app's answers scripted. */
+function harness(answer) {
+  let clock = 10_000;
+  const sent = [];
+  const delays = [];
+  let pending = null;
+  const relay = relayScreen({
+    post: async (body) => {
+      sent.push(body);
+      clock += 40; // the round trip
+      return answer(body, clock - 20);
+    },
+    frame: () => ({ decks: null, song: { title: "Dancing Queen", artist: "ABBA" } }),
     log: () => {},
-    frame: () => ({ n: ++n }),
+    now: () => clock,
+    setTimer: (fn, ms) => {
+      delays.push(ms);
+      pending = fn;
+      return 1;
+    },
+    clearTimer: () => {
+      pending = null;
+    },
   });
-  try {
-    const base = `http://127.0.0.1:${screen.port}`;
-    const missing = await fetch(`${base}/elsewhere`);
-    assert.equal(missing.status, 404);
-    await missing.text();
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  return {
+    sent,
+    delays,
+    relay,
+    settle,
+    async next() {
+      const fn = pending;
+      pending = null;
+      clock += delays.at(-1);
+      fn();
+      await settle();
+    },
+  };
+}
 
-    const controller = new AbortController();
-    const response = await fetch(`${base}/decks`, { signal: controller.signal });
-    assert.equal(response.headers.get("content-type"), "text/event-stream");
-    assert.equal(response.headers.get("access-control-allow-origin"), "http://localhost:3000");
-    const reader = response.body.getReader();
-    let text = "";
-    while ((text.match(/^data: /gm) ?? []).length < 2) {
-      const { value } = await reader.read();
-      text += new TextDecoder().decode(value);
-    }
-    controller.abort();
-    assert.match(text, /^retry: 1000\n\n/);
-    const frames = [...text.matchAll(/^data: (.*)$/gm)].map((m) => JSON.parse(m[1]));
-    assert.ok(frames[1].n > frames[0].n, "each tick is a fresh frame");
-  } finally {
-    screen.stop();
-  }
+test("frames are stamped in the app's clock once it has been measured", async () => {
+  // The app's clock runs 5 seconds ahead of this Mac's.
+  const h = harness((_, appSaidAt) => ({ now: appSaidAt + 5_000, watching: false }));
+  await h.settle();
+  assert.equal(h.sent[0].type, "screen");
+  assert.equal(h.sent[0].at, null, "nothing measured yet, so no stamp");
+  assert.deepEqual(h.sent[0].frame.song, { title: "Dancing Queen", artist: "ABBA" });
+  await h.next();
+  const sentAt = 10_000 + 40 + SEND_IDLE_MS;
+  assert.equal(h.sent[1].at, sentAt + 5_000);
+  h.relay.stop();
+});
+
+test("frames go quickly only while a screen is watching", async () => {
+  let watching = false;
+  const h = harness((_, at) => ({ now: at, watching }));
+  await h.settle();
+  assert.equal(h.delays.at(-1), SEND_IDLE_MS);
+  watching = true;
+  await h.next();
+  assert.equal(h.delays.at(-1), SEND_WATCHED_MS);
+  h.relay.stop();
+});
+
+test("an app that cannot be reached is tried again at the slow rate", async () => {
+  const h = harness(() => {
+    throw new Error("offline");
+  });
+  await h.settle();
+  assert.equal(h.delays.at(-1), SEND_IDLE_MS);
+  h.relay.stop();
 });

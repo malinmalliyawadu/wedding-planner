@@ -437,20 +437,26 @@ macOS builds in the package, so `npm install` compiles nothing.
 
 The app's `/wall/screen` is for the projector: the song on air, its
 words in time with it, and the dance floor's starfield moving to the
-music. **Open it in Chrome on this Mac**, on the projector's display,
-signed in to the planner like the photo wall, and press F (or
+music. **Open it on whatever drives the projector, not on this Mac**:
+djay has to stay in front here while Claude works it, and a browser on
+a second display takes the focus the moment anyone touches it. Any
+browser on any network will do (another laptop, an iPad, a TV's
+browser), signed in to the planner like the photo wall; press F (or
 double-click) for full screen. The planner's dance floor page links to
 it.
 
-It reads the decks from the bridge, not from the app: `screen.mjs`
-serves `http://127.0.0.1:8787/decks` (`DJ_SCREEN_PORT`), a stream of
-frames about twenty-five times a second, and the page asks the app for
-nothing but the words (`/wall/screen/lyrics`, from LRCLIB) and the
-cover. The words have to be within a fraction of a second of the
-music, which a poll every few seconds over the venue's wifi could not
-give. Like the OSC listener it is on this Mac only. The first time,
-Chrome asks whether the app may reach other apps on this device: allow
-it, once. A bridge told another port needs `/wall/screen?port=<n>`.
+The decks go through the app: `screen.mjs` sends djay's decks as OSC
+sees them to `/api/dj/bridge` (a `screen` report) four times a second
+while a screen is watching and every two seconds otherwise, and the
+page asks the app for the newest twice a second, along with the words
+(`/wall/screen/lyrics`, from LRCLIB) and the cover. The words have to
+be within a fraction of a second of the music, which a trip across the
+venue's wifi and back cannot promise, so every frame is stamped with
+when it was true in the app's clock. Each side measures how far its
+own clock is from the app's off the quickest recent round trip, and
+the page runs the frame on from that moment: a frame that arrives late
+still puts the line up on time. Only how soon a change shows (a new
+song, a seek) waits on the wifi, by about a second.
 
 Everything it draws comes from djay's OSC, so **OSC must be on**. On
 top of what the bridge already reads, djay 6.0.2 was measured sending,
@@ -496,8 +502,7 @@ versions included: there is no filter.
 | `DJ_NOW_PLAYING_BUNDLE` | `com.algoriddim.` | whose Now Playing counts |
 | `DJ_OSC_PORT` | `10000` | where to listen for djay's OSC (djay's own default) |
 | `DJ_OSC` | on | `0` to not listen for OSC at all |
-| `DJ_SCREEN_PORT` | `8787` | where the lyrics screen reads the decks from (this Mac only) |
-| `DJ_SCREEN` | on | `0` to not serve the lyrics screen's feed |
+| `DJ_SCREEN` | on | `0` to not send djay's decks to the app for the lyrics screen |
 | `DJ_WATCH_SECONDS` | `30` | Claude driver, without OSC or Now Playing: how often it reads the decks |
 | `DJ_WATCH_FAST_SECONDS` | `5` | how often instead as a song ends (or while a request waits, when the time left is unknown) |
 | `DJ_WATCH_LEAD_SECONDS` | `20` | how long before a song's end to start reading often |
