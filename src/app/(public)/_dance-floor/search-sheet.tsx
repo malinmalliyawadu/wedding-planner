@@ -27,7 +27,18 @@ import { MirrorBall } from "./mirror-ball";
 const DEBOUNCE_MS = 250;
 const MIN_QUERY = 2;
 
-type Status = "idle" | "searching" | "ok" | "unavailable" | "slow";
+/**
+ * What the catalogue said, and to which query. Keeping the query with the
+ * answer is what lets the sheet tell a settled answer from one still on
+ * its way: while they differ the last answer stays up, dimmed, rather
+ * than the list emptying for the length of the debounce and refilling
+ * above the "ask for it by name" row as it was being reached for.
+ */
+type Answer = {
+  query: string;
+  status: "ok" | "unavailable" | "slow";
+  results: SongSearchResult[];
+};
 
 /** Where a song already is, from the floor's own list. */
 export type QueuedState = { stage: "playing" | "next" | "waiting"; votedUp: boolean };
@@ -50,10 +61,19 @@ let releasePage: (() => void) | null = null;
 export function openSearchSheet(sheet: HTMLDialogElement, input: HTMLInputElement) {
   if (sheet.open) return;
   const { body } = document;
-  const y = window.scrollY;
+  // A pin still in place holds the real offset; the window's is 0 under it.
+  const y = body.style.position === "fixed" ? -parseFloat(body.style.top) || 0 : window.scrollY;
   body.style.position = "fixed";
   body.style.top = `${-y}px`;
   body.style.insetInline = "0";
+  // The document has just lost its height, but Safari can keep the old
+  // scroll offset for a frame and add it to the pin's: the floor leapt a
+  // screen upwards behind the sheet as it opened.
+  window.scrollTo({ top: 0, behavior: "instant" });
+  // Whatever the keyboard did last time is not true yet; it is measured
+  // again as soon as the keyboard moves.
+  sheet.style.setProperty("--sheet-top", "0px");
+  sheet.style.setProperty("--sheet-hidden", "0px");
   const release = () => {
     if (releasePage !== release) return;
     releasePage = null;
@@ -74,8 +94,19 @@ export function openSearchSheet(sheet: HTMLDialogElement, input: HTMLInputElemen
  * event comes a task later, after React has run the effects of the same
  * tap - one of which scrolls to the song just asked for, and would be
  * undone by a restore that waited for the event.
+ *
+ * The search field is let go of first, while it is still on screen. A
+ * dialog closing over a focused field hides the field without blurring
+ * it, and iOS then puts the keyboard away without ever giving the page
+ * its height back: the visual viewport stayed keyboard-short, so taps on
+ * the floor's fixed bar were hit-tested against the old layout and went
+ * to the row behind it. "Request a song" did nothing after a request
+ * until a scroll made Safari measure again, and the next sheet padded
+ * its list for a keyboard that was not there.
  */
 export function closeSearchSheet(sheet: HTMLDialogElement) {
+  const focused = document.activeElement;
+  if (focused instanceof HTMLElement && sheet.contains(focused)) focused.blur();
   releasePage?.();
   sheet.close();
 }
@@ -97,41 +128,47 @@ export function SearchSheet({
   onPick: (song: FloorSongInput) => void;
 }) {
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<SongSearchResult[]>([]);
-  const [status, setStatus] = useState<Status>("idle");
+  const [answer, setAnswer] = useState<Answer | null>(null);
+  /** Bumped by "Try again", which asks for the same query once more. */
+  const [attempt, setAttempt] = useState(0);
+  /**
+   * "Already on the list" as it stood when the sheet opened. The floor
+   * re-orders that list on every poll, and rows sliding about under a
+   * thumb on its way to one of them is how the wrong song gets a vote.
+   */
+  const [offered, setOffered] = useState<FloorSong[] | null>(null);
   const titleId = useId();
   const listRef = useRef<HTMLDivElement>(null);
+  /** A finger is on the results, so a scroll there is the guest's own. */
+  const dragging = useRef(false);
+  const settle = useRef(0);
+  useEffect(() => () => clearTimeout(settle.current), []);
   const trimmed = query.trim();
 
   useEffect(() => {
     if (trimmed.length < MIN_QUERY) return;
     const controller = new AbortController();
     const timer = setTimeout(async () => {
-      setStatus("searching");
+      let next: Answer;
       try {
         const response = await fetch(`${searchPath}?q=${encodeURIComponent(trimmed)}`, {
           signal: controller.signal,
         });
         const body = (await response.json()) as SongSearchResponse;
-        if (controller.signal.aborted) return;
-        if ("error" in body) {
-          setResults([]);
-          setStatus(body.error === "slow_down" ? "slow" : "unavailable");
-        } else {
-          setResults(body.results);
-          setStatus("ok");
-        }
+        next =
+          "error" in body
+            ? { query: trimmed, status: body.error === "slow_down" ? "slow" : "unavailable", results: [] }
+            : { query: trimmed, status: "ok", results: body.results };
       } catch {
-        if (controller.signal.aborted) return;
-        setResults([]);
-        setStatus("unavailable");
+        next = { query: trimmed, status: "unavailable", results: [] };
       }
+      if (!controller.signal.aborted) setAnswer(next);
     }, DEBOUNCE_MS);
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [trimmed, searchPath]);
+  }, [trimmed, searchPath, attempt]);
 
   // Keep the results clear of the keyboard. iOS shrinks the visual
   // viewport for it (and may scroll it), but the sheet must not shrink
@@ -151,6 +188,10 @@ export function SearchSheet({
         sheet.style.setProperty("--sheet-top", `${viewport.offsetTop}px`);
         const hidden = sheet.getBoundingClientRect().bottom - (viewport.offsetTop + viewport.height);
         sheet.style.setProperty("--sheet-hidden", `${Math.max(0, hidden)}px`);
+        // Less padding can leave the list scrolled past its end. A fling still running when the padding goes keeps its own idea
+        // of the end and overrides this, so the list's scroll handler
+        // clamps again once it settles.
+        clampScroll(listRef.current);
       });
     };
     fit();
@@ -175,7 +216,8 @@ export function SearchSheet({
     const hold = (event: TouchEvent) => {
       const list = listRef.current;
       const inList = list && event.target instanceof Node && list.contains(event.target);
-      if (!inList || list.scrollHeight <= list.clientHeight) event.preventDefault();
+      const scrolls = list && (list.scrollHeight > list.clientHeight || list.scrollTop > 0);
+      if (!inList || !scrolls) event.preventDefault();
     };
     sheet.addEventListener("touchmove", hold, { passive: false });
     return () => sheet.removeEventListener("touchmove", hold);
@@ -187,23 +229,32 @@ export function SearchSheet({
     if (!sheet) return;
     const reset = () => {
       setQuery("");
-      setResults([]);
-      setStatus("idle");
+      setAnswer(null);
+      setOffered(null);
     };
     sheet.addEventListener("close", reset);
     return () => sheet.removeEventListener("close", reset);
   }, [sheetRef]);
 
   const searching = trimmed.length >= MIN_QUERY;
-  const message = !searching
+  const settled = searching && answer?.query === trimmed;
+  const pending = searching && !settled;
+  /** The answer on screen: this query's, or the last one's while this one is on its way. */
+  const results = answer?.results ?? [];
+  const placeholder = pending && results.length === 0;
+  const message = !settled
     ? null
-    : status === "unavailable"
+    : answer?.status === "unavailable"
       ? "The music catalogue is not answering right now. You can still ask for it by name."
-      : status === "slow"
+      : answer?.status === "slow"
         ? "That was a lot of searching - give it a moment."
-        : status === "ok" && results.length === 0
+        : results.length === 0
           ? `No matches for “${trimmed}”.`
           : null;
+  const canRetry = settled && answer?.status !== "ok";
+  const suggested = (offered ?? suggestions).filter(
+    (song) => queued.get(songKey(song.title, song.artist))?.stage === "waiting",
+  );
 
   return (
     <dialog
@@ -233,16 +284,18 @@ export function SearchSheet({
               enterKeyHint="search"
               maxLength={MAX_SONG_TEXT}
               value={query}
+              onFocus={() => setOffered((now) => now ?? suggestions)}
               onChange={(event) => {
                 setQuery(event.target.value);
-                if (event.target.value.trim().length < MIN_QUERY) {
-                  setResults([]);
-                  setStatus("idle");
-                }
+                // A new search starts from nothing, not dimmed under the last one.
+                if (event.target.value.trim().length < MIN_QUERY) setAnswer(null);
               }}
               onKeyDown={(event) => {
-                // Enter puts the keyboard away so the results can be seen.
-                if (event.key === "Enter") event.currentTarget.blur();
+                // Enter puts a phone's keyboard away so the results can be
+                // seen. With a real keyboard it would only lose your place.
+                if (event.key === "Enter" && window.matchMedia("(pointer: coarse)").matches) {
+                  event.currentTarget.blur();
+                }
               }}
               placeholder="Song or artist"
               className="h-12 w-full appearance-none rounded-full border border-(--line-strong) bg-(--night-raised) pr-11 pl-12 text-[1.0625rem] text-(--moon) placeholder:text-(--moon-faint) focus:border-(--champagne)/60 focus:outline-none [&::-webkit-search-cancel-button]:hidden"
@@ -253,8 +306,7 @@ export function SearchSheet({
                 aria-label="Clear the search"
                 onClick={() => {
                   setQuery("");
-                  setResults([]);
-                  setStatus("idle");
+                  setAnswer(null);
                   inputRef.current?.focus();
                 }}
                 className="absolute right-1 flex size-10 cursor-pointer items-center justify-center rounded-full text-(--moon-soft) hover:text-(--moon)"
@@ -277,9 +329,24 @@ export function SearchSheet({
         <div
           ref={listRef}
           // A swipe through the results puts the keyboard away, as every
-          // music app does, so the whole list can be seen.
-          onTouchMove={() => {
-            if (document.activeElement === inputRef.current) inputRef.current?.blur();
+          // music app does, so the whole list can be seen. Only once the
+          // list actually scrolls: any touchmove at all included the
+          // finger's wobble during a tap, and the keyboard dropping
+          // mid-tap moved the rows out from under it.
+          onTouchStart={() => {
+            dragging.current = true;
+          }}
+          onTouchEnd={() => {
+            dragging.current = false;
+          }}
+          onTouchCancel={() => {
+            dragging.current = false;
+          }}
+          onScroll={(event) => {
+            if (dragging.current && document.activeElement === inputRef.current) inputRef.current?.blur();
+            const list = event.currentTarget;
+            clearTimeout(settle.current);
+            settle.current = window.setTimeout(() => clampScroll(list), 150);
           }}
           className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[calc(max(var(--sheet-hidden,0px),env(safe-area-inset-bottom))+1.5rem)]"
         >
@@ -293,17 +360,17 @@ export function SearchSheet({
               </div>
               {/* Search is half of voting: a guest who opened it to find
                   a song may as well back one already asked for. */}
-              {suggestions.length > 0 && (
+              {suggested.length > 0 && (
                 <section aria-labelledby={`${titleId}-list`} className="mt-10">
                   <h3 id={`${titleId}-list`} className="px-5 pb-1 text-[0.8125rem] font-semibold text-(--moon-faint)">
                     Already on the list
                   </h3>
                   <ul>
-                    {suggestions.map((song) => (
+                    {suggested.map((song) => (
                       <li key={song.id}>
                         <ResultRow
                           match={{ title: song.title, artist: song.artist, album: null, artwork: song.coverUrl }}
-                          where={{ stage: "waiting", votedUp: false }}
+                          where={queued.get(songKey(song.title, song.artist))}
                           listed
                           onPick={() => onPick({ title: song.title, artist: song.artist, externalId: null })}
                         />
@@ -315,12 +382,12 @@ export function SearchSheet({
             </>
           ) : (
             <>
-              {status === "searching" && results.length === 0 ? (
+              {placeholder ? (
                 <Skeletons />
               ) : (
                 <ul
-                  aria-busy={status === "searching"}
-                  className={`pt-1 transition-opacity duration-200 ${status === "searching" ? "opacity-60" : ""}`}
+                  aria-busy={pending}
+                  className={`pt-1 transition-opacity duration-200 ${pending ? "opacity-60" : ""}`}
                 >
                   {results.map((match) => (
                     <li key={match.externalId}>
@@ -338,11 +405,23 @@ export function SearchSheet({
 
               {message && (
                 <p role="status" className="px-5 pt-4 pb-1 text-[0.9375rem] text-(--moon-soft)">
-                  {message}
+                  {message}{" "}
+                  {canRetry && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAnswer(null);
+                        setAttempt((n) => n + 1);
+                      }}
+                      className="inline-flex min-h-11 cursor-pointer items-center font-semibold text-(--champagne) underline decoration-(--champagne)/40 underline-offset-4"
+                    >
+                      Try again
+                    </button>
+                  )}
                 </p>
               )}
 
-              {status !== "searching" || results.length > 0 ? (
+              {!placeholder ? (
                 <button
                   type="button"
                   onClick={() => onPick({ ...tidyTypedRequest(trimmed), externalId: null })}
@@ -365,6 +444,18 @@ export function SearchSheet({
       </div>
     </dialog>
   );
+}
+
+/**
+ * Pull a list scrolled past its end back to it. Less padding (the keyboard
+ * going away) can leave it there, and WebKit does not clamp it itself:
+ * after a swipe put the keyboard away, the first results sat above the
+ * top of the sheet, out of reach, over an empty screen.
+ */
+function clampScroll(list: HTMLElement | null) {
+  if (!list) return;
+  const end = Math.max(0, list.scrollHeight - list.clientHeight);
+  if (list.scrollTop > end) list.scrollTop = end;
 }
 
 function ResultRow({
