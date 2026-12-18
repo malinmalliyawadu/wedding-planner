@@ -446,17 +446,20 @@ double-click) for full screen. The planner's dance floor page links to
 it.
 
 The decks go through the app: `screen.mjs` sends djay's decks as OSC
-sees them to `/api/dj/bridge` (a `screen` report) four times a second
-while a screen is watching and every two seconds otherwise, and the
-page asks the app for the newest twice a second, along with the words
-(`/wall/screen/lyrics`, from LRCLIB) and the cover. The words have to
-be within a fraction of a second of the music, which a trip across the
-venue's wifi and back cannot promise, so every frame is stamped with
-when it was true in the app's clock. Each side measures how far its
-own clock is from the app's off the quickest recent round trip, and
-the page runs the frame on from that moment: a frame that arrives late
-still puts the line up on time. Only how soon a change shows (a new
-song, a seek) waits on the wifi, by about a second.
+sees them to `/api/dj/bridge` (a `screen` report) the moment something
+changes - a song loads, a deck starts, stops or seeks, the tempo
+moves, the mix hands over - and four times a second besides while a
+screen is watching, every two seconds otherwise. The app pushes each
+frame straight on to the page down an event stream, and the page fetches
+the words (`/wall/screen/lyrics`, from LRCLIB) and the cover as soon as
+a deck loads the song. The words have to be within a fraction of a
+second of the music, which a trip across the venue's wifi and back
+cannot promise, so every frame is stamped with when it was true in the
+app's clock. Each side measures how far its own clock is from the
+app's off the quickest recent round trip, and the page runs the frame
+on from that moment and keeps time by itself between frames: a frame
+that arrives late still puts the line up on time, and a change shows
+as soon as it has crossed the wifi once.
 
 Everything it draws comes from djay's OSC, so **OSC must be on**. On
 top of what the bridge already reads, djay 6.0.2 was measured sending,

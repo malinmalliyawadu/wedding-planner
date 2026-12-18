@@ -160,19 +160,67 @@ export function songsWaiting(f: ScreenFrame): ScreenSong[] {
 }
 
 /**
- * Where a deck is `elapsedMs` after its frame was received: its time in
- * the song and its place in the bar, run on at the deck's own speed if
- * it is playing and held if it is not. Frames come every 40ms, so this
- * only ever runs a few frames on - but it is what lets the page draw at
- * its own rate and keeps a late frame from showing as a stall.
+ * Where a deck is `elapsedMs` after its frame was true: its time in the
+ * song, its place in the bar and which bar, run on at the deck's own
+ * speed if it is playing and held if it is not. Frames come only a few
+ * times a second, and between changes only as a re-sync, so this is what
+ * the screen keeps time by - drawing at its own rate, and never showing
+ * a late frame as a stall.
  */
-export function runOn(d: ScreenDeck, elapsedMs: number): { timeS: number | null; barPhase: number | null } {
+export function runOn(
+  d: ScreenDeck,
+  elapsedMs: number,
+): { timeS: number | null; barPhase: number | null; bar: number | null } {
   const step = d.playing ? Math.max(0, elapsedMs) / 1000 : 0;
   const timeS = d.timeS === null ? null : d.timeS + step * d.rate;
+  if (d.barPhase === null || d.bpm === null) return { timeS, barPhase: d.barPhase, bar: d.bar };
   // bpm is the playing tempo, so beats go by at bpm/60 a second of wall time.
-  const barPhase =
-    d.barPhase === null ? null : d.bpm === null ? d.barPhase : (d.barPhase + (step * d.bpm) / 60) % 4;
-  return { timeS, barPhase };
+  const beats = d.barPhase + (step * d.bpm) / 60;
+  return { timeS, barPhase: beats % 4, bar: d.bar === null ? null : d.bar + Math.floor(beats / 4) };
+}
+
+/**
+ * A difference between where the screen had run a song on to and where a
+ * new frame puts it, at most this large, is the two clocks' wobble and is
+ * eased out. Anything larger is the DJ seeking, and is shown at once.
+ */
+export const EASE_MAX_S = 0.4;
+/**
+ * How long a wobble takes to ease out. Longer than `EASE_MAX_S`, so the
+ * time shown always goes forward while the song does: a line already up
+ * never drops back to the one before because a frame arrived a few
+ * hundredths of a second behind the last.
+ */
+export const EASE_MS = 800;
+
+/** What to add to a frame's run-on time while a wobble eases out. */
+export type Easing = { offsetS: number; fromMs: number };
+export const NO_EASING: Easing = { offsetS: 0, fromMs: 0 };
+
+/** How much of `easing` is left at `nowMs`, in song seconds. */
+export function easingAt(easing: Easing, nowMs: number): number {
+  const left = 1 - (nowMs - easing.fromMs) / EASE_MS;
+  return left <= 0 ? 0 : easing.offsetS * Math.min(1, left);
+}
+
+/**
+ * The easing to start when a new frame puts the song at `freshS` while
+ * the screen was showing `shownS`. Only for the same song playing on, on
+ * the same deck: a new song, a start or a stop is shown as it is.
+ */
+export function easeInto(shownS: number | null, freshS: number | null, nowMs: number, samePlay: boolean): Easing {
+  if (!samePlay || shownS === null || freshS === null) return NO_EASING;
+  const offsetS = shownS - freshS;
+  return Math.abs(offsetS) <= EASE_MAX_S ? { offsetS, fromMs: nowMs } : NO_EASING;
+}
+
+/** Whether two frames are the same song playing on, on the same deck: what `easeInto` asks. */
+export function samePlay(a: ScreenFrame, b: ScreenFrame): boolean {
+  const x = onAirDeck(a);
+  const y = onAirDeck(b);
+  return Boolean(
+    x && y && x.deck === y.deck && x.playing && y.playing && x.title === y.title && x.artist === y.artist,
+  );
 }
 
 /**
