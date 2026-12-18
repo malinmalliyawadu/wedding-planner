@@ -41,7 +41,10 @@
   /* Above the public layout's paper grain, which sits at z-index 1. */
   z-index: 2;
   isolation: isolate;
-  min-height: 100dvh;
+  /* Nothing on this page is sized in `dvh`, which follows Safari's
+     toolbar as it moves: anything sized by it is laid out again on every
+     frame of a scroll that brings the toolbar back. */
+  min-height: 100svh;
   background: var(--night);
   color: var(--moon);
   font-family: var(--font-figtree), system-ui, sans-serif;
@@ -84,9 +87,20 @@
  * The room: the night, and the stars in it.
  * ------------------------------------------------------------------ */
 
+/*
+ * Sized to the largest viewport, never `inset: 0`. Safari grows and
+ * shrinks the viewport as its toolbar hides and comes back, which a
+ * scroll up does, and a box pinned to all four sides followed it a few
+ * pixels a frame: each step resized the starfield's canvas, which
+ * reallocates and clears its whole buffer, and the page stuttered as the
+ * toolbar came back. At `lvh` the room never changes size on a phone.
+ */
 .dance-room {
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 100lvh;
   z-index: -1;
   overflow: hidden;
   pointer-events: none;

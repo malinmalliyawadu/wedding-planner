@@ -158,6 +158,7 @@ export function Floor({
   const [, startTransition] = useTransition();
   const [toast, setToast] = useState<ToastState>(null);
   const [flashKey, setFlashKey] = useState<string | null>(null);
+  const clearFlash = useCallback(() => setFlashKey(null), []);
   const misses = useRef(0);
   /** The first poll, which is what hands a QR-code phone its cookie. */
   const firstPoll = useRef<Promise<void> | null>(null);
@@ -320,7 +321,7 @@ export function Floor({
               <UpNext
                 songs={view.upNext}
                 flashKey={flashKey}
-                onFlashed={() => setFlashKey(null)}
+                onFlashed={clearFlash}
                 onVote={(id, direction, on) => run({ type: direction, id, on }, () => vote(id, direction, on))}
                 onWithdraw={(id) => run({ type: "withdraw", id }, () => withdraw(id))}
               />
@@ -374,7 +375,7 @@ function LiveBadge({ connection, open }: { connection: Connection; open: boolean
 function Empty({ title, detail }: { title: string; detail: string }) {
   return (
     <section className="pt-6 text-center">
-      <MirrorBall className="mx-auto aspect-square w-[min(100%,34dvh,18rem)]" />
+      <MirrorBall className="mx-auto aspect-square w-[min(100%,34svh,18rem)]" />
       <h2 className="dance-display mt-6 text-[clamp(2.25rem,10vw,3rem)] leading-[0.95] text-balance">{title}</h2>
       <p className="mx-auto mt-3 max-w-[22rem] text-[1.0625rem] leading-relaxed text-(--moon-soft)">{detail}</p>
     </section>
@@ -419,7 +420,7 @@ function NowPlaying({
       </p>
       <div
         className={`relative mx-auto aspect-square transition-[width] duration-300 ${
-          compact ? "w-[min(100%,24dvh,13rem)]" : "w-[min(100%,36dvh,20rem)]"
+          compact ? "w-[min(100%,24svh,13rem)]" : "w-[min(100%,36svh,20rem)]"
         }`}
       >
         {song?.coverUrl ? (
@@ -646,15 +647,42 @@ function UpNext({
     tops.current = next;
   });
 
+  // Brought into view as soon as the row exists, and again as the
+  // keyboard finishes going away, because the viewport changing under a
+  // smooth scroll cancels it. Never once the guest has touched the page,
+  // and not whenever the list changes: re-scrolling on every poll and
+  // every vote dragged a guest who had started scrolling back to it.
+  const flash = useRef<{ key: string; shown: boolean; left: boolean } | null>(null);
   useEffect(() => {
     if (!flashKey) return;
-    const row = listRef.current?.querySelector<HTMLElement>(`[data-key="${CSS.escape(flashKey)}"]`);
-    if (!row) return;
-    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    row.scrollIntoView({ block: "center", behavior: still ? "auto" : "smooth" });
+    const state = { key: flashKey, shown: false, left: false };
+    flash.current = state;
+    const leave = () => {
+      state.left = true;
+    };
+    const settle = () => {
+      if (state.shown && !state.left) bringIntoView(listRef.current, state.key);
+    };
+    const viewport = window.visualViewport;
+    window.addEventListener("touchstart", leave, { passive: true });
+    window.addEventListener("wheel", leave, { passive: true });
+    viewport?.addEventListener("resize", settle);
     const timer = setTimeout(onFlashed, 2400);
-    return () => clearTimeout(timer);
-  }, [flashKey, songs, onFlashed]);
+    return () => {
+      window.removeEventListener("touchstart", leave);
+      window.removeEventListener("wheel", leave);
+      viewport?.removeEventListener("resize", settle);
+      clearTimeout(timer);
+      if (flash.current === state) flash.current = null;
+    };
+  }, [flashKey, onFlashed]);
+
+  // The row can arrive a render or two after the key does.
+  useEffect(() => {
+    const state = flash.current;
+    if (!state || state.shown || state.left) return;
+    state.shown = bringIntoView(listRef.current, state.key);
+  }, [flashKey, songs]);
 
   return (
     <section aria-labelledby="dance-next" className="mt-14">
@@ -900,6 +928,15 @@ function HowItWorks({ floor }: { floor: DanceFloor }) {
 }
 
 type ToastState = { id: number; text: string; tone: "ok" | "no" } | null;
+
+/** Centres a row of the list on screen; false when it is not there yet. */
+function bringIntoView(list: HTMLElement | null, key: string): boolean {
+  const row = list?.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`);
+  if (!row) return false;
+  const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  row.scrollIntoView({ block: "center", behavior: still ? "auto" : "smooth" });
+  return true;
+}
 
 /**
  * The bar at the thumb. What the floor says back to a tap is written in

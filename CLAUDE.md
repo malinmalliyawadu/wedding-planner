@@ -1297,6 +1297,16 @@ stationery, on purpose - see below.
 - **Covers are sized by the server** (`coverAtSize` in `song-search.ts`,
   the only file that knows the catalogue's CDN takes the size from the
   path): 720px for the hero, 144px for a list row.
+- **Nothing is sized to Safari's moving viewport.** The room is
+  `100lvh` and the hero `svh`, never `inset: 0` or `dvh`: both follow
+  the toolbar as a scroll up brings it back, which resized the
+  starfield's canvas (reallocating its buffer) and relaid the mirror
+  ball every frame, and the page stuttered.
+- **The search sheet blurs its field before it closes.** Closing a
+  dialog over a focused input hides the field without blurring it, and
+  iOS then puts the keyboard away without restoring the visual
+  viewport: taps on "Request a song" landed on the row behind it until
+  the page was scrolled.
 - **Swear words in songs are masked on the guests' page once they are
   on the list**, as on the lyrics screen: the title and artist of what
   is playing, every row of the list (and its copy under "Already on the
