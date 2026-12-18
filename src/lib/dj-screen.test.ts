@@ -31,6 +31,7 @@ import {
   MOVEMENT_DEFAULT_PERCENT,
   MOVEMENT_MAX_PERCENT,
   parseScreenSettings,
+  isNewDeploy,
   phraseBegins,
   SOUND_DELAY_MAX_MS,
   SOUND_DELAY_MIN_MS,
@@ -403,5 +404,24 @@ describe("the handover", () => {
 describe("screenSongKey", () => {
   it("keeps djay's spelling, swear words and all, since the lyrics are looked up by it", () => {
     expect(screenSongKey({ title: "Fuck You", artist: "CeeLo Green", album: null, durationS: 222 })).toContain("Fuck You");
+  });
+});
+
+describe("isNewDeploy", () => {
+  it("is a new deploy when the app answers from a different build", () => {
+    expect(isNewDeploy("20261218-a1", "20261219-b2")).toBe(true);
+  });
+
+  it("is not when the build is the same", () => {
+    expect(isNewDeploy("20261218-a1", "20261218-a1")).toBe(false);
+  });
+
+  it("is never when either side does not know its build", () => {
+    expect(isNewDeploy(undefined, "20261219-b2")).toBe(false);
+    expect(isNewDeploy("", "20261219-b2")).toBe(false);
+    expect(isNewDeploy("20261218-a1", null)).toBe(false);
+    expect(isNewDeploy("20261218-a1", "")).toBe(false);
+    expect(isNewDeploy("20261218-a1", undefined)).toBe(false);
+    expect(isNewDeploy("20261218-a1", 3)).toBe(false);
   });
 });

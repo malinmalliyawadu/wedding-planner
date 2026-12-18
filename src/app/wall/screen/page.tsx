@@ -4,6 +4,7 @@ import { requireAdmin } from "@/lib/auth/session";
 import { parseAutoExcluded, parseBackdropChoice } from "@/lib/dj-backdrops";
 import { getFloor } from "@/lib/dj-floor";
 import { getSettings } from "@/lib/queries";
+import { getWallPhotos } from "@/lib/wall-photos";
 import { danceQrSvg } from "../dance-qr";
 import { ScreenView } from "./screen-view";
 import "@/app/(public)/_dance-floor/dance-floor.css";
@@ -25,7 +26,8 @@ import "./screen.css";
  * the same room at the same hour. Behind the words is one of a handful
  * of React Bits backdrops in the room's colours (`dj-backdrops.ts`),
  * chosen in the planner or per song - the starfield among them, the same
- * stars the guests' phones show.
+ * stars the guests' phones show, and the one exception to the night: the
+ * wall's photographs, drifting past in rows behind the words.
  */
 export const dynamic = "force-dynamic";
 
@@ -38,7 +40,12 @@ export const viewport: Viewport = { themeColor: "#000000", colorScheme: "dark" }
 
 export default async function LyricsScreenPage() {
   await requireAdmin();
-  const [settings, danceQr, floor] = await Promise.all([getSettings(), danceQrSvg(), getFloor()]);
+  const [settings, danceQr, floor, photos] = await Promise.all([
+    getSettings(),
+    danceQrSvg(),
+    getFloor(),
+    getWallPhotos(),
+  ]);
 
   return (
     <div className={`${danceDisplay.variable} dance dj-screen`}>
@@ -48,6 +55,7 @@ export default async function LyricsScreenPage() {
         danceQr={danceQr}
         backdrop={parseBackdropChoice(floor.screenBackdrop)}
         autoExcluded={parseAutoExcluded(floor.screenAutoExcluded)}
+        album={photos.map((photo) => photo.id)}
       />
     </div>
   );

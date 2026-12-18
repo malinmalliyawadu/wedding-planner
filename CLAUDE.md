@@ -1529,6 +1529,18 @@ like the wall and outside `admin/` for the same reason; it wears the
 dance floor's night (it imports `dance-floor.css`) because it is the
 same room at the same hour.
 
+- **It reloads itself after a deploy.** A projector page stays open all
+  night, and without this it goes on running the old code against the
+  new server - which is how a screen opened before the photo wall
+  shipped read the new `photos` choice as Auto and never switched. The
+  Dockerfile stamps every build with `NEXT_DEPLOYMENT_ID` (once, in the
+  build step, so every build worker agrees), the clock's answer says
+  which build is answering, and on a mismatch (`isNewDeploy` in
+  `dj-screen.ts`) the screen reloads at the first quiet moment: at once
+  with nothing on air, otherwise as the song drawn changes. Next reads
+  the same id as its own `deploymentId` - its version skew protection,
+  which turns a client navigation across a deploy into a full reload.
+  Unset (a dev server), nothing reloads.
 - **It never runs on the DJ laptop**, which djay needs in front while
   Claude works it, so it cannot read the bridge directly. The decks go
   through the app: `bridge/dj/screen.mjs` posts `osc.mjs`'s `screen()`
@@ -1625,10 +1637,10 @@ same room at the same hour.
   another edit's timings are worse than no words. A failed lookup is a
   503 and the screen asks again; a missing song is cached as missing.
   Asked as soon as a deck loads a song, so they are there when it starts.
-- **The backdrop is one of thirty-two, chosen in the planner or per song.**
+- **The backdrop is one of thirty-three, chosen in the planner or per song.**
   `src/lib/dj-backdrops.ts` (pure, tested) names them: the dance
-  floor's starfield and thirty-one React Bits backgrounds, all drawn in
-  the room's four lights (`backdrop.tsx`). The first fourteen have
+  floor's starfield, the photo wall (below), and thirty-one React Bits
+  backgrounds drawn in the room's four lights (`backdrop.tsx`). The first fourteen have
   names of their own - Lively: Rings (MagicRings), Tunnel (LightTunnel),
   Lightfall, Bars (SlicedWaves), Grid (RippleGrid), Ferrofluid and
   Heatwave; Calm: Ribbons (FloatingLines), Threads, Contours
@@ -1644,8 +1656,9 @@ same room at the same hour.
   the words, and came back in the third round set *off* the words
   instead: the pillar at the right edge (`offsetX`, a prop of ours),
   the aurora's curtain in the top third, the burst's dark centre widened,
-  the plasma's white core off. Spiral, Veil, Particles and ParticleRays
-  stay out. Several are dimmed (`opacity`, `brightness`, `intensity`) so
+  the plasma's white core off. Spiral, Veil and Particles stay out, and
+  so does ParticleRays: a shaft of light from the top has nothing to do
+  with music, and every way of moving it to the beat read as flashing. Several are dimmed (`opacity`, `brightness`, `intensity`) so
   the faded lines either side of the sung one still read, and Lightning
   and Orb frame the words rather than cross them - two bolts either
   side, a ring larger than the screen. Hyperspeed and Colour Bends are
@@ -1667,6 +1680,26 @@ same room at the same hour.
   The backdrop waits for the first answer from the app before drawing
   at all, or every load would compile the starfield only to cross out
   of it.
+- **The photo wall is the night's own photographs** (React Bits'
+  GridMotion): the wall's list (`getWallPhotos` in
+  `src/lib/wall-photos.ts`, shared with `/wall`) as tilted rows of
+  their small copies drifting past, from the planner's
+  `/admin/photos/[id]/thumb` like the wall's own images. Six rows, all
+  of it held at 72% and the unlit tiles at 40% of that, so the lit
+  photograph is never brighter than the words. It suits any tempo, but
+  Auto passes over it until the album has `MIN_ALBUM_PHOTOS` (8) -
+  fewer and every row repeats the same handful - and chosen by hand
+  with no photographs at all it is the starfield. The screen asks
+  `/wall/screen/photos` every twenty seconds, as the wall refreshes
+  itself. A new photograph joins at the next song (or at once with
+  nothing on air), and a hidden one leaves at once, whatever is
+  playing; either way the wall crosses into a new one like a change of
+  backdrop, because every row's length, and so where every tile sits,
+  follows how many there are. The kick moves the spotlight to the next
+  of `spreadPoint`'s places (never the first, which is dead centre,
+  behind the words) and the rows slide after it as they would after
+  the pointer; it lights a photograph rather than brightening the
+  picture, and only once a phrase.
 - **The couple choose what Auto chooses from**: a tick per backdrop
   under the picker, grouped as Auto groups them. Stored as the ones
   left *out* (`dj_floor.screen_auto_excluded`, `parseAutoExcluded`), so
@@ -1677,7 +1710,8 @@ same room at the same hour.
   repeating one all night; with the starfield left out, the backdrop
   already up stays up between songs; and the planner will not let the
   last one go (`autoPool` uses them all should a stored list say so
-  anyway). Leaving out the backdrop on screen replaces it at once, not
+  anyway). The photo wall is held back from a small album whether it
+  is ticked or not. Leaving out the backdrop on screen replaces it at once, not
   at the next song. Ticks send the whole list, so two quick taps cannot
   toggle against each other.
 - **`src/components/react-bits/` is where the registry installs**
@@ -1695,7 +1729,11 @@ same room at the same hour.
   music is the hand that stirs them; Orb's hover glow has no switch
   either, so `hoverIntensity={0}` is what turns it off. SplashCursor
   is a full-page overlay upstream: it is passed `contained` and
-  `zIndex={0}`, or it would sit over the words.
+  `zIndex={0}`, or it would sit over the words. GridMotion has two
+  more: a `mouseInteraction` switch, since upstream always follows the
+  pointer, and rows as long as their share of the items, since upstream
+  fills a row to the screen's width and never shows the rest of a long
+  list.
 - **The music drives the backdrop through a ref** (`MusicDrive`,
   `music-drive.ts`), written every frame from the on-air deck: `level`
   from the averaged loudness (`deckLevel`; djay sends dBFS, -300 for
@@ -1833,8 +1871,6 @@ same room at the same hour.
   There is no switch to turn it off. Titles and artists on the screen
   are masked the same way (`songAsShown`, shared with the dance floor), at drawing only: the lyrics
   lookup, `screenSongKey` and request matching use what djay said.
-
-## Milestones
 
 ## Milestones
 

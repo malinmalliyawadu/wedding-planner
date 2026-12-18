@@ -20,6 +20,7 @@ import {
   BACKDROPS,
   BACKDROP_CHOICES,
   BACKDROP_INFO,
+  MIN_ALBUM_PHOTOS,
   type Backdrop,
   type BackdropChoice,
 } from "@/lib/dj-backdrops";
@@ -292,14 +293,15 @@ export function BackdropPicker({
 const MOOD_GROUPS = [
   { mood: "lively", label: "Fast songs" },
   { mood: "calm", label: "Slow songs" },
-  { mood: "any", label: "Any song, and between songs" },
+  { mood: "any", label: "Any song" },
 ] as const;
 
 /**
  * Which backdrops Auto may choose from, grouped the way Auto chooses:
  * lively ones under fast songs, calm ones under slow songs, and the
- * starfield for anything. A tick per backdrop rather than a list of
- * switches, because the question is "which of these", asked of thirty.
+ * starfield and the photo wall under anything. A tick per backdrop
+ * rather than a list of switches, because the question is "which of
+ * these", asked of more than thirty.
  * The last one ticked cannot be unticked: Auto needs something to show.
  */
 function AutoPool({
@@ -357,7 +359,13 @@ function AutoPool({
                       role="checkbox"
                       aria-checked={on}
                       aria-disabled={last || undefined}
-                      title={last ? "Auto needs at least one" : undefined}
+                      title={
+                        last
+                          ? "Auto needs at least one"
+                          : backdrop === "photos"
+                            ? `Only once the album has ${MIN_ALBUM_PHOTOS} photographs`
+                            : undefined
+                      }
                       onClick={() => !last && toggle(backdrop)}
                       className={`inline-flex items-center gap-1.5 rounded-full border py-1.5 pr-3 pl-2 text-sm transition-colors duration-150 pointer-coarse:min-h-11 pointer-coarse:text-base ${
                         on

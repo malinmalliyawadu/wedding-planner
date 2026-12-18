@@ -3,14 +3,9 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Duogram } from "@/components/duogram";
+import type { WallPhoto } from "@/lib/wall-photos";
 import { useIdle } from "./use-idle";
 import "./wall.css";
-
-export type WallPhoto = {
-  id: number;
-  caption: string | null;
-  uploaderName: string | null;
-};
 
 const HOLD_MS = 7000;
 const POLL_MS = 20000;

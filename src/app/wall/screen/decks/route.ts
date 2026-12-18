@@ -13,7 +13,10 @@ export const runtime = "nodejs";
  * seconds; frames themselves arrive down `./live` as they land, and the
  * one here only keeps the words going if that stream cannot get through.
  *
- * It also carries what the couple set for the screen in the planner -
+ * It also says which build is answering (`isNewDeploy` in
+ * `dj-screen.ts`), so a screen left open across a deploy reloads itself.
+ *
+ * And it carries what the couple set for the screen in the planner -
  * the background and what Auto may choose from (`dj-backdrops.ts`), the sound delay, the beat test and
  * the two dials for how the backdrop moves (`parseScreenSettings` in
  * `dj-screen.ts`) - so a change there reaches
@@ -38,6 +41,7 @@ export async function GET() {
       beatTest: floor.screenBeatTest,
       beatPercent: floor.screenBeatPercent,
       dropPercent: floor.screenDropPercent,
+      build: process.env.NEXT_DEPLOYMENT_ID || null,
     },
     { headers: { "Cache-Control": "no-store" } },
   );

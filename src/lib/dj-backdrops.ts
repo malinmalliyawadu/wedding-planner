@@ -9,6 +9,11 @@
  * one, never the same twice running, and the same song always looking the
  * same way after the same song - so a request played twice in a night is
  * recognisably itself.
+ *
+ * One backdrop is not a drawing but the night's own photographs: the
+ * photo wall, the guests' uploads and the booth's prints drifting past
+ * in tilted rows. It needs photographs to show, so Auto passes over it
+ * until the album has a wall's worth (`MIN_ALBUM_PHOTOS`).
  */
 
 export const BACKDROPS = [
@@ -27,6 +32,7 @@ export const BACKDROPS = [
   "fibres",
   "satin",
   "chrome",
+  "photos",
   "acid-squares",
   "aurora",
   "colour-bends",
@@ -132,6 +138,11 @@ export const BACKDROP_INFO: Record<Backdrop, { label: string; mood: Mood; descri
     mood: "calm",
     description: "Liquid chrome swirling in a dark pool, a ripple dropping into it at each phrase.",
   },
+  photos: {
+    label: "Photo wall",
+    mood: "any",
+    description: "The night's photographs from the wall, drifting past in tilted rows, one lit up at each phrase.",
+  },
   "acid-squares": {
     label: "Acid Squares",
     mood: "lively",
@@ -220,6 +231,14 @@ export const BACKDROP_INFO: Record<Backdrop, { label: string; mood: Mood; descri
 };
 
 /**
+ * How many photographs the album needs before Auto will choose the photo
+ * wall. Fewer and every row repeats the same handful, which reads as a
+ * screen that is broken rather than a wall of the night. Chosen by hand,
+ * the photo wall shows whatever there is.
+ */
+export const MIN_ALBUM_PHOTOS = 8;
+
+/**
  * Below this a song is slow, on djay's reading of its tempo. Ballads and
  * first dances sit well under it and most dance music well over; a song
  * near it could go either way, and either backdrop suits it.
@@ -257,22 +276,25 @@ export function parseAutoExcluded(value: unknown): Backdrop[] {
 
 /**
  * The backdrops Auto may choose from: every one the couple have not left
- * out. Leaving out all of them would leave Auto nothing to show, which the
+ * out, and the photo wall only once the album holds `MIN_ALBUM_PHOTOS`.
+ * Leaving out all of them would leave Auto nothing to show, which the
  * planner refuses; should a stored list say so anyway, Auto uses them all.
  */
-export function autoPool(excluded: readonly Backdrop[] = []): Backdrop[] {
-  const pool = BACKDROPS.filter((backdrop) => !excluded.includes(backdrop));
-  return pool.length > 0 ? pool : [...BACKDROPS];
+export function autoPool(excluded: readonly Backdrop[] = [], albumSize = 0): Backdrop[] {
+  const shown = BACKDROPS.filter((backdrop) => backdrop !== "photos" || albumSize >= MIN_ALBUM_PHOTOS);
+  const pool = shown.filter((backdrop) => !excluded.includes(backdrop));
+  return pool.length > 0 ? pool : shown;
 }
 
 /**
  * The backdrops Auto chooses from for a song at `bpm`, out of those it is
- * allowed (`autoPool`); all of those when the tempo is not known, and all
+ * allowed (`autoPool`, which keeps the photo wall back until the album is
+ * big enough); all of those when the tempo is not known, and all
  * of them too when every backdrop that suits the tempo has been left out -
  * a backdrop of the wrong mood beats showing the same one all night.
  */
-export function backdropsFor(bpm: number | null, excluded: readonly Backdrop[] = []): Backdrop[] {
-  const pool = autoPool(excluded);
+export function backdropsFor(bpm: number | null, albumSize: number, excluded: readonly Backdrop[] = []): Backdrop[] {
+  const pool = autoPool(excluded, albumSize);
   if (bpm === null || !Number.isFinite(bpm) || bpm <= 0) return pool;
   const mood: Mood = bpm < CALM_BELOW_BPM ? "calm" : "lively";
   const suited = pool.filter((backdrop) => BACKDROP_INFO[backdrop].mood === mood || BACKDROP_INFO[backdrop].mood === "any");
@@ -281,7 +303,9 @@ export function backdropsFor(bpm: number | null, excluded: readonly Backdrop[] =
 
 /**
  * The backdrop to show. A choice other than Auto is shown whatever plays,
- * left out of Auto or not - leaving one out is about what Auto picks.
+ * left out of Auto or not - leaving one out is about what Auto picks -
+ * except the photo wall with no photographs to put on it, which is the
+ * starfield until the first one arrives.
  * On Auto, nothing on air is the starfield - the room before the dancing
  * and between songs - unless it has been left out, when the backdrop
  * already up stays up. A song gets one of the backdrops its tempo suits,
@@ -293,6 +317,7 @@ export function backdropFor({
   songKey,
   bpm,
   previous,
+  albumSize,
   excluded = [],
 }: {
   choice: BackdropChoice;
@@ -301,16 +326,19 @@ export function backdropFor({
   bpm: number | null;
   /** The backdrop showing until now, or null. */
   previous: Backdrop | null;
+  /** How many photographs the photo wall has to show. */
+  albumSize: number;
   /** The backdrops the couple left out of Auto (`parseAutoExcluded`). */
   excluded?: readonly Backdrop[];
 }): Backdrop {
+  if (choice === "photos" && albumSize === 0) return "starfield";
   if (choice !== "auto") return choice;
   if (songKey === null) {
-    const pool = autoPool(excluded);
+    const pool = autoPool(excluded, albumSize);
     if (pool.includes("starfield")) return "starfield";
     return previous !== null && pool.includes(previous) ? previous : pool[0];
   }
-  const pool = backdropsFor(bpm, excluded);
+  const pool = backdropsFor(bpm, albumSize, excluded);
   const fresh = pool.length > 1 ? pool.filter((backdrop) => backdrop !== previous) : pool;
   return fresh[hash(songKey) % fresh.length];
 }

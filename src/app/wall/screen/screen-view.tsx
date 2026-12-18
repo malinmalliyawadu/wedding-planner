@@ -29,6 +29,7 @@ import {
   onAirDeck,
   parseScreenAnswer,
   parseScreenSettings,
+  isNewDeploy,
   phraseBegins,
   NO_EASING,
   runOn,
@@ -62,7 +63,7 @@ import { songAsShown } from "@/lib/profanity";
 import { describeSong } from "@/lib/songs";
 import type { ScreenLyricsResponse } from "./lyrics/route";
 import { useIdle } from "../use-idle";
-import { Backdrop } from "./backdrop";
+import { Backdrop, type Album } from "./backdrop";
 /**
  * How often to read the app's clock, once it has been read a few times
  * quickly. The clock is all this asks for: frames arrive on their own,
@@ -87,6 +88,8 @@ const UNREACHABLE_MS = 5000;
 const REOPEN_MS = 2000;
 /** A lookup that failed (the catalogue was down) is tried again after this. */
 const RETRY_MS = 20_000;
+/** How often to ask for the wall's photographs, as often as the wall itself does. */
+const ALBUM_MS = 20_000;
 const IDLE_MS = 2500;
 
 /*
@@ -214,6 +217,7 @@ export function ScreenView({
   danceQr,
   backdrop: initialChoice,
   autoExcluded: initialExcluded,
+  album: initialAlbum,
 }: {
   couple: { a: string; b: string };
   /** The dance floor's venue QR code as SVG markup, when it is open. */
@@ -222,6 +226,8 @@ export function ScreenView({
   backdrop: BackdropChoice;
   /** The backdrops left out of Auto when the page loaded; kept current the same way. */
   autoExcluded: BackdropName[];
+  /** The wall's photographs by id, newest first, for the photo wall; kept current by asking again. */
+  album: Album;
 }) {
   const idle = useIdle(IDLE_MS);
   const frameRef = useRef<Held | null>(null);
@@ -246,6 +252,8 @@ export function ScreenView({
   const drive = useRef<MusicDrive>({ ...RESTING_DRIVE });
   const [choice, setChoice] = useState<BackdropChoice>(initialChoice);
   const [excluded, setExcluded] = useState<BackdropName[]>(initialExcluded);
+  // Whether the app has been deployed again since this page loaded.
+  const [newDeploy, setNewDeploy] = useState(false);
   // The planner's sound delay, read as each frame arrives, and whether the
   // beat test is up. Both kept current by the clock's answers.
   const delayRef = useRef(0);
@@ -339,6 +347,7 @@ export function ScreenView({
         const nextExcluded = parseAutoExcluded((json as { autoExcluded?: unknown }).autoExcluded);
         // A new array every answer; kept as the old one while it says the same, or the screen would re-render every two seconds.
         setExcluded((current) => (current.join() === nextExcluded.join() ? current : nextExcluded));
+        if (isNewDeploy(process.env.NEXT_DEPLOYMENT_ID, (json as { build?: unknown }).build)) setNewDeploy(true);
         const settings = parseScreenSettings(json);
         delayRef.current = settings.delayMs;
         beatTestOn.current = settings.beatTest;
@@ -454,8 +463,43 @@ export function ScreenView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wantedKeys, retryTick]);
 
+  // The wall's photographs, asked for again as often as the wall asks.
+  // Kept as the same array while nothing has changed, so the photo wall
+  // does not cross into a copy of itself.
+  const [album, setAlbum] = useState<Album>(initialAlbum);
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = setInterval(async () => {
+      try {
+        const response = await fetch("/wall/screen/photos", { cache: "no-store", signal: controller.signal });
+        const json: unknown = response.ok && !response.redirected ? await response.json() : null;
+        const ids = (json as { photos?: unknown } | null)?.photos;
+        if (!Array.isArray(ids) || !ids.every((id) => Number.isInteger(id))) return;
+        setAlbum((current) => (current.join(",") === ids.join(",") ? current : (ids as number[])));
+      } catch {
+        // Out of reach: the photo wall keeps what it has, and the next question may get through.
+      }
+    }, ALBUM_MS);
+    return () => {
+      clearInterval(timer);
+      controller.abort();
+    };
+  }, []);
+
   const songKey = keyOf(drawn);
   const entry = songKey ? entries[songKey] : undefined;
+
+  // A new deploy is picked up by reloading, at the first quiet moment:
+  // at once with nothing on air, otherwise as the song drawn changes,
+  // when the last one has faded and the screen is at its emptiest. Left
+  // running, the old code would go on reading the new server's answers
+  // by the old rules - a backdrop it has never heard of as Auto, say.
+  const songAtDeploy = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (!newDeploy) return;
+    if (songAtDeploy.current === undefined) songAtDeploy.current = songKey;
+    if (songKey === null || songKey !== songAtDeploy.current) window.location.reload();
+  }, [newDeploy, songKey]);
   const lines: LyricLine[] | null =
     scene.djay && entry?.status === "ready" && entry.lyrics.kind === "synced" ? entry.lyrics.lines : null;
   const linesRef = useRef(lines);
@@ -650,23 +694,50 @@ export function ScreenView({
   // The backdrop: what the couple chose, or on Auto one for this song,
   // chosen once as it goes on air (`backdropFor`). Worked out while
   // rendering, against the one before, rather than in an effect, so a
-  // new song's first frame already has its backdrop. Leaving backdrops
-  // out of Auto changes nothing on screen unless the one up is among
-  // them, when it goes at once rather than at the next song.
-  const [shown, setShown] = useState<{ choice: BackdropChoice; songKey: string | null; backdrop: BackdropName }>(() => ({
+  // new song's first frame already has its backdrop.
+  //
+  // The photo wall's photographs are taken up at the same moment: new
+  // ones join at the next song, when the screen is between songs and the
+  // wall crosses into its new self with nobody reading over it - or at
+  // once with nothing on air. One the couple have hidden leaves at once,
+  // whatever is playing.
+  //
+  // Leaving backdrops out of Auto changes nothing on screen unless the
+  // one up is among them, when it goes at once rather than at the next
+  // song. Only an exclusion counts: an album shrinking below a wall's
+  // worth mid-song still leaves the song its backdrop.
+  const [shown, setShown] = useState<{
+    choice: BackdropChoice;
+    songKey: string | null;
+    album: Album;
+    backdrop: BackdropName;
+  }>(() => ({
     choice,
     songKey,
-    backdrop: backdropFor({ choice, songKey, bpm: scene.bpm, previous: null, excluded }),
+    album,
+    backdrop: backdropFor({ choice, songKey, bpm: scene.bpm, previous: null, albumSize: album.length, excluded }),
   }));
-  if (
-    shown.choice !== choice ||
-    shown.songKey !== songKey ||
-    (choice === "auto" && !autoPool(excluded).includes(shown.backdrop))
-  ) {
+  const songChanged = shown.choice !== choice || shown.songKey !== songKey;
+  const albumChanged = shown.album !== album && (songKey === null || shown.album.some((id) => !album.includes(id)));
+  // Out of the pool because it was left out - and only while the pool has
+  // something else, or a stored list leaving everything out would re-pick forever.
+  const leftOut =
+    choice === "auto" &&
+    excluded.includes(shown.backdrop) &&
+    !autoPool(excluded, album.length).includes(shown.backdrop);
+  if (songChanged || albumChanged || leftOut) {
     setShown({
       choice,
       songKey,
-      backdrop: backdropFor({ choice, songKey, bpm: scene.bpm, previous: shown.backdrop, excluded }),
+      album,
+      // A hidden photograph mid-song changes the wall, never which
+      // backdrop the song has - unless it was the last one there was.
+      backdrop:
+        songChanged || leftOut || songKey === null
+          ? backdropFor({ choice, songKey, bpm: scene.bpm, previous: shown.backdrop, albumSize: album.length, excluded })
+          : shown.backdrop === "photos" && album.length === 0
+            ? "starfield"
+            : shown.backdrop,
     });
   }
 
@@ -703,7 +774,7 @@ export function ScreenView({
       data-beat-test={beatTest.on ? "" : undefined}
     >
       <div className="dj-screen-room" aria-hidden>
-        {settled && <Backdrop backdrop={shown.backdrop} drive={drive} />}
+        {settled && <Backdrop backdrop={shown.backdrop} album={shown.album} drive={drive} />}
       </div>
 
       {/* Everything about the song drawn, faded and scaled as one by the handover. */}
