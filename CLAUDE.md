@@ -472,6 +472,18 @@ household, replaced whole with every reply; the old one-line
   `/i/[token]/songs` checks the token first, throttles per token,
   caches answers in-process and annotates them with what other
   households have asked for.
+- **The catalogue's order is not used.** Deezer's own ranking ignores
+  how often a track is played, so ABBA's "Dancing Queen" came after a
+  soundtrack version and two unknown covers, and "perfect" offered a song
+  that matched on its lyrics. The server takes fifty hits and
+  `rankSongs` (`src/lib/song-ranking.ts`, pure and tested) orders them:
+  every word typed found in the title or artist first, then how much of
+  the title (or the artist) was typed, then popularity. Karaoke, cover
+  mills and sped-up edits keep a quarter of their popularity, live and
+  remixed versions a little over half, unless the query asks for one.
+  One row per recording, the best release of each. Fifteen rows are
+  offered (`SEARCH_LIMIT`); both pickers scroll. Its matching key is
+  its own and is not `songKey`, which is stored.
 - **"Already on the list" is a matching key, not an id.** `songKey` in
   `src/lib/songs.ts` (pure, tested) drops case, punctuation, diacritics
   and version tags - "(Live)", "[Remastered]", "- Radio Edit" - and
