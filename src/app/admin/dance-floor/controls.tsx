@@ -228,7 +228,7 @@ export function BackdropPicker({ backdrop }: { backdrop: BackdropChoice }) {
                 checked
                   ? "border-brass/50 bg-brass-tint/60"
                   : "border-hairline bg-card hover:border-hairline-strong"
-              } ${option === "auto" ? "sm:col-span-2 lg:col-span-1" : ""}`}
+              }`}
             >
               <span className="flex w-full items-center justify-between gap-2 text-sm font-medium text-ink">
                 {info.label}

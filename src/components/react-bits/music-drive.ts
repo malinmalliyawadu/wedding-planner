@@ -45,3 +45,13 @@ export function takeKick(drive: MusicDrive | null | undefined): number {
   drive.kick = 0;
   return kick;
 }
+
+/**
+ * The nth of an evenly spread run of points over the unit square, each 0 to 1 (the plastic
+ * number's 2D sequence). For a background that places something per beat - a ripple, a pulse -
+ * across the whole picture: each lands well away from the last few and the run covers the frame
+ * evenly, which random spots do not.
+ */
+export function spreadPoint(n: number): [number, number] {
+  return [(0.5 + n * 0.7548776662) % 1, (0.5 + n * 0.569840291) % 1];
+}
