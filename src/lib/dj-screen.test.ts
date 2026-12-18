@@ -10,7 +10,15 @@ import {
   PREVIEW_MS,
   CLOCK_SAMPLES,
   addClockSample,
+  approach,
   beatFlash,
+  deckFor,
+  deckGain,
+  faderLeads,
+  HANDOVER_FULL,
+  HANDOVER_GONE,
+  mixDecks,
+  mixPresence,
   clockOffset,
   clockSample,
   levelFromDb,
@@ -47,8 +55,13 @@ const deck = (overrides: Partial<ScreenDeck>): ScreenDeck => ({
   ...overrides,
 });
 
-const frame = (decks: ScreenDeck[], onAir: number | null, extra: Partial<ScreenFrame> = {}): ScreenFrame => ({
-  decks: { onAir, mixing: decks.filter((d) => d.playing).length > 1, decks },
+const frame = (
+  decks: ScreenDeck[],
+  onAir: number | null,
+  extra: Partial<ScreenFrame> = {},
+  crossfader: number | null = null,
+): ScreenFrame => ({
+  decks: { onAir, mixing: decks.filter((d) => d.playing).length > 1, crossfader, decks },
   song: null,
   ...extra,
 });
@@ -60,6 +73,12 @@ describe("parseScreenFrame", () => {
     expect(parseScreenFrame({ decks: null, song: { title: "A", artist: null } })).not.toBeNull();
     expect(parseScreenFrame({ decks: { onAir: 1 } })).toBeNull();
     expect(parseScreenFrame("nope")).toBeNull();
+  });
+
+  it("reads a frame from a bridge that sends no crossfader as not knowing it", () => {
+    const old = { decks: { onAir: 1, mixing: false, decks: [deck({})] }, song: null };
+    expect(parseScreenFrame(old)?.decks?.crossfader).toBeNull();
+    expect(parseScreenFrame({ ...old, decks: { ...old.decks, crossfader: 1.5 } })).toBeNull();
   });
 });
 
@@ -86,6 +105,14 @@ describe("which songs", () => {
     expect(songsWaiting(waiting).map((s) => s.title)).toEqual(["Waterloo"]);
     const mixing = frame([deck({}), deck({ deck: 2, title: "Waterloo" })], 1);
     expect(songComingIn(mixing)?.title).toBe("Waterloo");
+  });
+
+  it("stops calling a song coming in once the mix has handed over to it", () => {
+    // Past halfway deck 2 is on air, and deck 1 - still playing - is the song going out.
+    const going = deck({ timeS: 220 });
+    const coming = deck({ deck: 2, title: "Waterloo", timeS: 12 });
+    expect(songComingIn(frame([going, coming], 1))?.title).toBe("Waterloo");
+    expect(songComingIn(frame([going, coming], 2))).toBeNull();
   });
 
   it("keys a song by what it is, not where it is", () => {
@@ -141,7 +168,7 @@ describe("easing a re-sync", () => {
 
   it("counts only the same song playing on, on the same deck, as one play", () => {
     const at = (over: Partial<ScreenDeck>): ScreenFrame => ({
-      decks: { onAir: over.deck ?? 1, mixing: false, decks: [deck(over)] },
+      decks: { onAir: over.deck ?? 1, mixing: false, crossfader: null, decks: [deck(over)] },
       song: null,
     });
     expect(samePlay(at({}), at({ timeS: 31 }))).toBe(true);
@@ -242,5 +269,68 @@ describe("parseScreenAnswer", () => {
   it("is null for anything else, such as a sign-in page read as JSON", () => {
     expect(parseScreenAnswer(null)).toBeNull();
     expect(parseScreenAnswer({ error: "Bad song" })).toBeNull();
+  });
+});
+
+describe("the handover", () => {
+  it("tells the deck going out from the one coming in by where each is in its song", () => {
+    const out = deck({ deck: 2, timeS: 215, durationS: 230 });
+    const into = deck({ deck: 1, title: "Waterloo", timeS: 10, durationS: 170 });
+    expect(mixDecks(frame([into, out], 2))).toEqual({ out, into });
+    // With no lengths, the deck further in is the one going out.
+    const a = deck({ durationS: null, timeS: 4 });
+    const b = deck({ deck: 2, durationS: null, timeS: 180 });
+    expect(mixDecks(frame([a, b], 1))?.out.deck).toBe(2);
+    expect(mixDecks(frame([deck({}), deck({ deck: 2, playing: false })], 1))).toBeNull();
+  });
+
+  it("keeps the words on the deck that holds the song being drawn", () => {
+    const out = deck({ timeS: 220 });
+    const into = deck({ deck: 2, title: "Waterloo", artist: "ABBA", durationS: 170, timeS: 12 });
+    const f = frame([out, into], 2);
+    const dancingQueen = { title: "Dancing Queen", artist: "ABBA", album: null, durationS: 230 };
+    expect(deckFor(f, dancingQueen)?.deck).toBe(1);
+    expect(deckFor(f, { title: "Waterloo", artist: "ABBA", album: null, durationS: 170 })?.deck).toBe(2);
+    expect(deckFor(f, { title: "Kōwhai", artist: null, album: null, durationS: null })?.deck).toBe(2);
+    expect(deckFor(f, null)?.deck).toBe(2);
+  });
+
+  it("follows the crossfader only when a mix began with it at an end", () => {
+    expect(faderLeads(0)).toBe(true);
+    expect(faderLeads(0.97)).toBe(true);
+    expect(faderLeads(0.5)).toBe(false);
+    expect(faderLeads(null)).toBe(false);
+  });
+
+  it("is fully up near either end, gone around halfway, and the same both ways", () => {
+    expect(mixPresence(0)).toBe(1);
+    expect(mixPresence(1)).toBe(1);
+    expect(mixPresence(0.5 - HANDOVER_FULL)).toBe(1);
+    expect(mixPresence(0.5)).toBe(0);
+    expect(mixPresence(0.5 + HANDOVER_GONE / 2)).toBe(0);
+    expect(mixPresence(0.46)).toBeCloseTo(mixPresence(0.54), 10);
+    // Falling steadily as the crossfader nears halfway from deck 1.
+    const fall = [0.9, 0.6, 0.3, 0.1].map((f) => mixPresence(0.5 - (HANDOVER_GONE + (HANDOVER_FULL - HANDOVER_GONE) * f)));
+    expect(fall).toEqual([...fall].sort((x, y) => y - x));
+    expect(new Set(fall).size).toBe(4);
+  });
+
+  it("keeps both decks loud through halfway, so the pulse never drops at the handover", () => {
+    expect(deckGain(1, 0)).toBe(1);
+    expect(deckGain(2, 0)).toBe(0);
+    expect(deckGain(1, 0.5)).toBe(1);
+    expect(deckGain(2, 0.5)).toBe(1);
+    expect(deckGain(1, 0.75)).toBeCloseTo(0.5);
+    expect(deckGain(2, 1)).toBe(1);
+    expect(deckGain(3, 0.2)).toBe(1);
+  });
+
+  it("approaches a target at the same pace whatever the frame rate", () => {
+    const sixty = Array.from({ length: 6 }).reduce<number>((v) => approach(v, 1, 1000 / 60, 100), 0);
+    const thirty = Array.from({ length: 3 }).reduce<number>((v) => approach(v, 1, 1000 / 30, 100), 0);
+    expect(sixty).toBeCloseTo(thirty, 10);
+    expect(approach(0, 1, 100, 100)).toBeCloseTo(1 - Math.exp(-1));
+    expect(approach(0.4, 1, 0, 100)).toBe(0.4);
+    expect(approach(0.4, 1, 16, 0)).toBe(1);
   });
 });

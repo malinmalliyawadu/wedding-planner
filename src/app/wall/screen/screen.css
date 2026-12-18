@@ -37,7 +37,8 @@
 /*
  * One backdrop (`backdrop.tsx`), or two while one crosses into the next:
  * opacity only, like everything else over a shader, and slow - the
- * arriving one runs its own intro underneath the fade.
+ * arriving one runs its own intro underneath the fade. A song's backdrop
+ * changes at the handover, when the screen is at its emptiest.
  */
 .dj-screen-backdrop {
   position: absolute;
@@ -79,6 +80,19 @@
 }
 
 /* ---------------------------------------------------------------------
+ * The handover: the song drawn - its scene, its corner, what is coming
+ * in - as one layer, whose opacity and scale the frame loop writes as the
+ * crossfader moves (`mixPresence`). One composited layer fading over the
+ * shader, never each line repainting.
+ */
+.dj-screen-handover {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 50%;
+  will-change: opacity, transform;
+}
+
+/* ---------------------------------------------------------------------
  * The three scenes - nothing on, the song, the words - share the
  * middle of the screen and cross-fade.
  */
@@ -92,9 +106,9 @@
   /* The scene leaving goes quickly, so the two never sit on top of each other half-lit. */
   transition: opacity 380ms var(--ease-out);
 }
-[data-mode="idle"] > .dj-screen-idle,
-[data-mode="song"] > .dj-screen-song,
-[data-mode="lyrics"] > .dj-screen-lyrics {
+[data-mode="idle"] .dj-screen-idle,
+[data-mode="song"] .dj-screen-song,
+[data-mode="lyrics"] .dj-screen-lyrics {
   opacity: 1;
   transition: opacity 700ms var(--ease-out) 280ms;
 }
@@ -234,7 +248,7 @@
   opacity: 0;
   transition: opacity 380ms var(--ease-out);
 }
-[data-mode="lyrics"] > .dj-screen-now {
+[data-mode="lyrics"] .dj-screen-now {
   opacity: 1;
   transition: opacity 500ms var(--ease-out);
 }
@@ -245,7 +259,7 @@
     opacity 300ms var(--ease-out),
     transform 300ms var(--ease-out);
 }
-[data-mode="lyrics"] > .dj-screen-now .dj-screen-now-text {
+[data-mode="lyrics"] .dj-screen-now .dj-screen-now-text {
   opacity: 1;
   transform: none;
   transition:

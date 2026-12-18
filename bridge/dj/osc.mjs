@@ -346,6 +346,11 @@ export function createDecks() {
      * the page runs them on from there by `rate` and `bpm` until the next
      * frame, so it can draw at its own frame rate. Null while djay is
      * not sending.
+     *
+     * The crossfader goes too (0 is deck 1, 1 is deck 2; null until djay
+     * has sent it), so the screen can hand from one song to the next as
+     * the room hears it rather than all at once at halfway. It is not run
+     * on between frames: the screen smooths it instead.
      */
     screen(now) {
       if (!this.live(now)) return null;
@@ -369,7 +374,7 @@ export function createDecks() {
           segment: d.segment ?? null,
           upcomingSegment: d.upcomingSegment ?? null,
         }));
-      return { onAir, mixing: this.mixing(now), decks: shown };
+      return { onAir, mixing: this.mixing(now), crossfader: crossfader ?? null, decks: shown };
     },
 
     /**
