@@ -385,82 +385,13 @@ export function beatFlash(barPhase: number | null): number {
  * Bars between surges of the starfield: a phrase. Dance music is built
  * in eight-bar phrases on djay's grid, so the starfield leaps when the
  * music does rather than on a timer.
- *
- * Counted from where the part of the song playing began (`segmentBar`),
- * never from bar 0. The song is not obliged to start a phrase on its
- * first bar: in the one measured, the parts began on bars 22, 30 and 38,
- * and counting from 0 put every surge two bars into a phrase. With no part
- * named yet - a song already playing when the bridge started - there is
- * nothing to count from, and no surge rather than a wrong one.
  */
 export const PHRASE_BARS = 8;
 
-/**
- * Whether `bar` starts a phrase that `previous` was not already in,
- * counting from the part that began on `sectionBar`. The part's own first
- * bar is not one: its arrival is a surge of its own.
- */
-export function phraseBegins(previous: number | null, bar: number | null, sectionBar: number | null): boolean {
-  if (previous === null || bar === null || sectionBar === null || bar <= previous) return false;
-  return bar > sectionBar && (bar - sectionBar) % PHRASE_BARS === 0;
-}
-
-/*
- * The surges: the backdrop's leap at the top of a phrase, and a bigger one
- * as a new part of the song begins, both on the downbeat as the room hears
- * it. Worked out a frame at a time from what the screen is drawing, so a
- * sound delay moves them with everything else.
- *
- * The frame naming a new part arrives a moment after djay starts it. With
- * a sound delay longer than that, the part waits (`due`) for its downbeat
- * to come round on screen; with none, the downbeat has already been drawn,
- * the phrase's surge has landed on it, and the part adds nothing - one
- * downbeat gets one surge. Unknown to known counts as a new part, since
- * the bridge only learns where a part began as it begins; the first frame
- * the screen sees does not, or every page load would open with a burst.
- */
-export type Surges = {
-  lastBar: number | null;
-  lastSection: { deck: number; bar: number | null } | null;
-  due: number | null;
-  surgedAt: { deck: number; bar: number } | null;
-};
-export const NO_SURGES: Surges = { lastBar: null, lastSection: null, due: null, surgedAt: null };
-/** A new part of the song: the biggest leap there is. */
-export const SECTION_SURGE = 1.1;
-/** A phrase's surge needs this much music behind it; a quiet intro does not leap. */
-export const PHRASE_SURGE_LEVEL = 0.25;
-
-/**
- * The surge for this frame, 0 for none, and what to remember for the
- * next. `deck` is the deck on air while it plays (null otherwise), `bar`
- * the bar being drawn, `sectionBar` where the part it is in began, and
- * `level` how loud it is, 0 to 1.
- */
-export function surgeAt(
-  state: Surges,
-  now: { deck: number | null; bar: number | null; sectionBar: number | null; level: number },
-): { state: Surges; kick: number } {
-  const section = now.deck === null ? null : { deck: now.deck, bar: now.sectionBar };
-  let due = state.due;
-  if (!section || section.bar === null || !state.lastSection || section.deck !== state.lastSection.deck) due = null;
-  else if (section.bar !== state.lastSection.bar) due = section.bar;
-  let kick = 0;
-  let surgedAt = state.surgedAt;
-  if (section && due !== null && now.bar !== null && now.bar >= due) {
-    if (surgedAt?.deck !== section.deck || surgedAt.bar !== due) kick = SECTION_SURGE;
-    surgedAt = { deck: section.deck, bar: due };
-    due = null;
-  } else if (
-    section &&
-    now.bar !== null &&
-    phraseBegins(state.lastBar, now.bar, section.bar) &&
-    now.level > PHRASE_SURGE_LEVEL
-  ) {
-    kick = 0.45 + now.level * 0.5;
-    surgedAt = { deck: section.deck, bar: now.bar };
-  }
-  return { state: { lastBar: now.bar, lastSection: section, due, surgedAt }, kick };
+/** Whether `bar` starts a phrase that `previous` was not already in. */
+export function phraseBegins(previous: number | null, bar: number | null): boolean {
+  if (previous === null || bar === null || bar === previous) return false;
+  return bar > previous && bar % PHRASE_BARS === 0;
 }
 
 /** How loud a deck is, 0 to 1: its averaged loudness, or from an older bridge its last meter reading. */

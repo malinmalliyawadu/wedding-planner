@@ -162,17 +162,17 @@ function emptyDeck(number) {
     loudnessDb: undefined,
     /** When the meter was last read, for the average's step. */
     meterAt: 0,
-    /** djay's name for the part of the song playing, and the next; sent only when it changes. */
+    /** djay's name for the part of the song playing ("Drop"), and the next; sent only when it changes. */
     segment: undefined,
     upcomingSegment: undefined,
     /**
      * The bar the part of the song playing began on, known only from the
      * announced part arriving on its downbeat (`SEGMENT_AFTER_DOWNBEAT_BEATS`):
      * about 17ms after it, in a packet of its own, by which time `bar` has
-     * already ticked over. Kept through every other naming, since in music
-     * built in eight-bar phrases the old count is still the better guess.
-     * Song structure is counted from here, not from bar 0: in the song
-     * measured, the parts began on bars 22, 30 and 38.
+     * already ticked over. Kept through every other naming. The screen
+     * holds a new section back until this bar comes round on it, so a
+     * sound delay moves the section with the beat. In the song measured
+     * the parts began on bars 22, 30 and 38, which eight does not divide.
      */
     segmentBar: undefined,
     /**
@@ -213,10 +213,13 @@ const text = (value) =>
   typeof value === "string" && value.trim() !== "" ? unescapeOsc(value.trim()) : null;
 
 /**
- * A segment as djay names it: "Trim", "Intro", "Verse", "Pre-Chorus",
- * "Chorus" and "Drop" on 6.0.2, sent when the part of the song changes and
- * as empty arguments when a deck unloads. Kept as it came, and the screen
- * only ever asks whether it changed.
+ * A segment as djay names it. djay 6.0.2 sends the words on its waveform
+ * strip - "Verse", "Pre-Chorus", "Buildup", "Drop", "Breakdown" - on the
+ * bar line where the section changes, as empty arguments when a deck
+ * unloads, and again at other moments (see `SEGMENT_AFTER_DOWNBEAT_BEATS`).
+ * The app reads them (`src/lib/dj-sections.ts`); a number is still passed
+ * through as it came, in case another version sends djay's internal type
+ * instead, and the screen then treats it as a section it has no name for.
  */
 const segmentName = (value) => (typeof value === "number" ? value : (text(value) ?? undefined));
 

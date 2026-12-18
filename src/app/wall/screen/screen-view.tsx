@@ -21,8 +21,7 @@ import {
   onAirDeck,
   parseScreenAnswer,
   parseScreenSettings,
-  surgeAt,
-  NO_SURGES,
+  phraseBegins,
   NO_EASING,
   runOn,
   samePlay,
@@ -38,6 +37,14 @@ import {
   type ScreenSong,
 } from "@/lib/dj-screen";
 import { RELAY_STALE_MS } from "@/lib/dj-screen-relay";
+import {
+  asHeard,
+  easeEnergy,
+  followSection,
+  sectionEnergy,
+  type SectionReading,
+  type SectionState,
+} from "@/lib/dj-sections";
 import type { LyricLine, Lyrics } from "@/lib/lyrics";
 import { describeSong } from "@/lib/songs";
 import type { ScreenLyricsResponse } from "./lyrics/route";
@@ -220,7 +227,7 @@ export function ScreenView({
   // Kept with the lines it was worked out for, so a new song's first
   // render never shows the last song's line number against its words.
   const [seen, setSeen] = useState<{ lines: LyricLine[] | null; view: LyricView }>({ lines: null, view: NO_VIEW });
-  const drive = useRef<MusicDrive>({ level: 0, beat: 0, kick: 0 });
+  const drive = useRef<MusicDrive>({ level: 0, beat: 0, kick: 0, energy: 1 });
   const [choice, setChoice] = useState<BackdropChoice>(initialChoice);
   // The planner's sound delay, read as each frame arrives, and whether the
   // beat test is up. Both kept current by the clock's answers.
@@ -438,7 +445,9 @@ export function ScreenView({
   useEffect(() => {
     let raf = 0;
     let level = 0;
-    let surges = NO_SURGES;
+    let lastBar: number | null = null;
+    let heard: SectionReading | null = null;
+    let section: SectionState | null = null;
     let lastView = NO_VIEW;
     let lastLines: LyricLine[] | null = null;
     let lastT: number | null = null;
@@ -543,17 +552,27 @@ export function ScreenView({
       drive.current.level = level;
       drive.current.beat = flash;
       const place = moving && latest ? shownAt(latest, nowMs) : null;
-      // The phrases and the parts of the song, on their downbeats as drawn
-      // (`surgeAt`). The next song's intro after the last one's outro is
-      // not a new part: that is the handover, and is not a burst.
-      const surge = surgeAt(surges, {
-        deck: moving ? deck.deck : null,
-        bar: place?.bar ?? null,
-        sectionBar: moving ? deck.segmentBar : null,
-        level,
-      });
-      surges = surge.state;
-      if (surge.kick > 0) drive.current.kick = surge.kick;
+      const bar = place?.bar ?? null;
+      // The song's shape, from djay's sections (`dj-sections.ts`): how
+      // fast the backdrop moves, eased, and how hard a new section lands.
+      // While djay names sections they are the kicks, and the eight-bar
+      // phrase is only for a song it has not analysed: the two would
+      // burst on the same bar line, the phrase a frame ahead. A new
+      // section waits for its downbeat to come round on screen
+      // (`asHeard`), so a sound delay moves it with the beat.
+      heard = asHeard(
+        heard,
+        moving ? { deck: deck.deck, segment: deck.segment, upcoming: deck.upcomingSegment, bar } : null,
+        moving ? deck.segmentBar : null,
+      );
+      const followed = followSection(section, heard);
+      section = followed.state;
+      drive.current.energy = easeEnergy(drive.current.energy, sectionEnergy(section, bar), dt);
+      if (moving && section === null && phraseBegins(lastBar, bar) && level > 0.25) {
+        drive.current.kick = 0.45 + level * 0.5;
+      }
+      if (followed.kick !== null) drive.current.kick = followed.kick;
+      lastBar = bar;
 
       if (coverRef.current) coverRef.current.style.transform = `scale(${1 + flash * level * 0.03})`;
 
