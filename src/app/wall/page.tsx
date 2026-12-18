@@ -1,9 +1,7 @@
-import { desc, eq } from "drizzle-orm";
 import type { Metadata } from "next";
-import { db } from "@/db";
-import { photos } from "@/db/schema";
 import { requireAdmin } from "@/lib/auth/session";
 import { getSettings } from "@/lib/queries";
+import { getWallPhotos } from "@/lib/wall-photos";
 import { danceQrSvg } from "./dance-qr";
 import { WallView } from "./wall-view";
 
@@ -26,16 +24,7 @@ export default async function WallPage() {
   // Before the first photograph the wall has the room's attention and
   // nothing to show, so it shows the way onto the dance floor.
   const [rows, settings, danceQr] = await Promise.all([
-    db
-      .select({
-        id: photos.id,
-        caption: photos.caption,
-        uploaderName: photos.uploaderName,
-      })
-      .from(photos)
-      .where(eq(photos.hidden, false))
-      .orderBy(desc(photos.createdAt), desc(photos.id))
-      .limit(120),
+    getWallPhotos(),
     getSettings(),
     danceQrSvg(),
   ]);

@@ -1625,10 +1625,10 @@ same room at the same hour.
   another edit's timings are worse than no words. A failed lookup is a
   503 and the screen asks again; a missing song is cached as missing.
   Asked as soon as a deck loads a song, so they are there when it starts.
-- **The backdrop is one of fifteen, chosen in the planner or per song.**
+- **The backdrop is one of sixteen, chosen in the planner or per song.**
   `src/lib/dj-backdrops.ts` (pure, tested) names them: the dance
-  floor's starfield and fourteen React Bits backgrounds, all drawn in
-  the room's four lights (`backdrop.tsx`). Lively: Rings (MagicRings),
+  floor's starfield, the photo wall (below), and fourteen React Bits
+  backgrounds drawn in the room's four lights (`backdrop.tsx`). Lively: Rings (MagicRings),
   Tunnel (LightTunnel), Lightfall, Bars (SlicedWaves), Grid
   (RippleGrid), Ferrofluid and Heatwave. Calm: Ribbons (FloatingLines),
   Silk (Threads), Contours (Topography), Waveform (WebThreads), Fibres
@@ -1657,6 +1657,26 @@ same room at the same hour.
   The backdrop waits for the first answer from the app before drawing
   at all, or every load would compile the starfield only to cross out
   of it.
+- **The photo wall is the night's own photographs** (React Bits'
+  GridMotion): the wall's list (`getWallPhotos` in
+  `src/lib/wall-photos.ts`, shared with `/wall`) as tilted rows of
+  their small copies drifting past, from the planner's
+  `/admin/photos/[id]/thumb` like the wall's own images. Six rows, all
+  of it held at 72% and the unlit tiles at 40% of that, so the lit
+  photograph is never brighter than the words. It suits any tempo, but
+  Auto passes over it until the album has `MIN_ALBUM_PHOTOS` (8) -
+  fewer and every row repeats the same handful - and chosen by hand
+  with no photographs at all it is the starfield. The screen asks
+  `/wall/screen/photos` every twenty seconds, as the wall refreshes
+  itself. A new photograph joins at the next song (or at once with
+  nothing on air), and a hidden one leaves at once, whatever is
+  playing; either way the wall crosses into a new one like a change of
+  backdrop, because every row's length, and so where every tile sits,
+  follows how many there are. The kick moves the spotlight to the next
+  of `spreadPoint`'s places (never the first, which is dead centre,
+  behind the words) and the rows slide after it as they would after
+  the pointer; it lights a photograph rather than brightening the
+  picture, and only once a phrase.
 - **`src/components/react-bits/` is where the registry installs**
   (`components.json`; `npx shadcn@latest add @react-bits/<Name>-TS-TW`,
   or the shadcn MCP server in `.mcp.json`). Each is upstream with two
@@ -1664,7 +1684,10 @@ same room at the same hour.
   assigned after commit rather than during render, as React 19's rules
   want, and a `drive` prop. LiquidChrome has a third: upstream ripples
   on a click even with `interactive` off, and a projector wants
-  neither.
+  neither. GridMotion has two more: a `mouseInteraction` switch, since
+  upstream always follows the pointer, and rows as long as their share
+  of the items, since upstream fills a row to the screen's width and
+  never shows the rest of a long list.
 - **The music drives the backdrop through a ref** (`MusicDrive`,
   `music-drive.ts`), written every frame from the on-air deck: `level`
   from the averaged loudness (`deckLevel`; djay sends dBFS, -300 for

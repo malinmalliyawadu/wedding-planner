@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Galaxy } from "@/app/(public)/_dance-floor/galaxy";
 import Ferrofluid from "@/components/react-bits/Ferrofluid";
 import FloatingLines from "@/components/react-bits/FloatingLines";
 import GhostFibers from "@/components/react-bits/GhostFibers";
 import GradientWaves from "@/components/react-bits/GradientWaves";
+import GridMotion from "@/components/react-bits/GridMotion";
 import Heatwave from "@/components/react-bits/Heatwave";
 import Lightfall from "@/components/react-bits/Lightfall";
 import LightTunnel from "@/components/react-bits/LightTunnel";
@@ -29,9 +30,16 @@ const CHAMPAGNE = "#f3d9a4";
 const ROSE = "#f2a7b4";
 const LILAC = "#e3d6ff";
 const NIGHT = "#17121f";
+/** A photo wall's empty tile, a shade up from the night so the grid reads before its photographs load. */
+const TILE = "#221a2d";
 
 /** How long one backdrop takes to cross into the next. Slow, because the words are what is being read. */
 const CROSS_MS = 1600;
+
+/** The photographs on the photo wall, newest first, as their small copies from the planner's own route. */
+export type Album = readonly number[];
+
+const albumKey = (album: Album) => album.join(",");
 
 /**
  * Each backdrop as the room wears it: the room's colours, and every
@@ -41,7 +49,7 @@ const CROSS_MS = 1600;
  * behind the words, or where the music lifting a brightness by up to
  * two and a half times (`driveGlow`) would burn over them on a loud beat.
  */
-function Drawing({ backdrop, drive }: { backdrop: BackdropName; drive: MusicDriveRef }) {
+function Drawing({ backdrop, album, drive }: { backdrop: BackdropName; album: Album; drive: MusicDriveRef }) {
   switch (backdrop) {
     case "starfield":
       return (
@@ -183,10 +191,50 @@ function Drawing({ backdrop, drive }: { backdrop: BackdropName; drive: MusicDriv
       );
     case "chrome":
       return <LiquidChrome color={LILAC} interactive={false} drive={drive} />;
+    case "photos":
+      return <PhotoWall album={album} drive={drive} />;
   }
 }
 
-type Layer = { backdrop: BackdropName; key: number };
+/**
+ * The photo wall: the night's photographs in tilted rows drifting past,
+ * one lit and the rest held back so the words stay the brightest thing
+ * on the screen. Six rows, so it reads as a wall of the night rather
+ * than a few big prints. The small copies (640px on the long edge),
+ * because a tile is a couple of hundred pixels and there may be a
+ * hundred of them.
+ * The planner's route rather than the album's, like the wall: the
+ * screen is signed in, and the list it draws from has left out anything
+ * hidden already.
+ */
+/**
+ * The whole wall held back, so the lit photograph is never brighter than
+ * the words: lit, a photograph is at this; the rest are at 40% of it.
+ */
+const WALL_STYLE = { opacity: 0.72 };
+
+function PhotoWall({ album, drive }: { album: Album; drive: MusicDriveRef }) {
+  const items = useMemo(() => album.map((id) => ({ src: `/admin/photos/${id}/thumb`, alt: "" })), [album]);
+  return (
+    <GridMotion
+      items={items}
+      rows={6}
+      gap={14}
+      radius={8}
+      angle={-10}
+      speed={18}
+      spotlight={0.2}
+      dim={0.6}
+      fade={0.55}
+      tileColor={TILE}
+      mouseInteraction={false}
+      drive={drive}
+      style={WALL_STYLE}
+    />
+  );
+}
+
+type Layer = { backdrop: BackdropName; album: Album; key: number };
 
 /**
  * The backdrop behind the words, crossing slowly into the next when it
@@ -195,14 +243,18 @@ type Layer = { backdrop: BackdropName; key: number };
  * keeps its own canvas, so the one arriving starts with its own intro.
  * Only the newest reads the music: the kick is spent by whoever reads it
  * first, and that should be the one staying.
+ *
+ * A photo wall whose photographs change crosses into a new one the same
+ * way, rather than reshuffling under the words: every row's length, and
+ * so where every tile sits, follows how many there are.
  */
-export function Backdrop({ backdrop, drive }: { backdrop: BackdropName; drive: MusicDriveRef }) {
-  const [layers, setLayers] = useState<Layer[]>([{ backdrop, key: 0 }]);
+export function Backdrop({ backdrop, album, drive }: { backdrop: BackdropName; album: Album; drive: MusicDriveRef }) {
+  const [layers, setLayers] = useState<Layer[]>([{ backdrop, album, key: 0 }]);
   const current = layers[layers.length - 1];
   // A new backdrop joins on top as the old one starts to leave. Set while
   // rendering rather than in an effect, so it never draws a frame late.
-  if (current.backdrop !== backdrop) {
-    setLayers([...layers.slice(-1), { backdrop, key: current.key + 1 }]);
+  if (current.backdrop !== backdrop || (backdrop === "photos" && albumKey(current.album) !== albumKey(album))) {
+    setLayers([...layers.slice(-1), { backdrop, album, key: current.key + 1 }]);
   }
 
   const leaving = layers.length > 1;
@@ -224,7 +276,7 @@ export function Backdrop({ backdrop, drive }: { backdrop: BackdropName; drive: M
             data-leaving={newest ? undefined : ""}
             data-arriving={newest && layer.key > 0 ? "" : undefined}
           >
-            <Drawing backdrop={layer.backdrop} drive={newest ? drive : NO_DRIVE} />
+            <Drawing backdrop={layer.backdrop} album={layer.album} drive={newest ? drive : NO_DRIVE} />
           </div>
         );
       })}

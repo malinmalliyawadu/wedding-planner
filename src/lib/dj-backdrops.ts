@@ -8,6 +8,11 @@
  * moves under a fast one, never the same twice running, and the same
  * song always looking the same way after the same song - so a request
  * played twice in a night is recognisably itself.
+ *
+ * One backdrop is not a drawing but the night's own photographs: the
+ * photo wall, the guests' uploads and the booth's prints drifting past
+ * in tilted rows. It needs photographs to show, so Auto passes over it
+ * until the album has a wall's worth (`MIN_ALBUM_PHOTOS`).
  */
 
 export const BACKDROPS = [
@@ -26,6 +31,7 @@ export const BACKDROPS = [
   "fibres",
   "satin",
   "chrome",
+  "photos",
 ] as const;
 export type Backdrop = (typeof BACKDROPS)[number];
 
@@ -114,7 +120,20 @@ export const BACKDROP_INFO: Record<Backdrop, { label: string; mood: Mood; descri
     mood: "calm",
     description: "Liquid chrome swirling in a dark pool, a ripple dropping into it at each phrase.",
   },
+  photos: {
+    label: "Photo wall",
+    mood: "any",
+    description: "The night's photographs from the wall, drifting past in tilted rows, one lit up at each phrase.",
+  },
 };
+
+/**
+ * How many photographs the album needs before Auto will choose the photo
+ * wall. Fewer and every row repeats the same handful, which reads as a
+ * screen that is broken rather than a wall of the night. Chosen by hand,
+ * the photo wall shows whatever there is.
+ */
+export const MIN_ALBUM_PHOTOS = 8;
 
 /**
  * Below this a song is slow, on djay's reading of its tempo. Ballads and
@@ -140,16 +159,22 @@ function hash(text: string): number {
   return h >>> 0;
 }
 
-/** The backdrops Auto chooses from for a song at `bpm`; every backdrop when the tempo is not known. */
-export function backdropsFor(bpm: number | null): Backdrop[] {
-  if (bpm === null || !Number.isFinite(bpm) || bpm <= 0) return [...BACKDROPS];
+/**
+ * The backdrops Auto chooses from for a song at `bpm`, every one of them
+ * when the tempo is not known, and the photo wall only once the album
+ * holds `MIN_ALBUM_PHOTOS`.
+ */
+export function backdropsFor(bpm: number | null, albumSize: number): Backdrop[] {
+  const shown = BACKDROPS.filter((backdrop) => backdrop !== "photos" || albumSize >= MIN_ALBUM_PHOTOS);
+  if (bpm === null || !Number.isFinite(bpm) || bpm <= 0) return shown;
   const mood: Mood = bpm < CALM_BELOW_BPM ? "calm" : "lively";
-  return BACKDROPS.filter((backdrop) => BACKDROP_INFO[backdrop].mood === mood || BACKDROP_INFO[backdrop].mood === "any");
+  return shown.filter((backdrop) => BACKDROP_INFO[backdrop].mood === mood || BACKDROP_INFO[backdrop].mood === "any");
 }
 
 /**
- * The backdrop to show. A choice other than Auto is shown whatever plays.
- * On Auto, nothing on air is the starfield - the room before the dancing
+ * The backdrop to show. A choice other than Auto is shown whatever plays,
+ * except the photo wall with no photographs to put on it, which is the
+ * starfield until the first one arrives. On Auto, nothing on air is the starfield - the room before the dancing
  * and between songs - and a song gets one of the backdrops its tempo suits,
  * by a hash of its key, passing over the backdrop shown before it so two
  * songs in a row never look alike.
@@ -159,6 +184,7 @@ export function backdropFor({
   songKey,
   bpm,
   previous,
+  albumSize,
 }: {
   choice: BackdropChoice;
   /** The on-air song's key (`screenSongKey`), or null when nothing is on air. */
@@ -166,10 +192,13 @@ export function backdropFor({
   bpm: number | null;
   /** The backdrop showing until now, or null. */
   previous: Backdrop | null;
+  /** How many photographs the photo wall has to show. */
+  albumSize: number;
 }): Backdrop {
+  if (choice === "photos" && albumSize === 0) return "starfield";
   if (choice !== "auto") return choice;
   if (songKey === null) return "starfield";
-  const pool = backdropsFor(bpm);
+  const pool = backdropsFor(bpm, albumSize);
   const fresh = pool.length > 1 ? pool.filter((backdrop) => backdrop !== previous) : pool;
   return fresh[hash(songKey) % fresh.length];
 }

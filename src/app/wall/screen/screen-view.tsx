@@ -55,7 +55,7 @@ import { songAsShown } from "@/lib/profanity";
 import { describeSong } from "@/lib/songs";
 import type { ScreenLyricsResponse } from "./lyrics/route";
 import { useIdle } from "../use-idle";
-import { Backdrop } from "./backdrop";
+import { Backdrop, type Album } from "./backdrop";
 /**
  * How often to read the app's clock, once it has been read a few times
  * quickly. The clock is all this asks for: frames arrive on their own,
@@ -80,6 +80,8 @@ const UNREACHABLE_MS = 5000;
 const REOPEN_MS = 2000;
 /** A lookup that failed (the catalogue was down) is tried again after this. */
 const RETRY_MS = 20_000;
+/** How often to ask for the wall's photographs, as often as the wall itself does. */
+const ALBUM_MS = 20_000;
 const IDLE_MS = 2500;
 
 /*
@@ -206,12 +208,15 @@ export function ScreenView({
   couple,
   danceQr,
   backdrop: initialChoice,
+  album: initialAlbum,
 }: {
   couple: { a: string; b: string };
   /** The dance floor's venue QR code as SVG markup, when it is open. */
   danceQr: string | null;
   /** The backdrop the couple chose in the planner when the page loaded; kept current by the clock's answers. */
   backdrop: BackdropChoice;
+  /** The wall's photographs by id, newest first, for the photo wall; kept current by asking again. */
+  album: Album;
 }) {
   const idle = useIdle(IDLE_MS);
   const frameRef = useRef<Held | null>(null);
@@ -440,6 +445,29 @@ export function ScreenView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wantedKeys, retryTick]);
 
+  // The wall's photographs, asked for again as often as the wall asks.
+  // Kept as the same array while nothing has changed, so the photo wall
+  // does not cross into a copy of itself.
+  const [album, setAlbum] = useState<Album>(initialAlbum);
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = setInterval(async () => {
+      try {
+        const response = await fetch("/wall/screen/photos", { cache: "no-store", signal: controller.signal });
+        const json: unknown = response.ok && !response.redirected ? await response.json() : null;
+        const ids = (json as { photos?: unknown } | null)?.photos;
+        if (!Array.isArray(ids) || !ids.every((id) => Number.isInteger(id))) return;
+        setAlbum((current) => (current.join(",") === ids.join(",") ? current : (ids as number[])));
+      } catch {
+        // Out of reach: the photo wall keeps what it has, and the next question may get through.
+      }
+    }, ALBUM_MS);
+    return () => {
+      clearInterval(timer);
+      controller.abort();
+    };
+  }, []);
+
   const songKey = keyOf(drawn);
   const entry = songKey ? entries[songKey] : undefined;
   const lines: LyricLine[] | null =
@@ -637,13 +665,39 @@ export function ScreenView({
   // chosen once as it goes on air (`backdropFor`). Worked out while
   // rendering, against the one before, rather than in an effect, so a
   // new song's first frame already has its backdrop.
-  const [shown, setShown] = useState<{ choice: BackdropChoice; songKey: string | null; backdrop: BackdropName }>(() => ({
+  //
+  // The photo wall's photographs are taken up at the same moment: new
+  // ones join at the next song, when the screen is between songs and the
+  // wall crosses into its new self with nobody reading over it - or at
+  // once with nothing on air. One the couple have hidden leaves at once,
+  // whatever is playing.
+  const [shown, setShown] = useState<{
+    choice: BackdropChoice;
+    songKey: string | null;
+    album: Album;
+    backdrop: BackdropName;
+  }>(() => ({
     choice,
     songKey,
-    backdrop: backdropFor({ choice, songKey, bpm: scene.bpm, previous: null }),
+    album,
+    backdrop: backdropFor({ choice, songKey, bpm: scene.bpm, previous: null, albumSize: album.length }),
   }));
-  if (shown.choice !== choice || shown.songKey !== songKey) {
-    setShown({ choice, songKey, backdrop: backdropFor({ choice, songKey, bpm: scene.bpm, previous: shown.backdrop }) });
+  const songChanged = shown.choice !== choice || shown.songKey !== songKey;
+  const albumChanged = shown.album !== album && (songKey === null || shown.album.some((id) => !album.includes(id)));
+  if (songChanged || albumChanged) {
+    setShown({
+      choice,
+      songKey,
+      album,
+      // A hidden photograph mid-song changes the wall, never which
+      // backdrop the song has - unless it was the last one there was.
+      backdrop:
+        songChanged || songKey === null
+          ? backdropFor({ choice, songKey, bpm: scene.bpm, previous: shown.backdrop, albumSize: album.length })
+          : shown.backdrop === "photos" && album.length === 0
+            ? "starfield"
+            : shown.backdrop,
+    });
   }
 
   const view = seen.lines === lines ? seen.view : NO_VIEW;
@@ -679,7 +733,7 @@ export function ScreenView({
       data-beat-test={beatTest.on ? "" : undefined}
     >
       <div className="dj-screen-room" aria-hidden>
-        {settled && <Backdrop backdrop={shown.backdrop} drive={drive} />}
+        {settled && <Backdrop backdrop={shown.backdrop} album={shown.album} drive={drive} />}
       </div>
 
       {/* Everything about the song drawn, faded and scaled as one by the handover. */}
