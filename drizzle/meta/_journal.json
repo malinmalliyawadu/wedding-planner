@@ -148,6 +148,13 @@
       "when": 1797553432051,
       "tag": "0020_dance_floor_effects",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797562429352,
+      "tag": "0021_lyrics_screen_backdrop",
+      "breakpoints": true
     }
   ]
 }

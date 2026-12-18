@@ -1,4 +1,6 @@
 import { requireAdmin } from "@/lib/auth/session";
+import { getFloor } from "@/lib/dj-floor";
+import { parseBackdropChoice } from "@/lib/dj-backdrops";
 import { readRelay, screenRelay } from "@/lib/dj-screen-relay";
 
 export const dynamic = "force-dynamic";
@@ -11,11 +13,22 @@ export const runtime = "nodejs";
  * seconds; frames themselves arrive down `./live` as they land, and the
  * one here only keeps the words going if that stream cannot get through.
  *
+ * It also carries the background the couple chose in the planner
+ * (`dj-backdrops.ts`), so a change there reaches the projector at the next
+ * question without a stream of its own.
+ *
  * Guarded here rather than by a layout, because a route handler renders
  * none. What is on the decks is no secret in a room that can hear it,
  * but the planner's door is the only one this belongs behind.
  */
 export async function GET() {
   await requireAdmin();
-  return Response.json(readRelay(screenRelay(), Date.now()), { headers: { "Cache-Control": "no-store" } });
+  // The screen takes the clock's stamp to be halfway along the round
+  // trip, so this query moves its reading by half the query's time: a
+  // millisecond or so, well inside what keeping the words in time needs.
+  const floor = await getFloor();
+  return Response.json(
+    { ...readRelay(screenRelay(), Date.now()), backdrop: parseBackdropChoice(floor.screenBackdrop) },
+    { headers: { "Cache-Control": "no-store" } },
+  );
 }

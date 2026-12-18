@@ -1482,10 +1482,10 @@ Decisions worth knowing before changing any of it:
 ### The lyrics screen
 
 `/wall/screen` is a projector page for the marquee: the song on air,
-its words in time with it, and the dance floor's starfield moving to
-the music. Private like the wall and outside `admin/` for the same
-reason; it wears the dance floor's night (it imports `dance-floor.css`
-and the `Galaxy`) because it is the same room at the same hour.
+its words in time with it, and a backdrop moving to the music. Private
+like the wall and outside `admin/` for the same reason; it wears the
+dance floor's night (it imports `dance-floor.css`) because it is the
+same room at the same hour.
 
 - **It never runs on the DJ laptop**, which djay needs in front while
   Claude works it, so it cannot read the bridge directly. The decks go
@@ -1542,13 +1542,58 @@ and the `Galaxy`) because it is the same room at the same hour.
   another edit's timings are worse than no words. A failed lookup is a
   503 and the screen asks again; a missing song is cached as missing.
   Asked as soon as a deck loads a song, so they are there when it starts.
-- **The music drives the stars through a ref** (`GalaxyDrive`), written
-  every frame from the on-air deck: glow from the meter (djay sends
-  dBFS, -300 for silence; `levelFromDb`), a flash on each beat from
-  djay's own beat grid (`barPhase`), and a warp kick at the top of each
-  eight-bar phrase and on a segment change. A prop would be a React
-  render sixty times a second. React re-renders only when the line or
-  the song changes.
+- **The backdrop is one of six, chosen in the planner or per song.**
+  `src/lib/dj-backdrops.ts` (pure, tested) names them: the dance
+  floor's starfield and five React Bits backgrounds - Rings
+  (MagicRings), Tunnel (LightTunnel), Lightfall, Ribbons
+  (FloatingLines) and Silk (Threads) - all drawn in the room's four
+  lights (`backdrop.tsx`). They were picked from thirteen tried behind a
+  real sung line; the rest (Pillar, Plasma, Spiral, Burst, Veil, Aurora,
+  Particles) put something bright straight behind the words, muddied the
+  palette or duplicated the starfield. `dj_floor.screen_backdrop` holds
+  the couple's choice from `/admin/dance-floor`, as text read through
+  `parseBackdropChoice`, so retiring one needs no migration. It reaches
+  the projector on the clock's answer (`/wall/screen/decks`) every two
+  seconds, with no stream of its own.
+- **Auto chooses per song** (`backdropFor`): something calm under a
+  slow song (`CALM_BELOW_BPM`, on djay's tempo), something lively under
+  a fast one, the starfield with nothing on air, never the same twice
+  running, and by a hash of the song's key so a song looks the same
+  each time after the same song. The tempo is the one it went on air
+  with: a nudge mid-song is not a new picture. A change crosses slowly
+  (both canvases draw for a second and a half), and only the arriving
+  backdrop hears the music, so the leaving one cannot spend its kick.
+  The backdrop waits for the first answer from the app before drawing
+  at all, or every load would compile the starfield only to cross out
+  of it.
+- **`src/components/react-bits/` is where the registry installs**
+  (`components.json`; `npx shadcn@latest add @react-bits/<Name>-TS-TW`,
+  or the shadcn MCP server in `.mcp.json`). Each is upstream with two
+  changes, kept small so it can be compared: the settings ref is
+  assigned after commit rather than during render, as React 19's rules
+  want, and a `drive` prop.
+- **The music drives the backdrop through a ref** (`MusicDrive`,
+  `music-drive.ts`), written every frame from the on-air deck: `level`
+  from the meter (djay sends dBFS, -300 for silence; `levelFromDb`),
+  `beat`, a flash on each beat from djay's own grid (`barPhase`), and
+  `kick` at the top of each eight-bar phrase and on a segment change,
+  spent by whichever frame reads it (`takeKick`). Every backdrop maps
+  the same three numbers its own way through `driveGlow` and
+  `drivePace` - a ring breathes, a tunnel speeds up - and the kick is
+  each one's click effect: a burst ring, a surge down the tunnel, a
+  warp, a swirl, a swell. Brightness props are set below upstream's
+  where the music's lift (up to 2.5 times) would burn over the words. A
+  prop would be a React render sixty times a second; React re-renders
+  only when the line or the song changes.
+- **The album flies between the song card and the corner** (`flyCover`):
+  down as the words start, back up if they stop mid-song (the outro, an
+  instrumental break). The two places are different elements in layers
+  that cross-fade, so a copy makes the trip on top of both while the
+  real ones are hidden; the corner is mounted for the whole song, not
+  only with the words, so there is somewhere to fly back from. It flies
+  only for the same song, and only from a place on screen for
+  `SEEN_MS` - the card shows for a blink while a song's words load, and
+  an album flying out of a card nobody saw comes from nowhere.
 - **The reel is transform and opacity only.** Every line is set at the
   sung size and scaled down when it is not the one being sung, keyed by
   its place in the song so it glides; slots are measured after each

@@ -14,6 +14,7 @@ import { Check, Copy, Disc3, Download, Lock, QrCode, RefreshCw } from "lucide-re
 import { Confirm } from "@/components/confirm";
 import { Button, Field, inputClass } from "@/components/ui";
 import { idleResult, type ActionResult } from "@/lib/action-result";
+import { BACKDROP_CHOICES, BACKDROP_INFO, type BackdropChoice } from "@/lib/dj-backdrops";
 import { FLOOR_ACCESS, type FloorAccess } from "@/lib/dj-queue";
 import {
   addSong,
@@ -22,6 +23,7 @@ import {
   newShareCode,
   setFloorAccess,
   setOnAir,
+  setScreenBackdrop,
   setSkipVotesNeeded,
   skipOrRemove,
 } from "./actions";
@@ -150,6 +152,92 @@ export function AccessSwitch({ access }: { access: FloorAccess }) {
             );
           })}
         </div>
+      </div>
+      {error && (
+        <p role="alert" className="mt-3 text-sm text-madder">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+const AUTO = {
+  label: "Auto",
+  description: "A new one each song: calm under a slow song, lively under a fast one, and the starfield between songs.",
+};
+
+/**
+ * What moves behind the words on the lyrics screen. The screen asks every
+ * couple of seconds, so a change here reaches the projector almost at
+ * once - and on Auto it changes with the song. A radio group by the APG
+ * pattern, like the access switch: arrows move and choose, Tab leaves.
+ */
+export function BackdropPicker({ backdrop }: { backdrop: BackdropChoice }) {
+  const [shown, setShown] = useOptimistic(backdrop);
+  const [pending, startTransition] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+
+  function choose(next: BackdropChoice) {
+    if (next === shown) return;
+    setError(null);
+    startTransition(async () => {
+      setShown(next);
+      const result = await setScreenBackdrop(next);
+      if (result.status === "error") setError(result.message);
+    });
+  }
+
+  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    const step =
+      event.key === "ArrowRight" || event.key === "ArrowDown"
+        ? 1
+        : event.key === "ArrowLeft" || event.key === "ArrowUp"
+          ? -1
+          : 0;
+    if (step === 0) return;
+    event.preventDefault();
+    const index = BACKDROP_CHOICES.indexOf(shown);
+    const next = BACKDROP_CHOICES[(index + step + BACKDROP_CHOICES.length) % BACKDROP_CHOICES.length];
+    choose(next);
+    event.currentTarget.querySelector<HTMLElement>(`[data-backdrop="${next}"]`)?.focus();
+  }
+
+  return (
+    <div>
+      <div
+        role="radiogroup"
+        aria-label="Lyrics screen backdrop"
+        aria-busy={pending}
+        onKeyDown={onKeyDown}
+        className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4"
+      >
+        {BACKDROP_CHOICES.map((option) => {
+          const checked = option === shown;
+          const info = option === "auto" ? AUTO : BACKDROP_INFO[option];
+          return (
+            <button
+              key={option}
+              type="button"
+              role="radio"
+              aria-checked={checked}
+              tabIndex={checked ? 0 : -1}
+              data-backdrop={option}
+              onClick={() => choose(option)}
+              className={`flex flex-col items-start gap-1 rounded-md border px-3.5 py-3 text-left transition-colors duration-150 ${
+                checked
+                  ? "border-brass/50 bg-brass-tint/60"
+                  : "border-hairline bg-card hover:border-hairline-strong"
+              } ${option === "auto" ? "sm:col-span-2 lg:col-span-1" : ""}`}
+            >
+              <span className="flex w-full items-center justify-between gap-2 text-sm font-medium text-ink">
+                {info.label}
+                {checked && <Check className="size-4 shrink-0 text-brass" aria-hidden />}
+              </span>
+              <span className="text-xs leading-snug text-ink-soft">{info.description}</span>
+            </button>
+          );
+        })}
       </div>
       {error && (
         <p role="alert" className="mt-3 text-sm text-madder">
