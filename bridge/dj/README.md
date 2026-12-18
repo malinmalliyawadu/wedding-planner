@@ -61,7 +61,9 @@ What it cannot do, measured on djay 6.0.2:
   Latin-1 was not on the test playlist, and the bridge reads escaped
   UTF-8 too in case that is how djay sends those. Worth a look at the
   rehearsal with a song that has one.
-- It is output only: nothing can be sent to djay this way.
+- It is output only: nothing can be sent to djay this way. djay 6.0.2
+  ships only an OSC sender, and its settings have an address to send to
+  and nowhere to listen. Effects go in over MIDI instead (below).
 
 At startup the bridge says whether djay is sending (`OSC: djay is
 sending its decks`); `DJ_OSC=0` stops it listening.
@@ -199,7 +201,7 @@ Once, on the DJ laptop:
 brew install cliclick     # mouse clicks for Claude
 brew install media-control  # reads macOS Now Playing, for what is on air until OSC knows
 cd bridge/dj
-npm install               # the Anthropic SDK, for the Claude driver
+npm install               # the Anthropic SDK (Claude driver) and MIDI (effects)
 cp .env.example .env      # then fill in WEDDING_URL, DJ_BRIDGE_TOKEN, ANTHROPIC_API_KEY
 ```
 
@@ -363,6 +365,74 @@ to djay. A cue can fail two ways:
   not trigger it. If it was on a deck after all and comes on later, it
   is added back as the DJ's own choice.
 
+## Effects over MIDI
+
+djay's OSC only talks, but djay listens to MIDI controllers, and MIDI
+Learn will tie any of its controls to a message. So the bridge can be a
+controller: `midi.mjs` opens a virtual MIDI source called **DJ Bridge**,
+which djay lists with its devices, and an effect is a note or a
+controller change on it. Unlike a keystroke, MIDI needs nothing in front
+and moves no focus, and it lands at once.
+
+**The planner fires them.** `/admin/dance-floor` shows a button for each
+effect in this laptop's `fx.config.json`: the bridge sends the names
+when it starts and whenever it reconnects, so the planner never offers
+one djay was not taught here. A press is collected on the bridge's next
+poll (a few seconds, `DJ_POLL_MS`) and played at once, outside the
+one-job-at-a-time rule, since MIDI touches no screen. A press the bridge
+has not collected within ten seconds is dropped, never played late, and
+the planner says so; while the laptop is not checking in the buttons are
+disabled. The bridge does not report whether djay played it - a MIDI
+controller cannot know that either - so "sent" is as far as the planner
+can see. `DJ_FX=0` leaves the port shut and reports no effects.
+
+`fx.config.json` names the effects. `{ "note": 36 }` is a button
+pressed and let go after `holdMs` (100 by default); `{ "cc": 20,
+"value": 127 }` sets a knob. Channels are 1-16, the file's `channel`
+being the default. A config with two effects on the same message is
+refused when it is read.
+
+```bash
+npm run fx                    # list the effects and the bytes each sends
+npm run fx -- learn alarm     # send one every 3 s, for teaching djay
+npm run fx -- live            # hold the port open; type a name to play it
+npm run fx -- alarm           # open the port, wait, play, close
+```
+
+Teaching djay an effect, once per Mac:
+
+1. `npm run fx -- live` (or `learn <name>`), so the port exists.
+2. In djay, **MIDI > Configure DJ Bridge…** (⌘Y). Play the effect once
+   and djay adds a row for its note: note 36 shows as "Note C2".
+3. Set the row's Target and Action, then **Done**. The action list is
+   very long; with it open, type the start of a name ("Instant FX 6")
+   to jump to it.
+4. Stop the `learn` command as soon as the row is set: it keeps sending,
+   and from now on each send plays the effect.
+
+Measured on djay 6.0.2, in the Automix layout:
+
+- **djay keeps the mapping by the port's name**, so it survives the
+  port closing and opening again (the bridge or `fx.mjs` restarting).
+  That is why the name must never change. Once, a mapping was gone after
+  the port reopened; it was not seen again after the row was set and
+  Done pressed with the port open, which is the order above.
+- **Target "Selected Deck", action "Instant FX 6"** played the sixth pad
+  of the Instant FX bar (Alarm, in that layout's default set), lit on
+  djay's screen the moment the note was sent. With Target "Deck 1" and
+  deck 2 on air, nothing showed. Automix moves between the decks, so
+  Selected Deck is the target to use.
+- The Alarm pad lit for under a second while the note was held for two.
+  Whether holding a note lengthens a held-type pad (Echo Out+, Reverb
+  Out) is not yet measured, and nobody was listening, so this was seen
+  and not heard.
+- A newly opened port is not heard until djay has noticed the device:
+  `npm run fx -- <name>` waits 1.5 s first (`DJ_MIDI_SETTLE_MS`). The
+  bridge would hold the port open all night and never pay that.
+
+The MIDI library is `@julusian/midi`, which is native but ships its
+macOS builds in the package, so `npm install` compiles nothing.
+
 ## Environment
 
 | Variable | Default | |
@@ -382,6 +452,9 @@ to djay. A cue can fail two ways:
 | `DJ_APP` | first app named `djay…` | Claude driver: which app to bring forward |
 | `DJ_CONFIG` | `./djay.config.json` | keystroke driver: the calibrated steps |
 | `DJ_POLL_MS` | `3000` | how often to ask |
+| `DJ_FX` | on | `0` to open no MIDI port and offer the planner no effects |
+| `DJ_FX_CONFIG` | `./fx.config.json` | effects over MIDI: which message is which effect |
+| `DJ_MIDI_SETTLE_MS` | `1500` | `npm run fx -- <name>`: how long to wait for djay to notice the port |
 | `FAKE_SONG_SECONDS` | `20` | the fake driver's song length |
 | `DJ_KEEP_AWAKE` | on | `0` lets the Mac sleep while the bridge runs |
 

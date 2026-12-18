@@ -1247,8 +1247,8 @@ plays them on the DJ laptop. Three parts, and the split is the design:
 - **`bridge/dj/`** is a Node script on the Mac running djay, polling
   `/api/dj/bridge` with `DJ_BRIDGE_TOKEN` (a second
   `carriesOwnCredential` door, same shape as the booth's). It has its
-  own `package.json` (the Anthropic SDK, for the Claude driver only) and
-  is not part of the image (`.dockerignore`).
+  own `package.json` (the Anthropic SDK for the Claude driver, and a
+  MIDI library for effects) and is not part of the image (`.dockerignore`).
 
 ### The guests' page, and its two doors
 
@@ -1395,6 +1395,25 @@ Decisions worth knowing before changing any of it:
   when it loads (so the song playing at startup is unknown to OSC until
   the next one), and anything outside ASCII arrives octal-escaped
   (`unescapeOsc`).
+- **Effects go in over MIDI, because OSC cannot carry them**
+  (`midi.mjs`, `fx.mjs`, `fx.config.json`). The bridge opens a virtual
+  MIDI source, "DJ Bridge", that djay lists as a controller, and an
+  effect is a note djay was taught with MIDI Learn. No focus, no
+  screenshot, no wait. djay keeps what it learnt against the port's name,
+  so that name must never change. Target "Selected Deck" is the one that
+  follows Automix; "Deck 1" did nothing with deck 2 on air.
+- **The couple fire effects from the planner, and only the couple.** The
+  laptop reports the names in its `fx.config.json` (`dj_floor.bridge_effects`),
+  which are the buttons, so the planner never offers an effect djay was
+  not taught on that laptop. A press is a `dj_effects` row the next poll
+  collects, stamping `sent_at` in the same `UPDATE` so it goes out once;
+  one older than `EFFECT_TTL_MS` (10s) is never sent, because late is
+  worse than never and a laptop reconnecting must not fire a backlog.
+  Every bridge answer carries any waiting, POSTs as well as polls, so the
+  bridge plays them in `api()` rather than in the loop. The rules are
+  `src/lib/dj-effects.ts`, pure and tested; the name rule there is
+  repeated in `midi.mjs`. Guests get no effects: a room of phones each
+  able to sound an air horn is not a feature.
 - **What is on air comes from OSC once it knows the song, and from macOS
   Now Playing until then**, which djay fills in itself (`nowplaying.mjs`,
   through `media-control`, because Apple shut the framework to ordinary

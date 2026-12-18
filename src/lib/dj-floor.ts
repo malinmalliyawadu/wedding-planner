@@ -1,8 +1,9 @@
-import { and, desc, eq, gt, inArray, or } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, or } from "drizzle-orm";
 import { db } from "@/db";
-import { djFloor, djQueueItems, djVotes, songRequests } from "@/db/schema";
+import { djEffects, djFloor, djQueueItems, djVotes, songRequests } from "@/db/schema";
 import { verifyBearerToken } from "./bearer";
 import { fillCoversLater } from "./dj-cover";
+import { EFFECT_TTL_MS, effectList, type EffectPress } from "./dj-effects";
 import { newInviteToken } from "./invite-token";
 import {
   ACTIVE_STATUSES,
@@ -37,6 +38,7 @@ const DEFAULT_FLOOR: FloorSettings = {
   skipVotesNeeded: 5,
   bridgeSeenAt: null,
   shareCode: null,
+  bridgeEffects: [],
 };
 
 export async function getFloor(): Promise<FloorSettings> {
@@ -45,7 +47,9 @@ export async function getFloor(): Promise<FloorSettings> {
 }
 
 export async function updateFloor(
-  values: Partial<Pick<FloorSettings, "access" | "skipVotesNeeded" | "bridgeSeenAt" | "shareCode">>,
+  values: Partial<
+    Pick<FloorSettings, "access" | "skipVotesNeeded" | "bridgeSeenAt" | "shareCode" | "bridgeEffects">
+  >,
 ): Promise<void> {
   await db
     .insert(djFloor)
@@ -349,6 +353,8 @@ export type BridgeInstructions = {
   skip: BridgeSong | null;
   /** What the app believes is on air, so the bridge can tell when it changed. */
   onAir: BridgeSong | null;
+  /** Play these in djay now, in order: the couple pressed them since the last poll. */
+  effects: { id: number; name: string }[];
 };
 
 const asSong = (row: QueueItem): BridgeSong => ({
@@ -391,6 +397,7 @@ export async function bridgeInstructions(): Promise<BridgeInstructions> {
   const next = nextToCue(items, votes, floor.skipVotesNeeded);
 
   return {
+    effects: await collectEffects(now),
     cue: next ? asSong(next) : null,
     skip:
       playing && shouldSkip(playing, skipVotes.get(playing.id) ?? 0, floor.skipVotesNeeded)
@@ -398,4 +405,55 @@ export async function bridgeInstructions(): Promise<BridgeInstructions> {
         : null,
     onAir: playing ? asSong(playing) : null,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Effects (`dj-effects.ts`).
+
+/** The laptop's list of effects, as it reported it: the planner's buttons. */
+export async function recordBridgeEffects(names: readonly string[]): Promise<void> {
+  await updateFloor({ bridgeEffects: effectList(names) });
+}
+
+/**
+ * The couple pressed an effect. Refused when the laptop has not said it
+ * has one by that name: djay would not know what to do with it.
+ */
+export async function requestEffect(name: string): Promise<"queued" | "unknown"> {
+  const floor = await getFloor();
+  if (!floor.bridgeEffects.includes(name)) return "unknown";
+  await db.insert(djEffects).values({ name });
+  return "queued";
+}
+
+/**
+ * Hand the bridge every press it has not had, stamping each as sent in
+ * the same statement, so two polls at once cannot both collect one. A
+ * press older than the TTL is left behind for good: late is worse than
+ * never for an effect. If the answer is lost on its way to the laptop,
+ * the press is lost with it, which is the right way round to fail -
+ * at most once.
+ */
+async function collectEffects(now: Date): Promise<{ id: number; name: string }[]> {
+  const rows = await db
+    .update(djEffects)
+    .set({ sentAt: now })
+    .where(
+      and(
+        isNull(djEffects.sentAt),
+        gt(djEffects.requestedAt, new Date(now.getTime() - EFFECT_TTL_MS)),
+      ),
+    )
+    .returning({ id: djEffects.id, name: djEffects.name });
+  return rows.sort((a, b) => a.id - b.id);
+}
+
+/** The latest press, so the planner can say whether the laptop collected it. */
+export async function lastEffectPress(): Promise<EffectPress | null> {
+  const [row] = await db
+    .select({ name: djEffects.name, requestedAt: djEffects.requestedAt, sentAt: djEffects.sentAt })
+    .from(djEffects)
+    .orderBy(desc(djEffects.id))
+    .limit(1);
+  return row ?? null;
 }

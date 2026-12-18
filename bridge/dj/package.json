@@ -6,12 +6,14 @@
   "scripts": {
     "start": "node bridge.mjs",
     "probe": "node bridge.mjs probe",
-    "test": "node --test"
+    "test": "node --test",
+    "fx": "node fx.mjs"
   },
   "engines": {
     "node": ">=20"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.133.0"
+    "@anthropic-ai/sdk": "^0.133.0",
+    "@julusian/midi": "^3.9.0"
   }
 }

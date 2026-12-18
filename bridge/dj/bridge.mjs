@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { canControl, djayDriver, probe } from "./djay.mjs";
 import { fakeDriver } from "./fake.mjs";
 import { nativeNowPlaying, pressNextTrackKey } from "./nowplaying.mjs";
+import { loadFxConfig, openFxPort } from "./midi.mjs";
 import { djayOsc } from "./osc.mjs";
 
 /**
@@ -19,6 +20,8 @@ import { djayOsc } from "./osc.mjs";
  *              (one djay cannot find is dropped; whoever wanted it asks again)
  *   - `skip` : the song on air was voted off - press the media key's
  *              next-track, or have the driver skip if that does not take
+ *   - `effects`: the couple pressed an effect in the planner - play it in
+ *              djay at once, over MIDI (midi.mjs, fx.config.json)
  *
  * and tells the app what is on air whenever that changes. It reports what
  * it sees rather than what it did, so the DJ can take over at any moment
@@ -164,6 +167,13 @@ function required(name) {
   return value;
 }
 
+/**
+ * Plays the effects in an answer. Every answer carries any that are
+ * waiting, the POSTs' as much as the polls', and the app hands each out
+ * once only, so whichever answer has them must play them.
+ */
+let playEffects = () => {};
+
 async function api(method, body) {
   const base = required("WEDDING_URL").replace(/\/$/, "");
   const response = await fetch(`${base}/api/dj/bridge`, {
@@ -177,6 +187,7 @@ async function api(method, body) {
   });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(`${response.status}: ${payload.error ?? "no reason given"}`);
+  if (Array.isArray(payload.effects) && payload.effects.length > 0) playEffects(payload.effects);
   return payload;
 }
 
@@ -518,6 +529,41 @@ async function main() {
       },
     });
   }
+  /**
+   * djay's effects, over a virtual MIDI port djay was taught to answer
+   * (README.md, "Effects over MIDI"). Played the moment an answer brings
+   * one, outside `busy`: MIDI touches no screen, so an effect never waits
+   * behind a forty-second add. With no effects or no MIDI the bridge
+   * carries on and tells the planner it has none.
+   */
+  let fxNames = [];
+  if (process.env.DJ_FX !== "0") {
+    try {
+      const config = await loadFxConfig(process.env.DJ_FX_CONFIG ?? join(here, "fx.config.json"));
+      if (config.effects.size > 0) {
+        const fx = await openFxPort(config, { log });
+        fxNames = [...config.effects.keys()];
+        playEffects = (effects) => {
+          for (const { name } of effects) {
+            log(`effect: ${name}`);
+            fx.play(name).catch((error) => log(`  effect failed: ${error.message}`));
+          }
+        };
+        // Let go of anything held, or djay is left with a pad down.
+        for (const signal of ["SIGINT", "SIGTERM"]) {
+          process.on(signal, () => {
+            fx.close();
+            process.exit(0);
+          });
+        }
+      }
+    } catch (error) {
+      log(`MIDI: no effects (${error.message})`);
+    }
+  }
+  /** Whether the app has this laptop's list of effects since it was last reached. */
+  let effectsReported = false;
+
   // Without media-control the ⏭ key can still be pressed, just blind.
   const mediaKey = process.platform === "darwin" && driverName !== "fake";
   if (osc && native) log("on air comes from djay's OSC, and from macOS Now Playing until OSC knows the song");
@@ -533,6 +579,13 @@ async function main() {
       if (native || osc) void flushLive();
       if (wasDown) log("app reachable again");
       wasDown = false;
+      if (!effectsReported) {
+        effectsReported = true;
+        api("POST", { type: "effects", names: fxNames }).catch((error) => {
+          effectsReported = false;
+          log(`could not tell the app about the effects: ${error.message}`);
+        });
+      }
 
       if (ins.skip) keySkip(ins.skip);
       const job = busy ? null : nextJob(ins);
@@ -551,6 +604,8 @@ async function main() {
     } catch (error) {
       if (!wasDown) log(`app unreachable: ${error.message}`);
       wasDown = true;
+      // Said again on the way back: the app may be a new deployment.
+      effectsReported = false;
     }
     await new Promise((resolve) => setTimeout(resolve, POLL_MS));
   }

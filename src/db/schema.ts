@@ -612,12 +612,35 @@ export const djFloor = pgTable(
      * retires every printed copy of the old one.
      */
     shareCode: text("share_code"),
+    /**
+     * The effects the laptop says djay has been taught (`fx.config.json`,
+     * reported by the bridge), in its order: the planner's buttons. Kept
+     * when the laptop goes, so the panel does not empty itself during a
+     * dropped connection; the buttons are disabled instead.
+     */
+    bridgeEffects: text("bridge_effects")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
   },
   (t) => [
     check("dj_floor_singleton", sql`${t.id} = 1`),
     check("dj_floor_skip_votes_positive", sql`${t.skipVotesNeeded} > 0`),
   ],
 );
+
+/**
+ * Effects the couple asked djay to play (`src/lib/dj-effects.ts`). The
+ * bridge collects a press on its next poll, which stamps `sent_at`; one
+ * it does not collect within `EFFECT_TTL_MS` is never sent. A press is a
+ * row rather than a flag so two in quick succession are two effects.
+ */
+export const djEffects = pgTable("dj_effects", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull(),
+  requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().defaultNow(),
+  sentAt: timestamp("sent_at", { withTimezone: true }),
+});
 
 export const djQueueItems = pgTable(
   "dj_queue_items",
