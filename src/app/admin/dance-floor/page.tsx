@@ -124,10 +124,11 @@ export default async function DanceFloorAdminPage() {
           </p>
           <p>A song djay cannot find is dropped, and whoever wanted it can ask again.</p>
           <p>
-            The lyrics screen is for the projector, opened on the DJ laptop
-            itself: the song on air, its words in time with it where they
-            can be found, and the stars moving to the music. It reads the
-            decks from the bridge, so the bridge has to be running there.
+            The lyrics screen is for the projector: the song on air, its
+            words in time with it where they can be found, and the stars
+            moving to the music. Open it on whatever drives the projector,
+            not the DJ laptop, which djay needs to itself. The bridge sends
+            it the decks through this site, so the bridge has to be running.
           </p>
         </HowItWorks>
       </PageHeader>

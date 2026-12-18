@@ -1,121 +1,97 @@
-import http from "node:http";
-
 /**
- * The lyrics screen's feed: djay's decks, live, to a page on this Mac.
+ * The lyrics screen's feed: djay's decks, sent to the app for a screen
+ * on another device.
  *
- * The screen is the wedding app's `/wall/screen`, open in Chrome on the
- * DJ laptop's second display (the projector). Synced lyrics need to know
- * where the song is to a fraction of a second, which the bridge's poll
- * of the app every few seconds cannot carry and the venue's wifi should
- * not have to: so the page asks the bridge directly, over loopback, and
- * the app only supplies the lyrics themselves.
+ * The screen is the wedding app's `/wall/screen`, on whatever drives the
+ * projector - not this laptop, because djay needs this laptop's focus
+ * while Claude works it. So the decks go to the app and the screen reads
+ * them back from there (the app's `dj-screen-relay.ts`): a `screen`
+ * report to `/api/dj/bridge` four times a second while a screen is
+ * watching, and every two seconds otherwise, so one that opens has
+ * something at once and the app can say it is there.
  *
- * One endpoint, `GET /decks`, a server-sent event stream of frames
- * (`osc.mjs`'s `screen()`, plus the song last reported to the app) about
- * twenty-five times a second. The page runs each frame on by the deck's
- * tempo until the next, so it draws smoothly at its own rate.
- *
- * Bound to 127.0.0.1 only, like the OSC listener: nothing on the venue's
- * wifi can read it. The page is served from the app's own origin, so the
- * stream answers that origin's cross-origin reads and nobody else's -
- * Chrome asks once whether the app may reach this device (Local Network
- * Access), and the answer is remembered.
+ * Synced lyrics need the song's position to a fraction of a second,
+ * which a trip across the marquee's wifi and back cannot promise to
+ * keep. So every frame says *when* it was true, in the app's clock: each
+ * answer carries the app's time, the quickest recent round trip says how
+ * far this Mac's clock is from it (`clockOffset`), and the screen does
+ * the same sum on its side and runs the frame on from that moment. How
+ * long the frame took to arrive then costs the words nothing.
  */
 
-/** How often a frame goes out: about the rate djay itself reports at, halved. */
-export const SCREEN_EVERY_MS = 40;
-/** A client that has fallen this far behind (bytes unsent) is cut off rather than buffered for. */
-const MAX_BACKLOG = 1 << 20;
+/** How often a frame goes while a screen is watching. The screen runs it on between. */
+export const SEND_WATCHED_MS = 250;
+/** How often while none is: enough for a screen that opens to start at once. */
+export const SEND_IDLE_MS = 2000;
+/** Give up on a report this slow; the next has newer decks anyway. */
+export const SEND_TIMEOUT_MS = 2000;
+/** Recent round trips to choose the quickest from (as `CLOCK_SAMPLES` in the app). */
+export const CLOCK_SAMPLES = 30;
 
 /**
- * The response headers that let the app's page read the stream, and no
- * other page. Pure, for the tests.
+ * One round trip as a reading of the app's clock less this one: the app
+ * said `serverNow` somewhere between sending and receiving, so the middle
+ * is wrong by at most half the trip. Pure, for the tests; the same sum as
+ * `clockSample` in the app's `dj-screen.ts`.
  */
-export function corsHeaders(origin) {
-  return {
-    "Access-Control-Allow-Origin": origin,
-    Vary: "Origin",
-    // Chrome's older Private Network Access preflight asked for this; the
-    // permission prompt that replaced it ignores it. Harmless either way.
-    "Access-Control-Allow-Private-Network": "true",
-  };
+export function clockSample(sentAt, receivedAt, serverNow) {
+  return { offsetMs: serverNow - (sentAt + receivedAt) / 2, rttMs: Math.max(0, receivedAt - sentAt) };
 }
 
-/** One frame as a server-sent event. Pure, for the tests. */
-export function sseEvent(frame) {
-  return `data: ${JSON.stringify(frame)}\n\n`;
+/** The offset from the quickest of `samples`, or null with none. Pure. */
+export function clockOffset(samples) {
+  let best = null;
+  for (const sample of samples) if (best === null || sample.rttMs < best.rttMs) best = sample;
+  return best === null ? null : best.offsetMs;
 }
 
 /**
- * Serves the feed on `port`. `frame()` is called once per tick while
- * anyone is listening. Resolves to `{ port, stop }`, or to null when the port
- * cannot be had - the bridge carries on without a screen, saying why.
- * Port 0 takes any free one, for the tests.
+ * Sends `frame()` to the app through `post` until stopped. `post(body)`
+ * resolves to the app's answer (`{ now, watching }`) or throws. Never
+ * more than one report in flight: a slow one is not piled on top of.
+ * `now` and `setTimer` are for the tests.
  */
-export async function serveScreen({ port, origin, log, frame }) {
-  const clients = new Set();
-  const cors = corsHeaders(origin);
+export function relayScreen({ post, frame, log, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout }) {
+  let samples = [];
+  let watching = false;
+  let failing = false;
+  let stopped = false;
+  let timer = null;
 
-  const server = http.createServer((request, response) => {
-    if (request.method === "OPTIONS") {
-      response.writeHead(204, { ...cors, "Access-Control-Allow-Methods": "GET", "Access-Control-Max-Age": "600" });
-      response.end();
-      return;
-    }
-    const path = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
-    if (request.method !== "GET" || path !== "/decks") {
-      response.writeHead(404, { ...cors, "Content-Type": "text/plain" });
-      response.end("The lyrics screen's feed is GET /decks\n");
-      return;
-    }
-    response.writeHead(200, {
-      ...cors,
-      "Content-Type": "text/event-stream",
-      "Cache-Control": "no-store",
-      Connection: "keep-alive",
-    });
-    // Reconnect quickly: the bridge restarting should cost the screen a
-    // second, not the browser's default three.
-    response.write("retry: 1000\n\n");
-    clients.add(response);
-    if (clients.size === 1) log("screen: a lyrics screen is watching");
-    request.on("close", () => {
-      clients.delete(response);
-      if (clients.size === 0) log("screen: no lyrics screen watching");
-    });
-  });
-
-  const ok = await new Promise((resolve) => {
-    server.once("error", (error) => {
-      log(`screen: cannot listen on port ${port} (${error.message}): carrying on without the lyrics screen`);
-      resolve(false);
-    });
-    server.listen(port, "127.0.0.1", () => resolve(true));
-  });
-  if (!ok) return null;
-  server.on("error", (error) => log(`screen: ${error.message}`));
-  log(`screen: feeding the lyrics screen on http://127.0.0.1:${port}/decks`);
-
-  const timer = setInterval(() => {
-    if (clients.size === 0) return;
-    const event = sseEvent(frame());
-    for (const client of clients) {
-      if (client.writableLength > MAX_BACKLOG) {
-        client.destroy();
-        clients.delete(client);
-      } else {
-        client.write(event);
+  async function send() {
+    timer = null;
+    const sentAt = now();
+    const offset = clockOffset(samples);
+    try {
+      const answer = await post({
+        type: "screen",
+        at: offset === null ? null : sentAt + offset,
+        frame: frame(),
+      });
+      const receivedAt = now();
+      if (typeof answer?.now === "number") {
+        samples = [...samples, clockSample(sentAt, receivedAt, answer.now)].slice(-CLOCK_SAMPLES);
       }
+      if (failing) log("screen: the app is taking the decks again");
+      failing = false;
+      const nowWatching = answer?.watching === true;
+      if (nowWatching !== watching) {
+        log(nowWatching ? "screen: a lyrics screen is watching" : "screen: no lyrics screen watching");
+      }
+      watching = nowWatching;
+    } catch (error) {
+      if (!failing) log(`screen: could not send the decks to the app (${error.message})`);
+      failing = true;
+      watching = false;
     }
-  }, SCREEN_EVERY_MS);
+    if (!stopped) timer = setTimer(send, watching ? SEND_WATCHED_MS : SEND_IDLE_MS);
+  }
 
+  void send();
   return {
-    /** The port it is on: `port`, or the one the system chose for 0. */
-    port: server.address().port,
     stop() {
-      clearInterval(timer);
-      for (const client of clients) client.destroy();
-      server.close();
+      stopped = true;
+      if (timer !== null) clearTimer(timer);
     },
   };
 }

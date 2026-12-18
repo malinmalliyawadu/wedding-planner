@@ -9,7 +9,7 @@ import { fakeDriver } from "./fake.mjs";
 import { nativeNowPlaying, pressNextTrackKey } from "./nowplaying.mjs";
 import { loadFxConfig, openFxPort } from "./midi.mjs";
 import { djayOsc } from "./osc.mjs";
-import { serveScreen } from "./screen.mjs";
+import { SEND_TIMEOUT_MS, relayScreen } from "./screen.mjs";
 
 /**
  * The DJ bridge: the wedding app's dance floor, played through djay Pro.
@@ -60,9 +60,8 @@ import { serveScreen } from "./screen.mjs";
  *   DJ_NOW_PLAYING_BUNDLE  whose Now Playing counts (default com.algoriddim.)
  *   DJ_OSC_PORT          where to listen for djay's OSC (default 10000, djay's
  *                        own default); DJ_OSC=0 to not listen at all
- *   DJ_SCREEN_PORT       where the lyrics screen (the app's /wall/screen, open
- *                        on this Mac) reads the decks from (default 8787);
- *                        DJ_SCREEN=0 to not serve it (screen.mjs)
+ *   DJ_SCREEN            0 to not send djay's decks to the app for the lyrics
+ *                        screen (screen.mjs)
  *   DJ_WATCH_SECONDS     claude driver, without OSC or Now Playing: how often it
  *                        reads the decks (default 30)
  *   DJ_WATCH_FAST_SECONDS  how often instead as a song is due to end, or
@@ -178,7 +177,7 @@ function required(name) {
  */
 let playEffects = () => {};
 
-async function api(method, body) {
+async function api(method, body, { timeoutMs = 10_000 } = {}) {
   const base = required("WEDDING_URL").replace(/\/$/, "");
   const response = await fetch(`${base}/api/dj/bridge`, {
     method,
@@ -187,7 +186,7 @@ async function api(method, body) {
       ...(body ? { "Content-Type": "application/json" } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(10_000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(`${response.status}: ${payload.error ?? "no reason given"}`);
@@ -534,16 +533,18 @@ async function main() {
     });
   }
   /**
-   * The lyrics screen's feed (screen.mjs): djay's decks as OSC sees them,
-   * and the song last told to the app, which is the only title there is
-   * for a song already playing when the bridge started.
+   * The lyrics screen's feed (screen.mjs), sent to the app for a screen
+   * on another device: djay's decks as OSC sees them, and the song last
+   * told to the app, which is the only title there is for a song already
+   * playing when the bridge started. Its own loop, not the poll's: it
+   * runs four times a second while a screen watches, and a job holding
+   * up the poll must not hold up the words.
    */
   if (process.env.DJ_SCREEN !== "0") {
-    await serveScreen({
-      port: Number(process.env.DJ_SCREEN_PORT ?? 8787),
-      origin: new URL(required("WEDDING_URL")).origin,
-      log,
+    relayScreen({
+      post: (body) => api("POST", body, { timeoutMs: SEND_TIMEOUT_MS }),
       frame: () => ({ decks: osc?.screen() ?? null, song: reported ?? null }),
+      log,
     });
   }
   /**

@@ -1487,19 +1487,25 @@ the music. Private like the wall and outside `admin/` for the same
 reason; it wears the dance floor's night (it imports `dance-floor.css`
 and the `Galaxy`) because it is the same room at the same hour.
 
-- **It runs on the DJ laptop, and reads the decks from the bridge, not
-  the app.** Synced lyrics need the song's position to a fraction of a
-  second; the bridge's poll every few seconds over marquee wifi cannot
-  carry that. So `bridge/dj/screen.mjs` serves
-  `http://127.0.0.1:8787/decks`, server-sent events of `osc.mjs`'s
-  `screen()` frame about 25 times a second, answering the app's own
-  origin only (Chrome asks once for Local Network Access). **Chrome,
-  not Safari**: WebKit does not treat `http://127.0.0.1` as trustworthy
-  (bug 171934), so it blocks the https page's stream as mixed content,
-  and the screen says so (`blocksLoopback`) instead of waiting for a
-  bridge it can never reach. The page
-  runs each frame on by the deck's rate and tempo (`runOn`) and draws at
-  its own frame rate. The app supplies only the words and the cover.
+- **It never runs on the DJ laptop**, which djay needs in front while
+  Claude works it, so it cannot read the bridge directly. The decks go
+  through the app: `bridge/dj/screen.mjs` posts `osc.mjs`'s `screen()`
+  frame to `/api/dj/bridge` as a `screen` report (no new door, no
+  table: one slot in memory, `dj-screen-relay.ts`, on `globalThis`
+  because two route bundles share it) four times a second while a
+  screen is watching, and `/wall/screen/decks` hands the newest back to
+  a page polling twice a second. An earlier version had the page on the
+  DJ laptop read `http://127.0.0.1` - which Safari blocks from an https
+  page anyway.
+- **Frames carry when they were true, in the app's clock**, so wifi lag
+  costs the words nothing. Bridge and page each take the app's `now`
+  off every answer and believe the quickest of their last
+  `CLOCK_SAMPLES` round trips (`clockOffset`), which also follows a
+  clock drifting through the night. The page runs each frame on from
+  its stamp by the deck's rate and tempo (`runOn`) and draws at its own
+  frame rate; only a *change* (a new song, a seek) waits on the wifi.
+  The meter is the one thing that cannot be run on, so the glow trails
+  by a fraction of a second, smoothed by the needle.
 - **`src/lib/dj-screen.ts` and `src/lib/lyrics.ts` are pure and
   tested**: reading the frame, which song is on air (falling back to
   the bridge's reported title for a deck OSC has not named), which line

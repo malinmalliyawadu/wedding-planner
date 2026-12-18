@@ -1,21 +1,24 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { Galaxy, type GalaxyDrive } from "@/app/(public)/_dance-floor/galaxy";
 import { MirrorBall } from "@/app/(public)/_dance-floor/mirror-ball";
 import {
+  addClockSample,
   beatFlash,
-  blocksLoopback,
+  clockOffset,
+  clockSample,
   levelFromDb,
   lyricView,
   onAirDeck,
-  parseScreenFrame,
+  parseScreenAnswer,
   phraseBegins,
   runOn,
   screenSongKey,
   songComingIn,
   songOnAir,
   songsWaiting,
+  type ClockSample,
   type LyricView,
   type ScreenFrame,
   type ScreenSong,
@@ -27,7 +30,11 @@ import { useIdle } from "../use-idle";
 
 /** The room's own lights, as on the guests' phones (`room.tsx`). */
 const STARS = ["#fbf4ea", "#f3d9a4", "#f2a7b4", "#e3d6ff"];
-/** No frame for this long and the bridge is taken to be gone. */
+/** How often to ask the app for the decks. Frames are run on between, so this sets only how soon a change shows. */
+const POLL_MS = 500;
+/** An answer this slow is abandoned for the next question. */
+const POLL_TIMEOUT_MS = 4000;
+/** No answer from the app for this long and it is taken to be out of reach. */
 const STALE_MS = 2500;
 /** A lookup that failed (the catalogue was down) is tried again after this. */
 const RETRY_MS = 20_000;
@@ -67,17 +74,16 @@ const NO_VIEW: LyricView = { index: -1, current: false, upcoming: false };
 export function ScreenView({
   couple,
   danceQr,
-  port,
 }: {
   couple: { a: string; b: string };
   /** The dance floor's venue QR code as SVG markup, when it is open. */
   danceQr: string | null;
-  /** Where the bridge serves the decks, on this machine. */
-  port: number;
 }) {
   const idle = useIdle(IDLE_MS);
+  // `at` is when the frame was true, by this device's clock (Date.now()).
   const frameRef = useRef<{ frame: ScreenFrame; at: number } | null>(null);
   const [scene, setScene] = useState<Scene>(NO_SCENE);
+  const [reachable, setReachable] = useState(true);
   const [entries, setEntries] = useState<Record<string, Entry>>({});
   // Kept with the lines it was worked out for, so a new song's first
   // render never shows the last song's line number against its words.
@@ -85,40 +91,72 @@ export function ScreenView({
   const drive = useRef<GalaxyDrive>({ glow: 1, speed: 1, kick: 0 });
   const coverRef = useRef<HTMLDivElement>(null);
 
-  // The feed. EventSource reconnects by itself (the bridge asks for one
-  // second), so a bridge restarted mid-song costs the screen a moment.
+  // The feed: the bridge sends djay's decks to the app, which keeps the
+  // newest frame (`dj-screen-relay.ts`); this asks for it twice a second.
+  // Each frame says when it was true in the app's clock, and each answer
+  // what the app's clock says now, so the quickest recent round trip
+  // turns the stamp into this device's time - and a frame slowed by the
+  // marquee's wifi is run on from when it was true, not from when it
+  // arrived.
   useEffect(() => {
-    const source = new EventSource(`http://127.0.0.1:${port}/decks`);
-    source.onmessage = (event) => {
-      let json: unknown;
-      try {
-        json = JSON.parse(event.data);
-      } catch {
-        return;
-      }
-      const frame = parseScreenFrame(json);
-      if (!frame) return;
-      frameRef.current = { frame, at: performance.now() };
-      const next: Scene = {
-        bridge: true,
-        djay: frame.decks !== null,
-        song: songOnAir(frame),
-        comingIn: songComingIn(frame),
-        waiting: songsWaiting(frame),
-      };
-      setScene((previous) => (sameScene(previous, next) ? previous : next));
-    };
-    const stale = setInterval(() => {
-      const last = frameRef.current;
-      if (last && performance.now() - last.at < STALE_MS) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let samples: ClockSample[] = [];
+    let lastAnswer = performance.now();
+    let inFlight: AbortController | null = null;
+
+    const lost = () => {
       frameRef.current = null;
       setScene((previous) => (previous.bridge ? NO_SCENE : previous));
-    }, 500);
-    return () => {
-      clearInterval(stale);
-      source.close();
     };
-  }, [port]);
+
+    const poll = async () => {
+      const controller = new AbortController();
+      inFlight = controller;
+      const giveUp = setTimeout(() => controller.abort(), POLL_TIMEOUT_MS);
+      const sentAt = Date.now();
+      try {
+        const response = await fetch("/wall/screen/decks", { cache: "no-store", signal: controller.signal });
+        // A session that has ended answers with the sign-in page.
+        const answer = response.ok && !response.redirected ? parseScreenAnswer(await response.json()) : null;
+        if (!answer) throw new Error("not an answer");
+        samples = addClockSample(samples, clockSample(sentAt, Date.now(), answer.now));
+        lastAnswer = performance.now();
+        setReachable(true);
+        if (answer.frame === null || answer.at === null) {
+          lost();
+        } else {
+          const frame = answer.frame;
+          frameRef.current = { frame, at: answer.at - (clockOffset(samples) ?? 0) };
+          const next: Scene = {
+            bridge: true,
+            djay: frame.decks !== null,
+            song: songOnAir(frame),
+            comingIn: songComingIn(frame),
+            waiting: songsWaiting(frame),
+          };
+          setScene((previous) => (sameScene(previous, next) ? previous : next));
+        }
+      } catch {
+        if (stopped) return;
+        // One slow answer is the wifi; a run of them is the app gone.
+        if (performance.now() - lastAnswer > STALE_MS) {
+          setReachable(false);
+          lost();
+        }
+      } finally {
+        clearTimeout(giveUp);
+      }
+      if (!stopped) timer = setTimeout(poll, POLL_MS);
+    };
+
+    void poll();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      inFlight?.abort();
+    };
+  }, []);
 
   // The words, asked for as soon as a deck holds the song - on air or
   // waiting - so they are there when it starts.
@@ -189,7 +227,7 @@ export function ScreenView({
       const latest = frameRef.current;
       const deck = latest ? onAirDeck(latest.frame) : null;
       const moving = deck !== null && deck.playing;
-      const at = deck && latest ? runOn(deck, performance.now() - latest.at) : { timeS: null, barPhase: null };
+      const at = deck && latest ? runOn(deck, Date.now() - latest.at) : { timeS: null, barPhase: null };
 
       const current = linesRef.current;
       const nextView = current && at.timeS !== null ? lyricView(current, at.timeS) : NO_VIEW;
@@ -262,7 +300,7 @@ export function ScreenView({
       {mode !== "idle" && scene.comingIn && <ComingIn song={scene.comingIn} />}
       {mode !== "idle" && danceQr && <QrCorner danceQr={danceQr} />}
 
-      <Status bridge={scene.bridge} djay={scene.djay} song={scene.song} port={port} />
+      <Status reachable={reachable} bridge={scene.bridge} djay={scene.djay} song={scene.song} />
       <FullScreenHint />
     </div>
   );
@@ -438,37 +476,29 @@ function Welcome({ couple, danceQr }: { couple: { a: string; b: string }; danceQ
 
 /**
  * Said only when something is wrong, and only to whoever is at the
- * laptop: small, at the foot, and gone the moment it is fixed. A room
- * should never read setup instructions off a projector, so it hides with
- * the cursor once nobody is touching the laptop - except when nothing
+ * screen's computer: small, at the foot, and gone the moment it is fixed.
+ * A room should never read setup instructions off a projector, so it
+ * hides with the cursor once nobody is touching it - except when nothing
  * at all is coming through, which is worth seeing from across the room.
  */
 function Status({
+  reachable,
   bridge,
   djay,
   song,
-  port,
 }: {
+  reachable: boolean;
   bridge: boolean;
   djay: boolean;
   song: ScreenSong | null;
-  port: number;
 }) {
-  // Known only in the browser; the server's render says "waiting", which
-  // is also what the first moment in Safari looks like.
-  const blocked = useSyncExternalStore(
-    noSubscription,
-    () => blocksLoopback(navigator.userAgent),
-    () => false,
-  );
   let message: string | null = null;
   let loud = false;
-  if (!bridge) {
-    // The stream is still opened in Safari, so a release that lets it
-    // through simply clears this.
-    message = blocked
-      ? "Safari will not let this page reach the DJ bridge on this laptop. Open the lyrics screen in Chrome."
-      : `Waiting for the DJ bridge on this laptop (127.0.0.1:${port}).`;
+  if (!reachable) {
+    message = "Cannot reach the wedding app. Check this screen's internet connection, or reload and sign in again.";
+    loud = true;
+  } else if (!bridge) {
+    message = "Waiting for the DJ bridge. Is it running on the DJ laptop?";
     loud = true;
   } else if (!djay) {
     message = song
@@ -481,11 +511,6 @@ function Status({
       {message}
     </p>
   );
-}
-
-/** The user agent never changes under a page, so there is nothing to listen to. */
-function noSubscription(): () => void {
-  return () => {};
 }
 
 /** A projector wants the page full screen, and the person setting it up wants to know how. */
