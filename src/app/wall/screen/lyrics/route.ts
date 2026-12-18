@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { requireAdmin } from "@/lib/auth/session";
-import type { Lyrics } from "@/lib/lyrics";
+import { cleanLyrics, type Lyrics } from "@/lib/lyrics";
 import { findLyrics, LyricsUnavailable } from "@/lib/lyrics-search";
 import { coverAtSize, findCover } from "@/lib/song-search";
 import { MAX_SONG_TEXT } from "@/lib/songs";
@@ -56,6 +56,6 @@ export async function GET(request: Request) {
     // Said as such, so the screen asks again rather than taking it as "no words".
     return Response.json({ error: "The lyrics catalogue is not answering" }, { status: 503 });
   }
-  const body: ScreenLyricsResponse = { lyrics, cover: cover ? coverAtSize(cover, COVER_PX) : null };
+  const body: ScreenLyricsResponse = { lyrics: cleanLyrics(lyrics), cover: cover ? coverAtSize(cover, COVER_PX) : null };
   return Response.json(body, { headers: { "Cache-Control": "private, max-age=3600" } });
 }

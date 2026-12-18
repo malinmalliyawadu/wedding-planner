@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { lineIndexAt, type LyricLine } from "./lyrics";
+import { maskProfanity } from "./profanity";
 
 /**
  * The lyrics screen's arithmetic: reading a frame from the bridge,
@@ -129,6 +130,15 @@ export type ScreenSong = {
   album: string | null;
   durationS: number | null;
 };
+
+/**
+ * The title and artist as the room reads them, swear words masked like
+ * the lyrics (`profanity.ts`). For drawing only: the lyrics lookup, the
+ * song's key and every match against a request use what djay said.
+ */
+export function songAsShown(s: ScreenSong): { title: string; artist: string | null } {
+  return { title: maskProfanity(s.title), artist: s.artist === null ? null : maskProfanity(s.artist) };
+}
 
 /** One key per song, for caching lyrics and noticing a change. */
 export function screenSongKey(s: ScreenSong): string {

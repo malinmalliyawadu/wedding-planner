@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { maskProfanity } from "./profanity";
 import { sameSongLoosely } from "./songs";
 
 /**
@@ -170,4 +171,15 @@ export function pickLyrics(records: readonly LyricsRecord[], want: WantedSong): 
   if (candidates.some(({ record }) => record.plainLyrics?.trim())) return { kind: "unsynced" };
   if (candidates.some(({ record }) => record.instrumental)) return { kind: "instrumental" };
   return { kind: "missing" };
+}
+
+/**
+ * The lyrics as the room sees them: swear words masked (`profanity.ts`).
+ * Applied where the words leave the server for the screen, so the
+ * catalogue's own text is what is cached and matched, and the projector
+ * never holds the unmasked line at all.
+ */
+export function cleanLyrics(lyrics: Lyrics): Lyrics {
+  if (lyrics.kind !== "synced") return lyrics;
+  return { kind: "synced", lines: lyrics.lines.map((line) => ({ ...line, text: maskProfanity(line.text) })) };
 }
