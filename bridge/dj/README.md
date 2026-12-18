@@ -452,6 +452,12 @@ give. Like the OSC listener it is on this Mac only. The first time,
 Chrome asks whether the app may reach other apps on this device: allow
 it, once. A bridge told another port needs `/wall/screen?port=<n>`.
 
+**Not Safari.** The page is https and the bridge is plain http on
+127.0.0.1, and Safari blocks that as mixed content where Chrome and
+Firefox allow loopback (WebKit bug 171934). Nothing the app or the
+bridge sends can change it, so in Safari the screen says to open it in
+Chrome rather than waiting for a bridge it can never reach.
+
 Everything it draws comes from djay's OSC, so **OSC must be on**. On
 top of what the bridge already reads, djay 6.0.2 was measured sending,
 about fifty times a second a deck:

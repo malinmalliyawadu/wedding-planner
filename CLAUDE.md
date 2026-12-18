@@ -1493,7 +1493,11 @@ and the `Galaxy`) because it is the same room at the same hour.
   carry that. So `bridge/dj/screen.mjs` serves
   `http://127.0.0.1:8787/decks`, server-sent events of `osc.mjs`'s
   `screen()` frame about 25 times a second, answering the app's own
-  origin only (Chrome asks once for Local Network Access). The page
+  origin only (Chrome asks once for Local Network Access). **Chrome,
+  not Safari**: WebKit does not treat `http://127.0.0.1` as trustworthy
+  (bug 171934), so it blocks the https page's stream as mixed content,
+  and the screen says so (`blocksLoopback`) instead of waiting for a
+  bridge it can never reach. The page
   runs each frame on by the deck's rate and tempo (`runOn`) and draws at
   its own frame rate. The app supplies only the words and the cover.
 - **`src/lib/dj-screen.ts` and `src/lib/lyrics.ts` are pure and

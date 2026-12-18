@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { Galaxy, type GalaxyDrive } from "@/app/(public)/_dance-floor/galaxy";
 import { MirrorBall } from "@/app/(public)/_dance-floor/mirror-ball";
 import {
   beatFlash,
+  blocksLoopback,
   levelFromDb,
   lyricView,
   onAirDeck,
@@ -453,10 +454,21 @@ function Status({
   song: ScreenSong | null;
   port: number;
 }) {
+  // Known only in the browser; the server's render says "waiting", which
+  // is also what the first moment in Safari looks like.
+  const blocked = useSyncExternalStore(
+    noSubscription,
+    () => blocksLoopback(navigator.userAgent),
+    () => false,
+  );
   let message: string | null = null;
   let loud = false;
   if (!bridge) {
-    message = `Waiting for the DJ bridge on this laptop (127.0.0.1:${port}).`;
+    // The stream is still opened in Safari, so a release that lets it
+    // through simply clears this.
+    message = blocked
+      ? "Safari will not let this page reach the DJ bridge on this laptop. Open the lyrics screen in Chrome."
+      : `Waiting for the DJ bridge on this laptop (127.0.0.1:${port}).`;
     loud = true;
   } else if (!djay) {
     message = song
@@ -469,6 +481,11 @@ function Status({
       {message}
     </p>
   );
+}
+
+/** The user agent never changes under a page, so there is nothing to listen to. */
+function noSubscription(): () => void {
+  return () => {};
 }
 
 /** A projector wants the page full screen, and the person setting it up wants to know how. */

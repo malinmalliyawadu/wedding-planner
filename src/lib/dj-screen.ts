@@ -197,3 +197,19 @@ export function phraseBegins(previous: number | null, bar: number | null): boole
   if (previous === null || bar === null || bar === previous) return false;
   return bar > previous && bar % PHRASE_BARS === 0;
 }
+
+/**
+ * Whether this browser refuses to let the page read the bridge at all.
+ *
+ * The page is served over https and the bridge is plain http on
+ * 127.0.0.1. Chrome and Firefox treat loopback as trustworthy, as the
+ * mixed-content spec asks; WebKit does not (bugs.webkit.org 171934, open
+ * for years), so Safari blocks the stream before it leaves the browser
+ * and nothing the app or the bridge sends can change that. Read off the
+ * user agent because the failure itself is just an `error` event, which
+ * a bridge that is not running raises too: WebKit, and not Chromium,
+ * whose agent string carries "AppleWebKit" as well.
+ */
+export function blocksLoopback(userAgent: string): boolean {
+  return /AppleWebKit\//.test(userAgent) && !/\b(Chrome|Chromium)\//.test(userAgent);
+}

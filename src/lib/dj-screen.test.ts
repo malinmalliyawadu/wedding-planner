@@ -4,6 +4,7 @@ import {
   LINGER_MS,
   PREVIEW_MS,
   beatFlash,
+  blocksLoopback,
   levelFromDb,
   lyricView,
   parseScreenFrame,
@@ -152,5 +153,34 @@ describe("the music into the stars", () => {
     // A jump back to a cue point is not the music arriving somewhere.
     expect(phraseBegins(40, 8)).toBe(false);
     expect(phraseBegins(null, 16)).toBe(false);
+  });
+});
+
+describe("blocksLoopback", () => {
+  it("is Safari, which will not let an https page read http://127.0.0.1", () => {
+    expect(
+      blocksLoopback(
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Safari/605.1.15",
+      ),
+    ).toBe(true);
+  });
+
+  it("is not Chrome or Edge, though their agents name AppleWebKit too", () => {
+    expect(
+      blocksLoopback(
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36",
+      ),
+    ).toBe(false);
+    expect(
+      blocksLoopback(
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36 Edg/146.0.0.0",
+      ),
+    ).toBe(false);
+  });
+
+  it("is not Firefox, which treats loopback as trustworthy", () => {
+    expect(blocksLoopback("Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:146.0) Gecko/20100101 Firefox/146.0")).toBe(
+      false,
+    );
   });
 });
