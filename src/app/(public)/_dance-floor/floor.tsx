@@ -60,7 +60,9 @@ function applyPatch(state: DanceFloorState, patch: Patch): DanceFloorState {
       return {
         ...state,
         upNext: state.upNext.map((song) =>
-          song.id === patch.id && song.stage === "waiting" ? withVote(song, patch.type, patch.on) : song,
+          song.id === patch.id && song.stage === "waiting"
+            ? withVote(song, patch.type, patch.on, state.skipVotesNeeded)
+            : song,
         ),
       };
     case "skip": {
@@ -114,7 +116,7 @@ function applyPatch(state: DanceFloorState, patch: Patch): DanceFloorState {
  * A song with your up or down vote cast or taken back. One choice with
  * three answers, as on the server: casting one takes back the other.
  */
-function withVote(song: FloorSong, direction: Direction, on: boolean): FloorSong {
+function withVote(song: FloorSong, direction: Direction, on: boolean, votesNeeded: number): FloorSong {
   const up = direction === "up" ? on : on ? false : song.votedUp;
   const down = direction === "down" ? on : on ? false : song.votedDown;
   const upVotes = Math.max(0, song.upVotes + Number(up) - Number(song.votedUp));
@@ -126,7 +128,7 @@ function withVote(song: FloorSong, direction: Direction, on: boolean): FloorSong
     upVotes,
     downVotes,
     // The server's rule (`leaving`), so saving a song shows at once.
-    leaving: song.stage === "waiting" && downVotes > 0 && upVotes <= downVotes,
+    leaving: song.stage === "waiting" && downVotes >= Math.max(1, votesNeeded) && downVotes > upVotes,
   };
 }
 
@@ -945,8 +947,9 @@ function HowItWorks({ floor }: { floor: DanceFloor }) {
         </li>
         <li>The more votes up, the sooner a song plays.</li>
         <li>
-          A song voted down to 0 comes off when the next song starts - until then, a vote up
-          keeps it.
+          {floor.skipVotesNeeded} {floor.skipVotesNeeded === 1 ? "vote" : "votes"} against, and more
+          against than for, takes a waiting song off when the next song starts - until then, votes
+          up can keep it.
         </li>
         <li>
           {floor.skipVotesNeeded} {floor.skipVotesNeeded === 1 ? "vote" : "votes"} to skip moves on

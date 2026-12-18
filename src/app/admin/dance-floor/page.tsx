@@ -97,8 +97,8 @@ export default async function DanceFloorAdminPage() {
     .sort((a, b) => (a.cuedAt?.getTime() ?? 0) - (b.cuedAt?.getTime() ?? 0) || a.id - b.id);
   const waiting = upcoming(items, votes);
   const skipOpen = canSkip(items);
-  // Voted down to 0: off the list when the next song starts.
-  const going = new Set(leaving(items, votes));
+  // Voted off: off the list when the next song starts.
+  const going = new Set(leaving(items, votes, floor.skipVotesNeeded));
 
   const bridge = bridgeHealth(floor);
   const now = new Date();

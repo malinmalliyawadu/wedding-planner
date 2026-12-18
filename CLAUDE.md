@@ -1241,7 +1241,7 @@ plays them on the DJ laptop. Three parts, and the split is the design:
 - **`src/lib/dj-queue.ts`** is the fifth pure, tested module and holds
   every rule: the order (`upcoming`: up votes less down votes, then
   first asked; asking counts as your vote), which waiting songs are
-  voted down to 0 and leave at the next song (`leaving`, `leavingAt`),
+  voted off and leave at the next song (`leaving`, `leavingAt`),
   whether skipping is open (`canSkip`), whether a request is allowed (`checkRequest`:
   one active copy of a song, matched by `songKey` as on the reply card;
   nothing skipped in the last 90 minutes, though a song that played to
@@ -1546,27 +1546,27 @@ Decisions worth knowing before changing any of it:
   speeches do not trip it.
 - The `dj_queue_items_active_song` partial unique index is the real lock
   on duplicates; `checkRequest` is what lets the page say why.
-- **Down votes sink a waiting song, and one voted to 0 leaves at the
+- **Down votes sink a waiting song, and one voted off leaves at the
   next song.** Each asker holds up, down or neither on a waiting song,
   and casting one takes back the other; the `dj_votes_*_direction`
   partial unique indexes are the lock, written as `kind <> 'skip'`
   because a value added to an enum cannot be used in the transaction
   that adds it, and the migrator runs every pending migration in one.
-  The list orders by up less down. A song with a vote against it and no
-  more up votes than down is *leaving* (`leaving`): a request starts on
-  its asker's own vote, so one vote against takes a lone request there.
-  It is not taken off then. It stays on the list, marked on both pages,
+  The list orders by up less down. A song is *leaving* (`leaving`) once
+  its down votes reach the skip threshold and outnumber its up votes -
+  the same crowd saying the same thing as a skip, a few minutes earlier,
+  and five who hate it do not take it off ten who want it. "Down to 0"
+  was tried and dropped: a request starts on its asker's own vote, so a
+  single thumb against took a lone request there. It is not taken off
+  then. It stays on the list, marked on both pages,
   and comes off when the next song starts (`leavingAt`, inside
   `recordOnAir`'s transaction), so whoever wants it has the length of a
   song to vote it back up - the couple asked for that chance to save
   it. It is not cued meanwhile (`nextToCue`), since a song djay holds is
-  out of the votes' reach. A reply-card or couple-added song starts with
-  no votes and sits at 0 without being leaving: it takes a vote against.
-  It ends `skipped` with no `startedAt` (`transition`, `voted_down`), so
+  out of the votes' reach. It ends `skipped` with no `startedAt` (`transition`, `voted_down`), so
   it is held off the menu for the skip gap and the planner's history
-  can call it "voted off the list". This replaced coming off at once
-  when down votes reached the skip threshold and outnumbered the up
-  votes; the threshold is now for skips alone. Sinking alone is not
+  can call it "voted off the list". Coming off at once on the threshold
+  was the rule before, and gave its fans no chance. Sinking alone is not
   enough: djay is handed the top of the list one song at a time, so a
   sunk song still plays once everything above it has.
 - **Album covers are found by the server, never sent by a guest.** A

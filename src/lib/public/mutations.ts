@@ -15,6 +15,7 @@ import {
   askerColumns,
   canSkip,
   checkRequest,
+  DEFAULT_SKIP_VOTES_NEEDED,
   doorOf,
   floorIsOpen,
   isAsker,
@@ -270,9 +271,9 @@ export type VoteOutcome = "counted" | "leaving" | "stale" | "not_yet";
  * back the other; the `_direction` indexes on `dj_votes` refuse a row
  * that would leave both. The song's row is locked for the length of the
  * vote, so two guests voting at once are counted one after the other and
- * each is told truly whether its vote left the song at 0.
+ * each is told truly whether its vote sent the song off.
  *
- * Nothing comes off the list here. A song voted to 0 is taken off when
+ * Nothing comes off the list here. A song voted off is taken off when
  * the next song starts (`leavingAt`, in the planner's `recordOnAir`), so
  * whoever wants it has until then to vote it back up.
  */
@@ -325,7 +326,8 @@ export async function voteOnDanceSong(
     }
     if (kind === "skip") return "counted";
 
-    // Taking back an up vote can leave a song at 0 as surely as a down vote.
+    // Taking back an up vote can tip a song off as surely as a down vote.
+    const [floor] = await tx.select({ skipVotesNeeded: djFloor.skipVotesNeeded }).from(djFloor).limit(1);
     const votes = await tx
       .select({
         itemId: djVotes.itemId,
@@ -335,7 +337,8 @@ export async function voteOnDanceSong(
       })
       .from(djVotes)
       .where(eq(djVotes.itemId, itemId));
-    return leaving([item], votes).length > 0 ? "leaving" : "counted";
+    const needed = floor?.skipVotesNeeded ?? DEFAULT_SKIP_VOTES_NEEDED;
+    return leaving([item], votes, needed).length > 0 ? "leaving" : "counted";
   });
 }
 

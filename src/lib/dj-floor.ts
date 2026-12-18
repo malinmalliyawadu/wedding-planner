@@ -177,7 +177,7 @@ export async function applyEvent(
  * Record what is on air now. Ends what was playing, starts the request
  * that has come on, or adds the DJ's own choice to the list so that the
  * floor can vote to skip that too. A new song starting is also when the
- * songs voted down to 0 come off the list (`leavingAt`): their fans had
+ * songs the floor voted off come off the list (`leavingAt`): their fans had
  * the length of the last song to save them.
  */
 export async function recordOnAir(seen: OnAir | null): Promise<void> {
@@ -189,7 +189,7 @@ export async function recordOnAir(seen: OnAir | null): Promise<void> {
       .map((item) => item.id),
   );
   const plan = planOnAir(items, seen, votedOff);
-  const gone = leavingAt(plan, items, votes);
+  const gone = leavingAt(plan, items, votes, floor.skipVotesNeeded);
   const now = new Date();
 
   const created = await db.transaction(async (tx) => {
@@ -424,12 +424,12 @@ export async function bridgeInstructions(): Promise<BridgeInstructions> {
   }
 
   const floor = await getFloor();
-  if (needsFallback(items, votes) && (await addFallback(now))) {
+  if (needsFallback(items, votes, floor.skipVotesNeeded) && (await addFallback(now))) {
     ({ items, votes } = await loadQueue(now));
   }
   const skipVotes = tally(votes, "skip");
   const playing = items.find((item) => item.status === "playing") ?? null;
-  const next = nextToCue(items, votes);
+  const next = nextToCue(items, votes, floor.skipVotesNeeded);
   const after = next ? cueAfter(items) : null;
 
   return {
