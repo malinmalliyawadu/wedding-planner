@@ -27,6 +27,8 @@ import { MirrorBall } from "./mirror-ball";
 
 const DEBOUNCE_MS = 250;
 const MIN_QUERY = 2;
+/** How long the results must sit still before a swipe through them counts as over. */
+const REST_MS = 150;
 
 /**
  * What the catalogue said, and to which query. Keeping the query with the
@@ -142,6 +144,8 @@ export function SearchSheet({
   const listRef = useRef<HTMLDivElement>(null);
   /** A finger is on the results, so a scroll there is the guest's own. */
   const dragging = useRef(false);
+  /** The guest has scrolled the results since the list last came to rest. */
+  const moved = useRef(false);
   const settle = useRef(0);
   useEffect(() => () => clearTimeout(settle.current), []);
   const trimmed = query.trim();
@@ -205,23 +209,70 @@ export function SearchSheet({
     };
   }, [sheetRef]);
 
-  // Only the results move. A drag anywhere else on the sheet - the search
-  // bar, the empty state, a list too short to scroll - is handed by iOS to
-  // the page behind, `overflow: hidden` or not, and with the keyboard up
-  // it pans the whole visual viewport: the sheet slid about under the
-  // finger, a frame behind it. Overscroll at the list's own ends is kept
-  // in by `overscroll-contain`.
+  // Only the results move. With the keyboard up, iOS lets the document
+  // scroll by about the keyboard's height whatever the page's own height,
+  // pinned body or `overflow: hidden`, and a drag the list does not take
+  // goes there and pans the visual viewport: the sheet slid about under
+  // the finger, a frame behind it. That is a drag anywhere but the list -
+  // the search bar, the empty state, the strip above the sheet - or on a
+  // list too short to scroll. Overscroll at the list's own ends is kept in
+  // by `overscroll-contain`, and is left to it: judging a drag by the way
+  // it is going refuses the few pixels of wobble a thumb starts with, and
+  // a refused start is a scroll that never happens. Listened for on the
+  // whole document rather than the sheet, because a touch anywhere can
+  // start that pan.
+  //
+  // Some gestures still get through - iOS hands a drag to the document
+  // before any touchmove can be refused, now and then, after a pull at the
+  // top of the list - and a panned document is a trap: the sheet follows
+  // it up and shortens, and iOS keeps giving the next drags to the
+  // document rather than the list, so the list will not scroll at all. So
+  // once every finger is off the glass and nothing has moved for a moment,
+  // a document found panned is put back. Never during a gesture, or on
+  // every scroll event, where putting it back fights iOS for the same
+  // pixels and the sheet shudders.
   useEffect(() => {
     const sheet = sheetRef.current;
     if (!sheet) return;
     const hold = (event: TouchEvent) => {
+      if (!sheet.open || !event.cancelable) return;
       const list = listRef.current;
       const inList = list && event.target instanceof Node && list.contains(event.target);
       const scrolls = list && (list.scrollHeight > list.clientHeight || list.scrollTop > 0);
       if (!inList || !scrolls) event.preventDefault();
     };
-    sheet.addEventListener("touchmove", hold, { passive: false });
-    return () => sheet.removeEventListener("touchmove", hold);
+    const viewport = window.visualViewport;
+    let fingers = 0;
+    let timer = 0;
+    const settleSoon = () => {
+      clearTimeout(timer);
+      if (fingers > 0) return;
+      timer = window.setTimeout(() => {
+        const panned = window.scrollY !== 0 || (viewport?.offsetTop ?? 0) !== 0;
+        if (sheet.open && fingers === 0 && panned) window.scrollTo({ top: 0, behavior: "instant" });
+      }, REST_MS);
+    };
+    const touches = (event: TouchEvent) => {
+      fingers = event.touches.length;
+      settleSoon();
+    };
+    const options = { passive: true, capture: true } as const;
+    document.addEventListener("touchmove", hold, { passive: false, capture: true });
+    for (const type of ["touchstart", "touchend", "touchcancel"] as const) {
+      document.addEventListener(type, touches, options);
+    }
+    // The keyboard coming and going pans it too, with no finger down.
+    window.addEventListener("scroll", settleSoon, { passive: true });
+    viewport?.addEventListener("scroll", settleSoon);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("touchmove", hold, { capture: true });
+      for (const type of ["touchstart", "touchend", "touchcancel"] as const) {
+        document.removeEventListener(type, touches, { capture: true });
+      }
+      window.removeEventListener("scroll", settleSoon);
+      viewport?.removeEventListener("scroll", settleSoon);
+    };
   }, [sheetRef]);
 
   // Start clean every time it is opened.
@@ -232,10 +283,26 @@ export function SearchSheet({
       setQuery("");
       setAnswer(null);
       setOffered(null);
+      moved.current = false;
     };
     sheet.addEventListener("close", reset);
     return () => sheet.removeEventListener("close", reset);
   }, [sheetRef]);
+
+  /**
+   * Once nothing has moved the list for a moment and no finger is on it:
+   * put the keyboard away if the guest swiped, and pull back a list left
+   * past its end. A finger resting on the list is not rest.
+   */
+  function restSoon(list: HTMLElement) {
+    clearTimeout(settle.current);
+    settle.current = window.setTimeout(() => {
+      if (dragging.current) return;
+      if (moved.current && document.activeElement === inputRef.current) inputRef.current?.blur();
+      moved.current = false;
+      clampScroll(list);
+    }, REST_MS);
+  }
 
   const searching = trimmed.length >= MIN_QUERY;
   const settled = searching && answer?.query === trimmed;
@@ -285,7 +352,12 @@ export function SearchSheet({
               enterKeyHint="search"
               maxLength={MAX_SONG_TEXT}
               value={query}
-              onFocus={() => setOffered((now) => now ?? suggestions)}
+              onFocus={() => {
+                setOffered((now) => now ?? suggestions);
+                // Back to typing: a swipe just before is no reason to drop
+                // the keyboard the guest has asked for again.
+                moved.current = false;
+              }}
               onChange={(event) => {
                 setQuery(event.target.value);
                 // A new search starts from nothing, not dimmed under the last one.
@@ -330,24 +402,29 @@ export function SearchSheet({
         <div
           ref={listRef}
           // A swipe through the results puts the keyboard away, as every
-          // music app does, so the whole list can be seen. Only once the
-          // list actually scrolls: any touchmove at all included the
-          // finger's wobble during a tap, and the keyboard dropping
-          // mid-tap moved the rows out from under it.
+          // music app does, so the whole list can be seen - but only once
+          // the swipe is over and the list has come to rest. Putting it
+          // away mid-drag, as this once did on the first scroll event,
+          // made iOS give up the drag as the keyboard went: on a phone the
+          // list stopped following the finger and the sheet slid with the
+          // viewport instead. Only a swipe the guest made counts: a tap's
+          // wobble does not scroll the list, and the keyboard dropping
+          // mid-tap would move the rows out from under it.
           onTouchStart={() => {
             dragging.current = true;
+            clearTimeout(settle.current);
           }}
-          onTouchEnd={() => {
+          onTouchEnd={(event) => {
             dragging.current = false;
+            restSoon(event.currentTarget);
           }}
-          onTouchCancel={() => {
+          onTouchCancel={(event) => {
             dragging.current = false;
+            restSoon(event.currentTarget);
           }}
           onScroll={(event) => {
-            if (dragging.current && document.activeElement === inputRef.current) inputRef.current?.blur();
-            const list = event.currentTarget;
-            clearTimeout(settle.current);
-            settle.current = window.setTimeout(() => clampScroll(list), 150);
+            if (dragging.current) moved.current = true;
+            restSoon(event.currentTarget);
           }}
           className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[calc(max(var(--sheet-hidden,0px),env(safe-area-inset-bottom))+1.5rem)]"
         >
