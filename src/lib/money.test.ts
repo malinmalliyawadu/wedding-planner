@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   centsToInput,
   formatCents,
+  formatCentsTidy,
   formatCentsWhole,
   parseDollarsToCents,
 } from "./money";
@@ -68,5 +69,15 @@ describe("parseDollarsToCents", () => {
     expect(parseDollarsToCents("1.234")).toBeNull();
     expect(parseDollarsToCents("1.2.3")).toBeNull();
     expect(parseDollarsToCents("1e5")).toBeNull();
+  });
+});
+
+describe("formatCentsTidy", () => {
+  it("drops the cents when there are none", () => {
+    expect(formatCentsTidy(16500)).toBe("$165");
+  });
+  it("keeps them when there are", () => {
+    expect(formatCentsTidy(8250)).toBe("$82.50");
+    expect(formatCentsTidy(5)).toBe("$0.05");
   });
 });

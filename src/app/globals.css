@@ -1912,18 +1912,20 @@ main[data-envelope="pending"] .rise-now {
 
 /*
  * The programme: the day as a brass spine with a seed at each moment.
- * The spine is a hairline drawn once down the list; each seed is a
- * ring of paper around a brass dot, so the line appears to pass behind
- * it rather than through it.
+ * The spine is drawn a segment per moment, from its seed to the next
+ * one's, so it starts and ends on a seed: drawn once down the whole
+ * list it ran on past the last seed, alongside the last moment's note.
+ * Each seed is a ring of paper around a brass dot, so the line appears
+ * to pass behind it rather than through it.
  */
 .programme {
   position: relative;
 }
-.programme::before {
+.programme > li:not(:last-child)::before {
   content: "";
   position: absolute;
-  top: 0.9rem;
-  bottom: 0.9rem;
+  top: 0.95rem;
+  bottom: -0.95rem;
   left: calc(var(--spine-x) - 0.5px);
   width: 1px;
   background: var(--color-hairline-strong);

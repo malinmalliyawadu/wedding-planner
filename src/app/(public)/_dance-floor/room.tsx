@@ -29,7 +29,9 @@ export function Room() {
         starColors={STARS}
         density={1}
         glowIntensity={0.3}
-        flareIntensity={1}
+        // Low: a flare is a star with spikes, and a bright one behind a
+        // title reads as a smudge on the type.
+        flareIntensity={0.4}
         starSpeed={0.5}
         mouseInteraction={false}
         mouseRepulsion={false}

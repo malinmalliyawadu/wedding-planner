@@ -175,22 +175,28 @@ export function Ribbon({
           data-fade-start={fade.start ? "" : undefined}
           data-fade-end={fade.end ? "" : undefined}
         >
-          {links.map((link) => (
-            <a
-              key={link.id}
-              href={`#${link.id}`}
-              className="ribbon-link"
-              aria-current={current === link.id ? "true" : undefined}
-            >
-              {link.label}
-            </a>
-          ))}
+          {links.map((link) => {
+            // The section the CTA points at is not listed twice: where
+            // the CTA shows, it stands in for the link.
+            const isCta = cta?.href === `#${link.id}`;
+            return (
+              <a
+                key={link.id}
+                href={`#${link.id}`}
+                className={`ribbon-link ${isCta ? (cta?.onPhone ? "hidden" : "sm:hidden") : ""}`}
+                aria-current={current === link.id ? "true" : undefined}
+              >
+                {link.label}
+              </a>
+            );
+          })}
         </div>
 
         {cta && (
           <Link
             href={cta.href}
-            className={`min-h-9 shrink-0 items-center rounded-full border border-brass/50 px-3 text-[0.6875rem] font-semibold tracking-caps text-brass uppercase transition-colors hover:border-brass hover:bg-brass-tint sm:inline-flex sm:px-4 ${
+            aria-current={cta.href === `#${current}` ? "true" : undefined}
+            className={`min-h-9 shrink-0 items-center rounded-full border border-brass/50 px-3 text-[0.6875rem] font-semibold tracking-caps text-brass uppercase transition-colors hover:border-brass hover:bg-brass-tint aria-[current=true]:border-brass aria-[current=true]:bg-brass-tint sm:inline-flex sm:px-4 ${
               cta.onPhone ? "inline-flex" : "hidden"
             }`}
           >

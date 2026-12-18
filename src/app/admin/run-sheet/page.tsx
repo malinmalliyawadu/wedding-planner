@@ -52,7 +52,7 @@ export default async function RunSheetPage() {
             ? formatDateShort(settings.weddingDate)
             : "the day"}
           . Everyone&rsquo;s PDF is this same sheet, filtered to the moments
-          that concern them — change it once and every sheet follows.
+          that concern them - change it once and every sheet follows.
         </p>
         {span && (
           <p className="mt-2 text-xs text-ink-faint">
@@ -131,7 +131,7 @@ export default async function RunSheetPage() {
             <div className="min-w-0 flex-1">
               <p className="text-sm font-medium">Everyone</p>
               <p className="text-xs text-ink-faint">
-                The master copy — the whole day, including anything nobody
+                The master copy - the whole day, including anything nobody
                 else is told about
               </p>
             </div>
@@ -199,7 +199,7 @@ export default async function RunSheetPage() {
       {ordered.length === 0 ? (
         <EmptyState
           title="The day is empty"
-          hint="Add the moments that make up the day — the ceremony, the photos, when the caterer needs the kitchen."
+          hint="Add the moments that make up the day - the ceremony, the photos, when the caterer needs the kitchen."
           action={addItem}
         />
       ) : (

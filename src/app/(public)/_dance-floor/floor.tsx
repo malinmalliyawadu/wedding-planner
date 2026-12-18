@@ -508,6 +508,9 @@ function SkipVote({
       >
         {voted ? <Check size={18} strokeWidth={2.25} aria-hidden /> : <SkipForward size={18} strokeWidth={2} aria-hidden />}
         {voted ? "You voted to skip" : "Vote to skip"}
+        {/* Tapping again takes it back; say so, or a pressed button
+            reads as a vote spent. */}
+        {voted && <span className="font-normal text-(--moon-soft)">· Undo</span>}
       </button>
       <div className="flex items-center gap-3 text-[0.8125rem] text-(--moon-faint)">
         <Meter value={shown} max={needed} />
@@ -537,7 +540,7 @@ function Meter({ value, max }: { value: number; max: number }) {
     );
   }
   return (
-    <span className="h-1.5 w-28 overflow-hidden rounded-full bg-white/15" aria-hidden>
+    <span className="h-1.5 w-28 overflow-hidden rounded-full bg-white/30" aria-hidden>
       <span
         className="block h-full origin-left rounded-full bg-(--rose) transition-transform duration-300"
         style={{ transform: `scaleX(${max === 0 ? 0 : value / max})` }}
@@ -546,14 +549,14 @@ function Meter({ value, max }: { value: number; max: number }) {
   );
 }
 
+/** How long the list holds still after a vote, so the next tap lands where the thumb aimed. */
+const HOLD_MS = 1500;
+
 /**
  * The list, in the order it will play. When the room's votes reorder it,
  * the rows glide to their new places rather than jumping, which is most
  * of what makes the page feel live.
  */
-/** How long the list holds still after a vote, so the next tap lands where the thumb aimed. */
-const HOLD_MS = 1500;
-
 function UpNext({
   songs: live,
   flashKey,
@@ -869,7 +872,7 @@ function Cover({ url }: { url: string | null }) {
 
 function HowItWorks({ floor }: { floor: DanceFloor }) {
   return (
-    <details className="group mt-10 rounded-2xl border border-(--line) bg-white/[0.03]">
+    <details className="group mt-10 rounded-2xl border border-(--line) bg-(--night-raised)">
       <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 text-[0.9375rem] font-semibold [&::-webkit-details-marker]:hidden">
         How requests work
         <ChevronDown size={18} aria-hidden className="text-(--moon-faint) transition-transform duration-200 group-open:rotate-180" />
@@ -907,8 +910,10 @@ function RequestBar({ floor, toast, onOpen }: { floor: DanceFloor; toast: ToastS
     </span>
   );
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 bg-linear-to-t from-(--edge) from-45% to-transparent px-4 pt-12 pb-[calc(env(safe-area-inset-bottom)+0.875rem)]">
-      <div className="pointer-events-auto mx-auto max-w-[28rem]">
+    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 bg-linear-to-t from-(--edge) from-45% to-transparent px-5 pt-12 pb-[calc(env(safe-area-inset-bottom)+0.875rem)]">
+      {/* The list's own width - 30rem less its 1.25rem gutters - so the
+          bar's edges line up with the rows above it. */}
+      <div className="pointer-events-auto mx-auto max-w-[27.5rem]">
         {full ? (
           <div className="rounded-2xl border border-(--line-strong) bg-(--night-raised) px-4 py-3.5 text-center text-[0.9375rem] leading-snug">
             <p>You can have {floor.maxWaiting} songs waiting at a time.</p>

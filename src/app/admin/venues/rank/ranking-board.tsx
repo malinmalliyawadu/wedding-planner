@@ -777,7 +777,7 @@ function RankRow({
       }`}
     >
       <td className="figures px-4 py-3 text-right align-top text-ink-faint">
-        {entry.rank ?? "—"}
+        {entry.rank ?? "–"}
       </td>
 
       <td className="px-4 py-3 align-top">
@@ -820,7 +820,7 @@ function RankRow({
 
       <td className="px-3 py-3 align-top">
         {entry.uncompared ? (
-          <span className="text-xs text-ink-faint">—</span>
+          <span className="text-xs text-ink-faint">–</span>
         ) : (
           <div className="flex items-center gap-2">
             {/* Position against the same track for every row is the
@@ -841,7 +841,7 @@ function RankRow({
 
       <td className="figures px-3 py-3 text-right align-top text-xs whitespace-nowrap text-ink-soft">
         {entry.uncompared ? (
-          <span className="text-ink-faint">—</span>
+          <span className="text-ink-faint">–</span>
         ) : (
           `${entry.wins}−${entry.losses}${entry.ties > 0 ? `−${entry.ties}` : ""}`
         )}
@@ -849,7 +849,7 @@ function RankRow({
 
       <td className="px-4 py-3 text-right align-top">
         {evaluation === undefined ? (
-          <span className="text-xs text-ink-faint">—</span>
+          <span className="text-xs text-ink-faint">–</span>
         ) : (
           <>
             {evaluation.cost.hireUnknown && (

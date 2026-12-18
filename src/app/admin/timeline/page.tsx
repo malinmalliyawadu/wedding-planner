@@ -5,7 +5,7 @@ import { db } from "@/db";
 import { tasks } from "@/db/schema";
 import { DeleteButton } from "@/components/delete-button";
 import { Button, Chip, EmptyState, PageHeader } from "@/components/ui";
-import { formatDateShort, todayNZ } from "@/lib/dates";
+import { formatDateLong, formatDateShort, todayNZ } from "@/lib/dates";
 import { daysBetween } from "@/lib/iso-date";
 import { getSettings } from "@/lib/queries";
 import { BUCKET_LABELS, bucketTasks } from "@/lib/timeline";
@@ -72,8 +72,8 @@ export default async function TimelinePage() {
       >
         <p className="mt-3 max-w-[70ch] text-sm text-ink-soft">
           Everything counted backwards from{" "}
-          {formatDateShort(settings.weddingDate)}. Lead times are the usual
-          conventions, not rules — move anything that does not suit you.
+          {formatDateLong(settings.weddingDate)}. Lead times are the usual
+          conventions, not rules - move anything that does not suit you.
         </p>
         <div className="mt-4 flex flex-wrap items-center gap-4">
           <GenerateButton hasTasks={taskRows.length > 0} />
@@ -97,14 +97,13 @@ export default async function TimelinePage() {
                 ? "One date is a placeholder"
                 : `${unconfirmed.length} dates are placeholders`}
             </p>
-            <ul className="mt-1.5 space-y-1 text-ink-soft">
-              {unconfirmed.map((task) => (
-                <li key={task.id}>
-                  <span className="font-medium text-ink">{task.title}</span>
-                  {task.notes && <> — {task.notes}</>}
-                </li>
-              ))}
-            </ul>
+            {/* Titles only: each task's note, saying what to look up, is
+                on its own row below, and printing it here as well showed
+                the same paragraph twice. */}
+            <p className="mt-1 text-ink-soft">
+              {unconfirmed.map((task) => task.title).join(", ")}. The note on
+              each says what to check before you rely on the date.
+            </p>
           </div>
         </div>
       )}

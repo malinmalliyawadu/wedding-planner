@@ -8,7 +8,7 @@ import { Slider } from "@/components/slider";
 import { Chip } from "@/components/ui";
 import { useUrlCounts } from "@/components/use-url-counts";
 import { formatDateShort } from "@/lib/dates";
-import { formatCents, formatCentsWhole } from "@/lib/money";
+import { formatCentsTidy, formatCentsWhole } from "@/lib/money";
 import { formatTime } from "@/lib/run-sheet";
 import {
   evaluateVenues,
@@ -111,7 +111,7 @@ export function VenueComparison({
               {cheapest ? `Cheapest that works: ${cheapest.venue.name}` : "Nothing bookable yet"}
             </p>
             <p className="figures mt-1 text-5xl leading-none tabular-nums">
-              {cheapest ? formatCentsWhole(cheapest.cost.totalCents) : "—"}
+              {cheapest ? formatCentsWhole(cheapest.cost.totalCents) : "–"}
             </p>
             {cheapest?.cost.cateringAssumed && (
               // The headline is the number that gets quoted at each other
@@ -127,7 +127,7 @@ export function VenueComparison({
               <dt className="eyebrow mt-0.5 text-ink-faint">Cheapest to dearest</dt>
               <dd className="figures text-lg">
                 {comparison.spreadCents === 0
-                  ? "—"
+                  ? "–"
                   : formatCentsWhole(comparison.spreadCents)}
               </dd>
             </div>
@@ -193,7 +193,7 @@ export function VenueComparison({
               : `${assumedCount} of these quote no per-head rate, so their totals price`}{" "}
             an outside caterer at{" "}
             <span className="figures text-ink">
-              {formatCents(catering.perHeadCents)}
+              {formatCentsTidy(catering.perHeadCents)}
             </span>{" "}
             a head
             {catering.perChildCents !== null && (
@@ -201,7 +201,7 @@ export function VenueComparison({
                 {" "}
                 and{" "}
                 <span className="figures text-ink">
-                  {formatCents(catering.perChildCents)}
+                  {formatCentsTidy(catering.perChildCents)}
                 </span>{" "}
                 a child
               </>
@@ -446,7 +446,7 @@ function RankCell({ rank }: { rank: RankInfo | undefined }) {
           className="text-xs text-ink-faint"
           title="Not compared with anything yet, so it has no ranking - not a poor one"
         >
-          —
+          –
         </span>
       </td>
     );
@@ -622,7 +622,7 @@ function VenueRow({
           {isCheapest ? (
             <Chip tone="fern">Cheapest</Chip>
           ) : evaluation.deltaFromCheapestCents === 0 ? (
-            <span className="text-xs text-ink-faint">—</span>
+            <span className="text-xs text-ink-faint">–</span>
           ) : (
             <span
               className={`figures text-xs ${

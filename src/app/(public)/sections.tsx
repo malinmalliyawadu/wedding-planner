@@ -262,7 +262,7 @@ export function Section({
       )}
       <Rise as="header" className="text-center">
         <p className="eyebrow text-brass">{eyebrow}</p>
-        <h2 className="mt-3 font-display text-[clamp(1.85rem,6.5vw,2.75rem)] leading-tight text-ink">
+        <h2 className="mt-3 font-display text-[clamp(1.85rem,6.5vw,2.75rem)] leading-tight text-balance text-ink">
           {title}
         </h2>
         <Ornament motif={motif} className="mt-5" />

@@ -476,4 +476,11 @@
     animation: none !important;
     transition: none !important;
   }
+  /* Still, the three bars would stand at one height and read as pause. */
+  .dance-eq span:nth-child(1) {
+    transform: scaleY(0.55);
+  }
+  .dance-eq span:nth-child(3) {
+    transform: scaleY(0.75);
+  }
 }

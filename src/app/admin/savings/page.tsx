@@ -5,7 +5,7 @@ import { db } from "@/db";
 import { budgetItems, contributions, payments } from "@/db/schema";
 import { DeleteButton } from "@/components/delete-button";
 import { Button, EmptyState, PageHeader } from "@/components/ui";
-import { formatDateShort, todayNZ } from "@/lib/dates";
+import { formatDateLong, formatDateShort, todayNZ } from "@/lib/dates";
 import { formatCentsWhole } from "@/lib/money";
 import { getSettings } from "@/lib/queries";
 import { MoneyGap, OverdueAlert } from "../money-gap";
@@ -79,7 +79,7 @@ export default async function SavingsPage() {
       <PageHeader eyebrow="Getting there" title="Savings">
         <p className="mt-3 max-w-[70ch] text-sm text-ink-soft">
           Money in against money out, projected from today to{" "}
-          {formatDateShort(settings.weddingDate)}. What matters is not the
+          {formatDateLong(settings.weddingDate)}. What matters is not the
           total saved but whether the balance holds up on every day a payment
           falls due.
         </p>

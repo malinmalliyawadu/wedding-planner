@@ -5,7 +5,7 @@ import { Pencil, Plus } from "lucide-react";
 import { ActionForm } from "@/components/action-form";
 import { DeleteButton } from "@/components/delete-button";
 import { Dialog } from "@/components/dialog";
-import { Field, IconButton, inputClass } from "@/components/ui";
+import { Field, IconButton, MoneyInput, inputClass } from "@/components/ui";
 import type { BudgetItem, BudgetOption } from "@/lib/budget";
 import { centsToInput, formatCentsWhole } from "@/lib/money";
 import {
@@ -70,27 +70,21 @@ export function BudgetItemDialog({
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <Field label="Fixed cost" hint="Whatever the numbers">
-              <input
+              <MoneyInput
                 name="fixedCost"
-                inputMode="decimal"
                 defaultValue={centsToInput(item?.fixedCostCents ?? 0)}
-                className={inputClass}
               />
             </Field>
             <Field label="Per adult">
-              <input
+              <MoneyInput
                 name="perHeadCost"
-                inputMode="decimal"
                 defaultValue={centsToInput(item?.perHeadCostCents ?? 0)}
-                className={inputClass}
               />
             </Field>
             <Field label="Per child" hint="Blank = adult rate">
-              <input
+              <MoneyInput
                 name="perChildCost"
-                inputMode="decimal"
                 defaultValue={centsToInput(item?.perChildCostCents ?? null)}
-                className={inputClass}
               />
             </Field>
           </div>
@@ -320,27 +314,21 @@ function TierForm({
       </Field>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <Field label="Fixed">
-          <input
+          <MoneyInput
             name="fixedCost"
-            inputMode="decimal"
             defaultValue={centsToInput(option?.fixedCostCents ?? 0)}
-            className={inputClass}
           />
         </Field>
         <Field label="Per adult">
-          <input
+          <MoneyInput
             name="perHeadCost"
-            inputMode="decimal"
             defaultValue={centsToInput(option?.perHeadCostCents ?? 0)}
-            className={inputClass}
           />
         </Field>
         <Field label="Per child">
-          <input
+          <MoneyInput
             name="perChildCost"
-            inputMode="decimal"
             defaultValue={centsToInput(option?.perChildCostCents ?? null)}
-            className={inputClass}
           />
         </Field>
       </div>

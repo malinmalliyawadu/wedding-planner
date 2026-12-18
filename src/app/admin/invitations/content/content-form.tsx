@@ -71,10 +71,12 @@ export function ContentForm({ values }: { values: SiteContentValues }) {
             />
           </Field>
           <Field label="What to wear">
-            <input
+            {/* A line or two: "Cocktail - bring a layer, it is the coast". */}
+            <textarea
               name="dressCode"
               defaultValue={values.dressCode ?? ""}
-              className={inputClass}
+              rows={2}
+              className={`${inputClass} resize-none`}
               placeholder="Cocktail"
             />
           </Field>

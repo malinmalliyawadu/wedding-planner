@@ -170,7 +170,9 @@ export default async function InvitationPage({
           <FloralCorner at="bottom-left" className="w-[64%] max-w-[27rem]" />
           <FloralCorner at="bottom-right" className="w-[38%] max-w-[16rem]" />
           <div
-            className="pointer-events-none absolute inset-x-0 bottom-0 -z-10 h-[24%] bg-gradient-to-b from-transparent to-paper"
+            // Capped: as a quarter of a tall header it reached up over
+            // both corners and bleached the watercolour.
+            className="pointer-events-none absolute inset-x-0 bottom-0 -z-10 h-[min(24%,5rem)] bg-gradient-to-b from-transparent to-paper"
             aria-hidden
           />
 
@@ -263,12 +265,24 @@ export default async function InvitationPage({
             </div>
 
             <div className="rise-now mt-9 flex flex-wrap items-center justify-center gap-3 [--rise-delay:880ms]">
-              <a
-                href="#rsvp"
-                className="inline-flex min-h-12 items-center justify-center rounded-full bg-ink px-8 text-[0.8125rem] font-semibold tracking-caps text-paper uppercase transition-colors hover:bg-spine-raised"
-              >
-                Reply to your invitation
-              </a>
+              {/* The one solid button on the page until the reply card's
+                  own: replying is the thing this card asks for. Once it
+                  is done, it steps back to an outline like the rest. */}
+              {invitation.respondedAt ? (
+                <a
+                  href="#rsvp"
+                  className="inline-flex min-h-12 items-center justify-center rounded-full border border-hairline-strong px-6 text-[0.8125rem] font-semibold tracking-caps text-ink uppercase transition-colors hover:border-ink-faint hover:bg-card"
+                >
+                  See your reply
+                </a>
+              ) : (
+                <a
+                  href="#rsvp"
+                  className="inline-flex min-h-12 items-center justify-center rounded-full bg-ink px-8 text-[0.8125rem] font-semibold tracking-caps text-paper uppercase transition-colors hover:bg-spine-raised"
+                >
+                  Reply to your invitation
+                </a>
+              )}
               {site.weddingDate && (
                 <a
                   href={`/i/${token}/wedding.ics`}
@@ -580,7 +594,7 @@ export default async function InvitationPage({
             <Rise className="text-center">
               <Link
                 href={`/i/${token}/dance-floor`}
-                className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-ink px-8 text-[0.8125rem] font-semibold tracking-caps text-paper uppercase transition-colors hover:bg-spine-raised"
+                className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-hairline-strong px-8 text-[0.8125rem] font-semibold tracking-caps text-ink uppercase transition-colors hover:border-ink-faint hover:bg-card"
               >
                 <Music className="size-4" aria-hidden />
                 Request a song
@@ -654,7 +668,7 @@ export default async function InvitationPage({
               {(gallery.length > 0 || albumOpen) && (
                 <Link
                   href={`/i/${token}/photos`}
-                  className="mt-5 inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-ink px-8 text-[0.8125rem] font-semibold tracking-caps text-paper uppercase transition-colors hover:bg-spine-raised"
+                  className="mt-5 inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-hairline-strong px-8 text-[0.8125rem] font-semibold tracking-caps text-ink uppercase transition-colors hover:border-ink-faint hover:bg-card"
                 >
                   <Camera className="size-4" aria-hidden />
                   {gallery.length > 0 ? "Open the album" : "Add the first photograph"}

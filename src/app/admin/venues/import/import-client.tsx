@@ -242,7 +242,7 @@ export function ImportClient() {
                     </td>
                     <td className="px-4 py-2 align-top">
                       <span className="font-medium">
-                        {row.values.name === "" ? "—" : row.values.name}
+                        {row.values.name === "" ? "–" : row.values.name}
                       </span>
                       {row.values.locality !== null && (
                         <span className="mt-0.5 block text-xs text-ink-faint">

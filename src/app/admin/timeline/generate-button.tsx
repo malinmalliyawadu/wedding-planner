@@ -39,7 +39,7 @@ export function GenerateButton({ hasTasks }: { hasTasks: boolean }) {
       {result && !pending && (
         <span aria-live="polite" className="text-xs text-ink-soft">
           {result.added === 0 ? (
-            <>Nothing to add — every task in the plan is already here.</>
+            <>Nothing to add - every task in the plan is already here.</>
           ) : (
             <>
               Added <span className="figures">{result.added}</span> task

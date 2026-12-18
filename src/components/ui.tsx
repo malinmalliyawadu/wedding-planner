@@ -171,6 +171,22 @@ export const inputBaseClass =
 export const inputClass = `w-full ${inputBaseClass}`;
 
 /**
+ * A dollar amount. The "$" sits inside the field, so it is plain what
+ * the box wants - "165" and not "165.00 per head" - without becoming
+ * part of what is typed; `parseDollarsToCents` accepts a typed "$" too.
+ */
+export function MoneyInput({ className = "", ...props }: ComponentPropsWithoutRef<"input">) {
+  return (
+    <span className="relative block">
+      <span aria-hidden className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-sm text-ink-faint">
+        $
+      </span>
+      <input inputMode="decimal" autoComplete="off" {...props} className={`${inputClass} pl-6 ${className}`} />
+    </span>
+  );
+}
+
+/**
  * A small square button carrying a single icon: edit, delete, page a
  * calendar. Needs a label, because the icon is the only other clue.
  */

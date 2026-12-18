@@ -6,7 +6,7 @@ import { ActionForm } from "@/components/action-form";
 import { DatePicker } from "@/components/date-picker";
 import { Dialog } from "@/components/dialog";
 import { Select } from "@/components/select";
-import { Field, IconButton, inputClass } from "@/components/ui";
+import { Field, IconButton, MoneyInput, inputClass } from "@/components/ui";
 import { centsToInput } from "@/lib/money";
 import {
   createContribution,
@@ -67,14 +67,12 @@ export function ContributionDialog({
           {editing && <input type="hidden" name="id" value={contribution.id} />}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field label="Amount">
-              <input
+              <MoneyInput
                 name="amount"
-                inputMode="decimal"
                 defaultValue={
                   contribution ? centsToInput(contribution.amountCents) : ""
                 }
                 placeholder="2500"
-                className={inputClass}
                 required
                 autoFocus
               />
@@ -166,12 +164,10 @@ export function PaymentDialog({
           </Field>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field label="Amount">
-              <input
+              <MoneyInput
                 name="amount"
-                inputMode="decimal"
                 defaultValue={payment ? centsToInput(payment.amountCents) : ""}
                 placeholder="1500"
-                className={inputClass}
                 required
               />
             </Field>

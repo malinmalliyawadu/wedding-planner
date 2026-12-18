@@ -13,9 +13,9 @@ import { ScenarioPicker } from "./scenario-picker";
 
 export const dynamic = "force-dynamic";
 
-/** Signed money: "+$1,200" / "-$3,400" / "—" for no change. */
+/** Signed money: "+$1,200" / "-$3,400" / "–" for no change. */
 function Delta({ cents }: { cents: number }) {
-  if (cents === 0) return <span className="text-ink-faint">—</span>;
+  if (cents === 0) return <span className="text-ink-faint">–</span>;
   const up = cents > 0;
   return (
     <span className={`figures ${up ? "text-madder" : "text-fern"}`}>

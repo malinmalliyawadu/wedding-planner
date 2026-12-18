@@ -300,9 +300,13 @@ export function BudgetModeller({
           name and total, priorities and the cut, the tier underneath - out
           of the same cells, because a seven-column table on a phone hid
           the total and the cut off the right-hand edge. */}
-      <div className="mt-8 overflow-x-auto rounded-lg border border-hairline bg-card shadow-card">
+      {/* Scrolls sideways only while the screen is narrower than the
+          table; from xl it is wide enough, the overflow goes, and the
+          header can stick to the top of the page as the list scrolls -
+          a sticky element inside an overflow box sticks to the box. */}
+      <div className="mt-8 overflow-x-auto rounded-lg border border-hairline bg-card shadow-card xl:overflow-visible">
         <table className="w-full text-sm max-sm:block sm:min-w-3xl">
-          <thead className="max-sm:hidden">
+          <thead className="max-sm:hidden xl:sticky xl:top-0 xl:z-10 xl:bg-card xl:shadow-[0_1px_0_var(--color-hairline)]">
             <tr className="border-b border-hairline text-left">
               <th className="eyebrow px-4 py-3 font-semibold text-ink-faint">
                 Item
@@ -375,12 +379,12 @@ export function BudgetModeller({
                     </td>
                     <td className="figures px-3 py-2.5 text-right text-xs text-ink-soft max-sm:hidden">
                       {line.fixedCents === 0
-                        ? "—"
+                        ? "–"
                         : formatCentsWhole(line.fixedCents)}
                     </td>
                     <td className="figures px-3 py-2.5 text-right text-xs text-ink-soft max-sm:hidden">
                       {line.perAdultCents === 0 && line.perChildCents === 0 ? (
-                        "—"
+                        "–"
                       ) : (
                         <>
                           {formatCentsWhole(line.perAdultCents)}

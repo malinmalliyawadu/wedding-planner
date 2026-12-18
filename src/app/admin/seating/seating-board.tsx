@@ -388,7 +388,7 @@ function ReportPanel({
         {report.splitHouseholds.length > 0 && (
           <>
             {" "}
-            — though{" "}
+            - though{" "}
             <span className="figures">{report.splitHouseholds.length}</span>{" "}
             household
             {report.splitHouseholds.length === 1 ? " is" : "s are"} split across
@@ -412,7 +412,7 @@ function ReportPanel({
           <span className="figures font-medium">{report.unseated.length}</span>{" "}
           guest{report.unseated.length === 1 ? " has" : "s have"} no seat
           {totalSeats < seated + report.unseated.length && (
-            <> — there are only {totalSeats} seats for {seated + report.unseated.length} people</>
+            <> - there are only {totalSeats} seats for {seated + report.unseated.length} people</>
           )}
           .
         </p>
