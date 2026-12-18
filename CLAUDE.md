@@ -1542,15 +1542,23 @@ same room at the same hour.
   another edit's timings are worse than no words. A failed lookup is a
   503 and the screen asks again; a missing song is cached as missing.
   Asked as soon as a deck loads a song, so they are there when it starts.
-- **The backdrop is one of six, chosen in the planner or per song.**
+- **The backdrop is one of fifteen, chosen in the planner or per song.**
   `src/lib/dj-backdrops.ts` (pure, tested) names them: the dance
-  floor's starfield and five React Bits backgrounds - Rings
-  (MagicRings), Tunnel (LightTunnel), Lightfall, Ribbons
-  (FloatingLines) and Silk (Threads) - all drawn in the room's four
-  lights (`backdrop.tsx`). They were picked from thirteen tried behind a
-  real sung line; the rest (Pillar, Plasma, Spiral, Burst, Veil, Aurora,
-  Particles) put something bright straight behind the words, muddied the
-  palette or duplicated the starfield. `dj_floor.screen_backdrop` holds
+  floor's starfield and fourteen React Bits backgrounds, all drawn in
+  the room's four lights (`backdrop.tsx`). Lively: Rings (MagicRings),
+  Tunnel (LightTunnel), Lightfall, Bars (SlicedWaves), Grid
+  (RippleGrid), Ferrofluid and Heatwave. Calm: Ribbons (FloatingLines),
+  Silk (Threads), Contours (Topography), Waveform (WebThreads), Fibres
+  (GhostFibers), Satin (GradientWaves) and Chrome (LiquidChrome). The
+  first five were picked from thirteen tried behind a real sung line;
+  the rest (Pillar, Plasma, Spiral, Burst, Veil, Aurora, Particles) put
+  something bright straight behind the words, muddied the palette or
+  duplicated the starfield. The other nine came from a second round,
+  tried the same way, and ParticleRays was tried and dropped: a shaft
+  of light from the top has nothing to do with music, and every way of
+  moving it to the beat read as flashing. Heatwave and Satin are the
+  two bright ones and are dimmed (`opacity`, `brightness`) so the faded
+  lines either side of the sung one still read. `dj_floor.screen_backdrop` holds
   the couple's choice from `/admin/dance-floor`, as text read through
   `parseBackdropChoice`, so retiring one needs no migration. It reaches
   the projector on the clock's answer (`/wall/screen/decks`) every two
@@ -1571,7 +1579,9 @@ same room at the same hour.
   or the shadcn MCP server in `.mcp.json`). Each is upstream with two
   changes, kept small so it can be compared: the settings ref is
   assigned after commit rather than during render, as React 19's rules
-  want, and a `drive` prop.
+  want, and a `drive` prop. LiquidChrome has a third: upstream ripples
+  on a click even with `interactive` off, and a projector wants
+  neither.
 - **The music drives the backdrop through a ref** (`MusicDrive`,
   `music-drive.ts`), written every frame from the on-air deck: `level`
   from the meter (djay sends dBFS, -300 for silence; `levelFromDb`),
@@ -1585,6 +1595,17 @@ same room at the same hour.
   where the music's lift (up to 2.5 times) would burn over the words. A
   prop would be a React render sixty times a second; React re-renders
   only when the line or the song changes.
+- **The second round never brightens with the music**, after the
+  couple found a beat-driven pulse of light too much. They take
+  `drivePace`, a shape that follows the level (the bars heave, the
+  ferrofluid's spikes rise - `level` is already a needle, so neither
+  twitches on the beat) and the kick as their click effect. Grid alone
+  hears every beat, as a small ripple. Anything placed per beat or kick
+  lands across the whole picture on `spreadPoint`'s evenly spread run,
+  not at one spot and not at random.
+- **The words carry their own shade**: a layered dark `text-shadow` and
+  a soft radial pool of night behind the reel (`.dj-screen-reel::before`),
+  both painted once, so a bright backdrop cannot take a letter.
 - **The album flies between the song card and the corner** (`flyCover`):
   down as the words start, back up if they stop mid-song (the outro, an
   instrumental break). The two places are different elements in layers

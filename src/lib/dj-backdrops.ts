@@ -10,7 +10,23 @@
  * played twice in a night is recognisably itself.
  */
 
-export const BACKDROPS = ["starfield", "rings", "tunnel", "lightfall", "ribbons", "silk"] as const;
+export const BACKDROPS = [
+  "starfield",
+  "rings",
+  "tunnel",
+  "lightfall",
+  "ribbons",
+  "silk",
+  "bars",
+  "grid",
+  "contours",
+  "waveform",
+  "ferrofluid",
+  "heatwave",
+  "fibres",
+  "satin",
+  "chrome",
+] as const;
 export type Backdrop = (typeof BACKDROPS)[number];
 
 export type BackdropChoice = Backdrop | "auto";
@@ -52,6 +68,51 @@ export const BACKDROP_INFO: Record<Backdrop, { label: string; mood: Mood; descri
     label: "Silk",
     mood: "calm",
     description: "Silk threads flowing slowly, swelling at each phrase.",
+  },
+  bars: {
+    label: "Bars",
+    mood: "lively",
+    description: "Waves of light sliced into bars under the words, heaving with the music.",
+  },
+  grid: {
+    label: "Grid",
+    mood: "lively",
+    description: "A faint grid that ripples on every beat, and from the middle at each phrase.",
+  },
+  contours: {
+    label: "Contours",
+    mood: "calm",
+    description: "A landscape drawn in glowing contour lines, a pulse crossing it at each phrase.",
+  },
+  waveform: {
+    label: "Waveform",
+    mood: "calm",
+    description: "Glowing threads weaving like a sound wave, a surge running along them at each phrase.",
+  },
+  ferrofluid: {
+    label: "Ferrofluid",
+    mood: "lively",
+    description: "A sea of magnetic fluid whose spikes rise with the music, pulsing at each phrase.",
+  },
+  heatwave: {
+    label: "Heatwave",
+    mood: "lively",
+    description: "Arcs of heat rising faster with the music, a heat wave running up them at each phrase.",
+  },
+  fibres: {
+    label: "Fibres",
+    mood: "calm",
+    description: "Ribbons of fine glowing fibres folding through soft focus, a pulse along one at each phrase.",
+  },
+  satin: {
+    label: "Satin",
+    mood: "calm",
+    description: "Satin waves rolling in from a hazy horizon, swelling at each phrase.",
+  },
+  chrome: {
+    label: "Chrome",
+    mood: "calm",
+    description: "Liquid chrome swirling in a dark pool, a ripple dropping into it at each phrase.",
   },
 };
 

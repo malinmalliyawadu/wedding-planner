@@ -114,6 +114,19 @@
   position: absolute;
   inset: 14vh 7vw 25vh;
 }
+/*
+ * A soft pool of night behind the words, so no backdrop - a shaft of
+ * light, a ring on the beat - can ever sit bright behind a letter. A
+ * gradient painted once, not a filter: nothing over the shader may make
+ * the compositor read back what is underneath it.
+ */
+.dj-screen-reel::before {
+  content: "";
+  position: absolute;
+  inset: -6vh -7vw;
+  background: radial-gradient(closest-side, rgb(23 18 31 / 0.55), rgb(23 18 31 / 0.3) 55%, transparent);
+  pointer-events: none;
+}
 .dj-screen-line {
   --y: 0px;
   --s: 0.46;
@@ -125,8 +138,14 @@
   text-wrap: balance;
   font-size: clamp(3rem, 7vw, 12rem);
   line-height: 0.98;
-  /* Kept off the stars: a bright one behind a word otherwise eats a letter. */
-  text-shadow: 0 0.04em 0.35em rgb(0 0 0 / 0.55);
+  /*
+   * Kept off whatever is behind: a tight dark edge holds each letter's
+   * shape against a bright patch, and the wide halo lifts the line off it.
+   */
+  text-shadow:
+    0 0 0.06em rgb(10 7 14 / 0.75),
+    0 0.04em 0.3em rgb(10 7 14 / 0.7),
+    0 0 0.9em rgb(10 7 14 / 0.55);
   opacity: 0;
   transform: translateY(calc(-50% + var(--y))) scale(var(--s));
   transform-origin: 50% 50%;

@@ -2,12 +2,21 @@
 
 import { useEffect, useState } from "react";
 import { Galaxy } from "@/app/(public)/_dance-floor/galaxy";
+import Ferrofluid from "@/components/react-bits/Ferrofluid";
 import FloatingLines from "@/components/react-bits/FloatingLines";
+import GhostFibers from "@/components/react-bits/GhostFibers";
+import GradientWaves from "@/components/react-bits/GradientWaves";
+import Heatwave from "@/components/react-bits/Heatwave";
 import Lightfall from "@/components/react-bits/Lightfall";
 import LightTunnel from "@/components/react-bits/LightTunnel";
+import LiquidChrome from "@/components/react-bits/LiquidChrome";
 import MagicRings from "@/components/react-bits/MagicRings";
 import type { MusicDriveRef } from "@/components/react-bits/music-drive";
+import RippleGrid from "@/components/react-bits/RippleGrid";
+import SlicedWaves from "@/components/react-bits/SlicedWaves";
 import Threads from "@/components/react-bits/Threads";
+import Topography from "@/components/react-bits/Topography";
+import WebThreads from "@/components/react-bits/WebThreads";
 import type { Backdrop as BackdropName } from "@/lib/dj-backdrops";
 
 /**
@@ -93,6 +102,87 @@ function Drawing({ backdrop, drive }: { backdrop: BackdropName; drive: MusicDriv
       );
     case "silk":
       return <Threads color={LILAC} accentColor={ROSE} enableMouseInteraction={false} drive={drive} />;
+    case "bars":
+      return (
+        <SlicedWaves
+          color1={CHAMPAGNE}
+          color2={ROSE}
+          color3={LILAC}
+          brightness={1}
+          mouseInteraction={false}
+          drive={drive}
+        />
+      );
+    case "grid":
+      return (
+        <RippleGrid
+          color={LILAC}
+          autoRipple="none"
+          mouseInteraction={false}
+          clickRipple={false}
+          drive={drive}
+        />
+      );
+    case "contours":
+      return <Topography color={CHAMPAGNE} brightness={0.85} mouseInteraction={false} drive={drive} />;
+    case "waveform":
+      return (
+        <WebThreads
+          colors={[CHAMPAGNE, ROSE, LILAC]}
+          coreColor={MOON}
+          backgroundColor={NIGHT}
+          mouseInteraction={false}
+          pulseOnClick={false}
+          drive={drive}
+        />
+      );
+    case "ferrofluid":
+      return (
+        <Ferrofluid
+          colors={[LILAC, ROSE, CHAMPAGNE]}
+          brightness={1.5}
+          mouseInteraction={false}
+          clickPulse={false}
+          drive={drive}
+        />
+      );
+    case "heatwave":
+      return (
+        <Heatwave
+          colors={[CHAMPAGNE, ROSE, LILAC]}
+          backgroundColor={NIGHT}
+          opacity={0.7}
+          mouseInteraction={false}
+          clickWave={false}
+          drive={drive}
+        />
+      );
+    case "fibres":
+      return (
+        <GhostFibers
+          glowColor={ROSE}
+          lineColor={CHAMPAGNE}
+          secondaryColor={LILAC}
+          mouseInteraction={false}
+          pulseOnClick={false}
+          drive={drive}
+        />
+      );
+    case "satin":
+      return (
+        <GradientWaves
+          horizonColor={ROSE}
+          waveColor={LILAC}
+          crestColor={CHAMPAGNE}
+          backgroundColor={NIGHT}
+          brightness={0.7}
+          mouseInteraction={false}
+          swellOnClick={false}
+          drive={drive}
+        />
+      );
+    case "chrome":
+      return <LiquidChrome color={LILAC} interactive={false} drive={drive} />;
   }
 }
 
