@@ -26,7 +26,6 @@ import {
   runOn,
   samePlay,
   screenSongKey,
-  songAsShown,
   songComingIn,
   songOnAir,
   songsWaiting,
@@ -47,6 +46,7 @@ import {
   type SectionState,
 } from "@/lib/dj-sections";
 import type { LyricLine, Lyrics } from "@/lib/lyrics";
+import { songAsShown } from "@/lib/profanity";
 import { describeSong } from "@/lib/songs";
 import type { ScreenLyricsResponse } from "./lyrics/route";
 import { useIdle } from "../use-idle";

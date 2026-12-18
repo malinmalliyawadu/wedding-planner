@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { cleanLyrics } from "./lyrics";
-import { isProfane, maskProfanity } from "./profanity";
+import { isProfane, maskProfanity, songAsShown } from "./profanity";
 
 describe("maskProfanity", () => {
   it("keeps the first letter and stars the rest, case and punctuation intact", () => {
@@ -80,5 +80,23 @@ describe("cleanLyrics", () => {
   it("passes the other answers through untouched", () => {
     expect(cleanLyrics({ kind: "missing" })).toEqual({ kind: "missing" });
     expect(cleanLyrics({ kind: "instrumental" })).toEqual({ kind: "instrumental" });
+  });
+});
+
+describe("songAsShown", () => {
+  it("masks swear words in the title and artist", () => {
+    expect(songAsShown({ title: "Fuck You", artist: "CeeLo Green" })).toEqual({ title: "F*** You", artist: "CeeLo Green" });
+    expect(songAsShown({ title: "Bitches Ain't Shit", artist: "Dr. Dre" })).toEqual({
+      title: "B****** Ain't S***",
+      artist: "Dr. Dre",
+    });
+  });
+
+  it("leaves a clean song and a missing artist as they were", () => {
+    expect(songAsShown({ title: "Dancing Queen", artist: null })).toEqual({ title: "Dancing Queen", artist: null });
+    expect(songAsShown({ title: "Buttons", artist: "The Pussycat Dolls" })).toEqual({
+      title: "Buttons",
+      artist: "The Pussycat Dolls",
+    });
   });
 });
