@@ -26,6 +26,7 @@ import {
   runOn,
   samePlay,
   screenSongKey,
+  songAsShown,
   songComingIn,
   songOnAir,
   songsWaiting,
@@ -837,6 +838,7 @@ function SongCard({
   cover: string | null;
   coverRef: RefObject<HTMLDivElement | null>;
 }) {
+  const words = songAsShown(song);
   return (
     <div className="dj-screen-card">
       <div ref={coverRef} className="dj-screen-card-cover">
@@ -844,8 +846,8 @@ function SongCard({
       </div>
       <div className="dj-screen-card-text">
         <p className="dj-screen-eyebrow">Now playing</p>
-        <h1 className="dj-screen-card-title dance-display">{song.title}</h1>
-        {song.artist && <p className="dj-screen-card-artist">{song.artist}</p>}
+        <h1 className="dj-screen-card-title dance-display">{words.title}</h1>
+        {words.artist && <p className="dj-screen-card-artist">{words.artist}</p>}
       </div>
     </div>
   );
@@ -865,12 +867,13 @@ function NowPlaying({
 }) {
   // Shown and hidden by the stage's mode in CSS; hidden from a screen
   // reader with it, since the song card is saying the same thing.
+  const words = songAsShown(song);
   return (
     <div ref={nowRef} className="dj-screen-corner dj-screen-now" aria-hidden={!shown}>
       <CoverArt cover={cover} className="dj-screen-now-art" />
       <div className="dj-screen-now-text min-w-0">
-        <p className="dj-screen-now-title dance-display">{song.title}</p>
-        {song.artist && <p className="dj-screen-now-artist">{song.artist}</p>}
+        <p className="dj-screen-now-title dance-display">{words.title}</p>
+        {words.artist && <p className="dj-screen-now-artist">{words.artist}</p>}
       </div>
     </div>
   );
@@ -879,7 +882,7 @@ function NowPlaying({
 function ComingIn({ song }: { song: ScreenSong }) {
   return (
     <p className="dj-screen-coming">
-      <span className="dj-screen-eyebrow">Coming in</span> {describeSong(song)}
+      <span className="dj-screen-eyebrow">Coming in</span> {describeSong(songAsShown(song))}
     </p>
   );
 }

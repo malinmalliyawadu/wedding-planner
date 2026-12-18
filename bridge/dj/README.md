@@ -511,8 +511,10 @@ title instead, as do the intro, long breaks and the outro of one that
 has them. The song already playing when the bridge starts has no title
 on OSC, so it shows the title Now Playing gave and no words.
 
-The lyrics are shown as written by LRCLIB's contributors, explicit
-versions included: there is no filter.
+The lyrics are LRCLIB's contributors', explicit versions included, but
+the app masks the swear words in them, and in the song's title and
+artist, before they reach the screen ("f***"; see `src/lib/profanity.ts`). Mild words such as damn and hell
+are left as written.
 
 ## Environment
 

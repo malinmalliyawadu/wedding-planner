@@ -1706,8 +1706,19 @@ same room at the same hour.
   its place in the song so it glides; slots are measured after each
   change because a long line wraps. Nothing filters or blends over a
   shader redrawing the screen.
-- Explicit lyrics are shown as written: there is no filter, and the
-  README says so.
+- **Swear words in the lyrics are masked** (`src/lib/profanity.ts`,
+  pure and tested): the first letter and a star for each of the rest,
+  "f***", as a radio edit leaves them, so the room can still sing along.
+  Strong swearing, sexual words and slurs only - damn and hell are left
+  alone, because starring them draws more eyes than the word. Matching
+  is per word, and only "fuck", "shit" and "bitch" are looked for
+  inside one; everything else must be the whole word, or "class",
+  "cocktail" and "Pussycat Dolls" get mangled. `cleanLyrics` applies it
+  in `/wall/screen/lyrics` on the way out, so the cache keeps the
+  catalogue's text and the projector never holds the unmasked line.
+  There is no switch to turn it off. Titles and artists on the screen
+  are masked the same way (`songAsShown`), at drawing only: the lyrics
+  lookup, `screenSongKey` and request matching use what djay said.
 
 ## Milestones
 
