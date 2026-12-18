@@ -1559,18 +1559,16 @@ like the wall and outside `admin/` for the same reason; it wears the
 dance floor's night (it imports `dance-floor.css`) because it is the
 same room at the same hour.
 
-- **It reloads itself after a deploy.** A projector page stays open all
-  night, and without this it goes on running the old code against the
-  new server - which is how a screen opened before the photo wall
-  shipped read the new `photos` choice as Auto and never switched. The
-  Dockerfile stamps every build with `NEXT_DEPLOYMENT_ID` (once, in the
-  build step, so every build worker agrees), the clock's answer says
-  which build is answering, and on a mismatch (`isNewDeploy` in
-  `dj-screen.ts`) the screen reloads at the first quiet moment: at once
-  with nothing on air, otherwise as the song drawn changes. Next reads
-  the same id as its own `deploymentId` - its version skew protection,
-  which turns a client navigation across a deploy into a full reload.
-  Unset (a dev server), nothing reloads.
+- **It does not reload itself after a deploy.** It used to, between
+  songs, and was asked not to: a projector page reloading on its own
+  mid-party is worse than one running last build's code. So a screen
+  left open across a deploy keeps the old code until someone reloads it
+  - which is how a screen opened before the photo wall shipped read the
+  new `photos` choice as Auto - and reloading it by hand is part of
+  deploying on the night. The Dockerfile still stamps each build with
+  `NEXT_DEPLOYMENT_ID`, which Next reads as its `deploymentId`: version
+  skew protection, turning a client navigation across a deploy into a
+  full reload. The screen never navigates, so that never fires there.
 - **It never runs on the DJ laptop**, which djay needs in front while
   Claude works it, so it cannot read the bridge directly. The decks go
   through the app: `bridge/dj/screen.mjs` posts `osc.mjs`'s `screen()`
@@ -1744,6 +1742,33 @@ same room at the same hour.
   is ticked or not. Leaving out the backdrop on screen replaces it at once, not
   at the next song. Ticks send the whole list, so two quick taps cannot
   toggle against each other.
+- **Every backdrop has looks**: the room's own (as above, in the
+  room's four lights) and React Bits' presets for it, the "Preset"
+  menu on each demo page - 218 looks in all. The registry ships none
+  of them, so `src/components/react-bits/presets.ts` is a copy of the
+  site's demo modules (how to refresh it is in its header), keyed by
+  the screen's backdrop names. Satin, Colour Bends and Splash have no
+  presets upstream. Presets bring their own colours, which the couple
+  asked for: the room's palette is the room look's, not a rule for the
+  screen. **`wearLook` (`src/lib/dj-looks.ts`, pure and tested) lays a
+  preset over the room's tuning** rather than replacing it: colours
+  are the preset's, shape only what the preset changes, a number both
+  changed composes (scaled for a magnitude, added for an angle), and a
+  switch the room set stays the room's. That is what keeps the room's
+  reasons - its dimmed glow, the orb sized to frame the words, the
+  lightning spread either side of them - inside every look, so the
+  words stay readable without tuning 185 presets one by one;
+  `LOOK_TWEAKS` is there for any that still need a hand. A look is
+  stored as `backdrop:look` (`tunnel:warp`). The couple can choose
+  Auto, a backdrop - a new look each song, one its tempo suits - or a
+  single look; Auto picks a backdrop first and then one of its looks,
+  or the backdrops with eight presets would be shown eight times as
+  often as Satin, and never shows the same backdrop twice running in
+  any look. A look carries its backdrop's mood unless its preset says
+  otherwise (`LOOK_MOODS`: a tunnel's "Calm" suits a ballad). What Auto
+  leaves out can be a whole backdrop or single looks (`withLeftOut`
+  keeps the list canonical); a stored choice or list from before looks
+  named only backdrops and means what it did.
 - **`src/components/react-bits/` is where the registry installs**
   (`components.json`; `npx shadcn@latest add @react-bits/<Name>-TS-TW`,
   or the shadcn MCP server in `.mcp.json`). Each is upstream with two
@@ -1849,6 +1874,13 @@ same room at the same hour.
   as a small ripple. Anything placed per beat or kick
   lands across the whole picture on `spreadPoint`'s evenly spread run,
   not at one spot and not at random.
+- **The couple's mark sits top right while a song is on** (`Mark`): the
+  duogram alone, at 85% - names and a date were tried beside it and cut
+  as more than the corner needs. The welcome says whose night it is
+  between songs; without the mark, a screen of words reads as anybody's
+  karaoke software. Hidden in idle (the welcome says it large)
+  and under the beat test, like the corners. The full-screen hint moved
+  to top centre to make room.
 - **The words carry their own shade**: a layered dark `text-shadow` and
   a soft radial pool of night behind the reel (`.dj-screen-reel::before`),
   both painted once, so a bright backdrop cannot take a letter.

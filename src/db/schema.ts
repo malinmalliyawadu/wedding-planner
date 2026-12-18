@@ -623,16 +623,18 @@ export const djFloor = pgTable(
       .notNull()
       .default(sql`'{}'::text[]`),
     /**
-     * The lyrics screen's background: a backdrop from `dj-backdrops.ts`, or
-     * `auto` to choose one per song. Text rather than an enum, read
-     * through `parseBackdropChoice`, so retiring a backdrop needs no migration
-     * and a stored one that has gone simply reads as Auto.
+     * The lyrics screen's background: a backdrop from `dj-backdrops.ts`
+     * (in a look per song), one look of one (`tunnel:warp`), or `auto` to
+     * choose one per song. Text rather than an enum, read through
+     * `parseBackdropChoice`, so retiring a backdrop or a look needs no
+     * migration and a stored one that has gone simply reads as Auto.
      */
     screenBackdrop: text("screen_backdrop").notNull().default("auto"),
     /**
-     * The backdrops Auto never picks (`parseAutoExcluded`). The ones left
-     * out rather than the ones kept in, so a backdrop added later joins
-     * Auto by itself; text for the same reason as `screen_backdrop`.
+     * The backdrops and looks Auto never picks (`parseAutoExcluded`). The
+     * ones left out rather than the ones kept in, so a backdrop or look
+     * added later joins Auto by itself; text for the same reason as
+     * `screen_backdrop`.
      */
     screenAutoExcluded: text("screen_auto_excluded")
       .array()

@@ -336,6 +336,21 @@
   font-size: clamp(0.75rem, 1.2vw, 1.875rem);
 }
 
+/*
+ * The mark (`Mark`), top right: the duogram alone, lined up with the
+ * code's edge below it. Present, not loud - it is a signature on the
+ * picture, and the words are the picture.
+ */
+.dj-screen-mark {
+  position: absolute;
+  top: 5vh;
+  right: 4vw;
+  font-size: 7vh;
+  line-height: 1;
+  opacity: 0.85;
+  animation: dance-fade-in 600ms var(--ease-out) both;
+}
+
 .dj-screen-coming {
   position: absolute;
   top: 5vh;
@@ -436,7 +451,8 @@
 }
 /* The handover's opacity is written inline every frame, so it is hidden rather than faded. */
 [data-beat-test] > .dj-screen-handover,
-[data-beat-test] > .dj-screen-corner {
+[data-beat-test] > .dj-screen-corner,
+[data-beat-test] > .dj-screen-mark {
   visibility: hidden;
 }
 .dj-screen-beat-note {
@@ -468,9 +484,16 @@
   text-align: center;
   transform: translateX(-50%);
 }
+/* Top centre: the corners below it belong to the mark and to what is coming in. */
 .dj-screen-hint {
   top: 1.6vh;
-  right: 2vw;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+/* The beat test's own note takes the top centre while it is up. */
+[data-beat-test] > .dj-screen-hint {
+  visibility: hidden;
 }
 [data-idle] > .dj-screen-hint,
 [data-idle] > .dj-screen-status:not([data-loud]) {

@@ -2,14 +2,19 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { MirrorBall } from "@/app/(public)/_dance-floor/mirror-ball";
+import { Duogram } from "@/components/duogram";
 import { RESTING_DRIVE, type MusicDrive } from "@/components/react-bits/music-drive";
 import {
   autoPool,
   backdropFor,
+  backdropOf,
+  isLeftOut,
   parseAutoExcluded,
   parseBackdropChoice,
-  type Backdrop as BackdropName,
+  roomLook,
+  type AutoExclusion,
   type BackdropChoice,
+  type LookRef,
 } from "@/lib/dj-backdrops";
 import {
   addClockSample,
@@ -29,7 +34,6 @@ import {
   onAirDeck,
   parseScreenAnswer,
   parseScreenSettings,
-  isNewDeploy,
   phraseBegins,
   NO_EASING,
   runOn,
@@ -224,8 +228,8 @@ export function ScreenView({
   danceQr: string | null;
   /** The backdrop the couple chose in the planner when the page loaded; kept current by the clock's answers. */
   backdrop: BackdropChoice;
-  /** The backdrops left out of Auto when the page loaded; kept current the same way. */
-  autoExcluded: BackdropName[];
+  /** The backdrops and looks left out of Auto when the page loaded; kept current the same way. */
+  autoExcluded: AutoExclusion[];
   /** The wall's photographs by id, newest first, for the photo wall; kept current by asking again. */
   album: Album;
 }) {
@@ -251,9 +255,7 @@ export function ScreenView({
   const [seen, setSeen] = useState<{ lines: LyricLine[] | null; view: LyricView }>({ lines: null, view: NO_VIEW });
   const drive = useRef<MusicDrive>({ ...RESTING_DRIVE });
   const [choice, setChoice] = useState<BackdropChoice>(initialChoice);
-  const [excluded, setExcluded] = useState<BackdropName[]>(initialExcluded);
-  // Whether the app has been deployed again since this page loaded.
-  const [newDeploy, setNewDeploy] = useState(false);
+  const [excluded, setExcluded] = useState<AutoExclusion[]>(initialExcluded);
   // The planner's sound delay, read as each frame arrives, and whether the
   // beat test is up. Both kept current by the clock's answers.
   const delayRef = useRef(0);
@@ -347,7 +349,6 @@ export function ScreenView({
         const nextExcluded = parseAutoExcluded((json as { autoExcluded?: unknown }).autoExcluded);
         // A new array every answer; kept as the old one while it says the same, or the screen would re-render every two seconds.
         setExcluded((current) => (current.join() === nextExcluded.join() ? current : nextExcluded));
-        if (isNewDeploy(process.env.NEXT_DEPLOYMENT_ID, (json as { build?: unknown }).build)) setNewDeploy(true);
         const settings = parseScreenSettings(json);
         delayRef.current = settings.delayMs;
         beatTestOn.current = settings.beatTest;
@@ -489,17 +490,6 @@ export function ScreenView({
   const songKey = keyOf(drawn);
   const entry = songKey ? entries[songKey] : undefined;
 
-  // A new deploy is picked up by reloading, at the first quiet moment:
-  // at once with nothing on air, otherwise as the song drawn changes,
-  // when the last one has faded and the screen is at its emptiest. Left
-  // running, the old code would go on reading the new server's answers
-  // by the old rules - a backdrop it has never heard of as Auto, say.
-  const songAtDeploy = useRef<string | null | undefined>(undefined);
-  useEffect(() => {
-    if (!newDeploy) return;
-    if (songAtDeploy.current === undefined) songAtDeploy.current = songKey;
-    if (songKey === null || songKey !== songAtDeploy.current) window.location.reload();
-  }, [newDeploy, songKey]);
   const lines: LyricLine[] | null =
     scene.djay && entry?.status === "ready" && entry.lyrics.kind === "synced" ? entry.lyrics.lines : null;
   const linesRef = useRef(lines);
@@ -691,10 +681,11 @@ export function ScreenView({
     return () => cancelAnimationFrame(raf);
   }, []);
 
-  // The backdrop: what the couple chose, or on Auto one for this song,
-  // chosen once as it goes on air (`backdropFor`). Worked out while
-  // rendering, against the one before, rather than in an effect, so a
-  // new song's first frame already has its backdrop.
+  // The backdrop, in one of its looks: what the couple chose, or on
+  // Auto one for this song, chosen once as it goes on air
+  // (`backdropFor`). Worked out while rendering, against the one
+  // before, rather than in an effect, so a new song's first frame
+  // already has its backdrop.
   //
   // The photo wall's photographs are taken up at the same moment: new
   // ones join at the next song, when the screen is between songs and the
@@ -702,29 +693,27 @@ export function ScreenView({
   // once with nothing on air. One the couple have hidden leaves at once,
   // whatever is playing.
   //
-  // Leaving backdrops out of Auto changes nothing on screen unless the
-  // one up is among them, when it goes at once rather than at the next
-  // song. Only an exclusion counts: an album shrinking below a wall's
-  // worth mid-song still leaves the song its backdrop.
+  // Leaving backdrops or looks out of Auto changes nothing on screen
+  // unless the one up is among them, when it goes at once rather than
+  // at the next song. Only an exclusion counts: an album shrinking below
+  // a wall's worth mid-song still leaves the song its backdrop.
   const [shown, setShown] = useState<{
     choice: BackdropChoice;
     songKey: string | null;
     album: Album;
-    backdrop: BackdropName;
+    look: LookRef;
   }>(() => ({
     choice,
     songKey,
     album,
-    backdrop: backdropFor({ choice, songKey, bpm: scene.bpm, previous: null, albumSize: album.length, excluded }),
+    look: backdropFor({ choice, songKey, bpm: scene.bpm, previous: null, albumSize: album.length, excluded }),
   }));
   const songChanged = shown.choice !== choice || shown.songKey !== songKey;
   const albumChanged = shown.album !== album && (songKey === null || shown.album.some((id) => !album.includes(id)));
   // Out of the pool because it was left out - and only while the pool has
   // something else, or a stored list leaving everything out would re-pick forever.
   const leftOut =
-    choice === "auto" &&
-    excluded.includes(shown.backdrop) &&
-    !autoPool(excluded, album.length).includes(shown.backdrop);
+    choice === "auto" && isLeftOut(shown.look, excluded) && !autoPool(excluded, album.length).includes(shown.look);
   if (songChanged || albumChanged || leftOut) {
     setShown({
       choice,
@@ -732,12 +721,12 @@ export function ScreenView({
       album,
       // A hidden photograph mid-song changes the wall, never which
       // backdrop the song has - unless it was the last one there was.
-      backdrop:
+      look:
         songChanged || leftOut || songKey === null
-          ? backdropFor({ choice, songKey, bpm: scene.bpm, previous: shown.backdrop, albumSize: album.length, excluded })
-          : shown.backdrop === "photos" && album.length === 0
-            ? "starfield"
-            : shown.backdrop,
+          ? backdropFor({ choice, songKey, bpm: scene.bpm, previous: shown.look, albumSize: album.length, excluded })
+          : backdropOf(shown.look) === "photos" && album.length === 0
+            ? roomLook("starfield")
+            : shown.look,
     });
   }
 
@@ -774,7 +763,7 @@ export function ScreenView({
       data-beat-test={beatTest.on ? "" : undefined}
     >
       <div className="dj-screen-room" aria-hidden>
-        {settled && <Backdrop backdrop={shown.backdrop} album={shown.album} drive={drive} />}
+        {settled && <Backdrop look={shown.look} album={shown.album} drive={drive} />}
       </div>
 
       {/* Everything about the song drawn, faded and scaled as one by the handover. */}
@@ -797,6 +786,7 @@ export function ScreenView({
         {mode !== "idle" && scene.comingIn && <ComingIn song={scene.comingIn} />}
       </div>
       {mode !== "idle" && danceQr && <QrCorner danceQr={danceQr} />}
+      {mode !== "idle" && <Mark couple={couple} />}
 
       {beatTest.on && <BeatTest boxRef={beatRef} delayMs={beatTest.delayMs} />}
 
@@ -1035,6 +1025,21 @@ function QrCorner({ danceQr }: { danceQr: string }) {
         <span className="dj-screen-qr-hint">Scan to ask and vote</span>
       </figcaption>
     </figure>
+  );
+}
+
+/**
+ * Whose night this is, in the top corner while a song is on: the
+ * duogram, as the sidebar and the wall carry it. The welcome names the
+ * couple large between songs; this keeps the mark up once the words take
+ * the screen, so a projector showing lyrics reads as part of the wedding
+ * rather than as somebody's karaoke software.
+ */
+function Mark({ couple }: { couple: { a: string; b: string } }) {
+  return (
+    <div className="dj-screen-mark">
+      <Duogram a={couple.a} b={couple.b} tone="light" size="inherit" />
+    </div>
   );
 }
 
