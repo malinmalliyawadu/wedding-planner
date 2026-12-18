@@ -1846,6 +1846,13 @@ same room at the same hour.
   as a small ripple. Anything placed per beat or kick
   lands across the whole picture on `spreadPoint`'s evenly spread run,
   not at one spot and not at random.
+- **The couple's mark sits top right while a song is on** (`Mark`): the
+  duogram alone, at 85% - names and a date were tried beside it and cut
+  as more than the corner needs. The welcome says whose night it is
+  between songs; without the mark, a screen of words reads as anybody's
+  karaoke software. Hidden in idle (the welcome says it large)
+  and under the beat test, like the corners. The full-screen hint moved
+  to top centre to make room.
 - **The words carry their own shade**: a layered dark `text-shadow` and
   a soft radial pool of night behind the reel (`.dj-screen-reel::before`),
   both painted once, so a bright backdrop cannot take a letter.
