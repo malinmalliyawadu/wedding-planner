@@ -135,7 +135,7 @@ function emptyDeck(number) {
     bar: undefined,
     /** The deck's output level in dBFS: about -5 loud, -300 silent. */
     meterDb: undefined,
-    /** djay's name for the part of the song playing, and the next; sent only when it changes. */
+    /** djay's name for the part of the song playing ("Drop"), and the next; sent only when it changes. */
     segment: undefined,
     upcomingSegment: undefined,
     /** When the playback time last moved. */
@@ -170,10 +170,12 @@ const text = (value) =>
   typeof value === "string" && value.trim() !== "" ? unescapeOsc(value.trim()) : null;
 
 /**
- * A segment as djay names it. Not yet seen on the wire - it is sent only
- * when the part of the song changes, and the measuring was done inside
- * one - so a word or a number is kept as it came, and the screen only
- * ever asks whether it changed.
+ * A segment as djay names it. djay 6.0.2 sends the words on its waveform
+ * strip - "Verse", "Pre-Chorus", "Buildup", "Drop", "Breakdown" - once,
+ * on the bar line where the section changes. The app reads them
+ * (`src/lib/dj-sections.ts`); a number is still passed through as it
+ * came, in case another version sends djay's internal type instead, and
+ * the screen then treats it as a section it has no name for.
  */
 const segmentName = (value) => (typeof value === "number" ? value : (text(value) ?? undefined));
 

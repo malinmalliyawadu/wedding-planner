@@ -474,11 +474,17 @@ about fifty times a second a deck:
 | `/djay/turntableN/playback/beat` | which beat of the bar, 1 to 4 |
 | `/djay/turntableN/playback/bar` | bars since the start of the song |
 
-and, only when they change, `playback/segment/type` and
-`segment/upcomingType` (the part of the song; not yet seen on the wire,
-so only a change is ever read) and `song/album`. The stars brighten with
-the meter, flash on each beat, and leap into warp at the top of every
-eight-bar phrase and when the segment changes.
+and, only when they change, `song/album` and the part of the song:
+`playback/segment/type` for the section playing and
+`segment/upcomingType` for the next, in the words on djay's waveform
+strip - Intro, Verse, Pre-Chorus, Chorus, Buildup, Drop, Breakdown,
+Break, Bridge, Instrumental, Main, Outro - sent on the bar line where
+the section changes. djay analyses streamed songs too, so an Apple Music
+track has them. The stars brighten with the meter, flash on each beat
+and leap into warp at the top of every eight-bar phrase; a new section
+leaps hardest into a drop and not at all into a breakdown, and the
+backdrop moves faster through a chorus or a drop, slower through a
+breakdown, and winds up through the bars before a drop.
 
 The lyrics are LRCLIB's synced lyrics, matched by title, artist and
 length: a recording of a different length is taken for another edit

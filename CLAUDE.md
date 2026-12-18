@@ -1586,15 +1586,37 @@ same room at the same hour.
   `music-drive.ts`), written every frame from the on-air deck: `level`
   from the meter (djay sends dBFS, -300 for silence; `levelFromDb`),
   `beat`, a flash on each beat from djay's own grid (`barPhase`), and
-  `kick` at the top of each eight-bar phrase and on a segment change,
-  spent by whichever frame reads it (`takeKick`). Every backdrop maps
-  the same three numbers its own way through `driveGlow` and
-  `drivePace` - a ring breathes, a tunnel speeds up - and the kick is
+  `kick` at the top of each eight-bar phrase and on a new section,
+  spent by whichever frame reads it (`takeKick`), and `energy`, the
+  section's pace (below). Every backdrop maps them its own way through
+  `driveGlow` and `drivePace` - a ring breathes, a tunnel speeds up -
+  and the kick is
   each one's click effect: a burst ring, a surge down the tunnel, a
   warp, a swirl, a swell. Brightness props are set below upstream's
   where the music's lift (up to 2.5 times) would burn over the words. A
   prop would be a React render sixty times a second; React re-renders
   only when the line or the song changes.
+- **The song's sections shape the backdrop** (`src/lib/dj-sections.ts`,
+  pure and tested). djay 6 analyses every track - streamed ones too -
+  into the sections on its waveform strip and sends the one playing and
+  the next over OSC as words ("Drop", "Pre-Chorus"), on the bar line
+  where they change; measured on 6.0.2 with a real song, not taken from
+  documentation, since djay publishes none. A new section kicks by what
+  it is (`SECTION_KICK`: hardest for a drop, nothing for a breakdown,
+  an outro or a break, because a burst as the music falls away
+  contradicts the room). While djay names sections they are the only
+  kicks, and the eight-bar phrase count is for a song it has not
+  analysed: a section is usually whole phrases long, so the two share
+  a bar line, and the screen runs on to it a frame before the laptop's
+  section change arrives - the phrase bursts first and the section on
+  top, or into a breakdown, a double burst found by probing the drive
+  that no way of counting phrases avoids. `energy` scales `drivePace` alone - 0.7 in a breakdown to
+  1.3 in a drop, never brightness, for the reason below - and winds up
+  over `BUILD_BARS` through a build or anything whose next section is
+  the drop, since djay says what comes next but not when. Unknown or
+  missing sections are 1 and the old 1.1 kick, so a song djay has not
+  analysed moves exactly as before. Nothing names a section on screen:
+  the projector shows the shape of the song, not a label for it.
 - **The second round never brightens with the music**, after the
   couple found a beat-driven pulse of light too much. They take
   `drivePace`, a shape that follows the level (the bars heave, the
