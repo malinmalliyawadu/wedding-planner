@@ -86,7 +86,14 @@ export function AppShell({
         onClick={(event) => {
           if ((event.target as HTMLElement).closest("a")) setOpen(false);
         }}
-        className={`fixed inset-y-0 left-0 z-40 flex w-64 max-w-[85vw] flex-col bg-spine text-spine-ink transition-[transform,visibility] duration-200 ease-out focus:outline-none lg:sticky lg:top-0 lg:h-dvh lg:max-w-none lg:shrink-0 lg:visible lg:translate-x-0 ${
+        // Pinned to the viewport's height either way, so the spine scrolls
+        // itself: without it, a short window (a laptop, a phone on its
+        // side) clips the nav and the footer with no way to reach them.
+        // The whole spine scrolls rather than the nav alone, because on a
+        // phone held sideways the names and the footer would leave the
+        // nav a sliver. `overscroll-contain` keeps a fling at the end from
+        // scrolling the page behind the drawer.
+        className={`fixed inset-y-0 left-0 z-40 flex w-64 max-w-[85vw] flex-col overflow-y-auto overscroll-contain bg-spine [scrollbar-color:var(--color-spine-hairline)_transparent] [scrollbar-width:thin] text-spine-ink transition-[transform,visibility] duration-200 ease-out focus:outline-none lg:sticky lg:top-0 lg:h-dvh lg:max-w-none lg:shrink-0 lg:visible lg:translate-x-0 ${
           open ? "visible translate-x-0" : "invisible -translate-x-full"
         }`}
       >
