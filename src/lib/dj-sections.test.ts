@@ -2,6 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   BUILD_BARS,
   BUILD_PEAK,
+  DROP_SURGE,
+  HOLD_BARS,
+  SECTION_BEAT,
+  UNKNOWN_SECTION_BEAT,
+  dropHold,
+  energyOnSection,
+  sectionBeat,
   HOLD_MAX_BARS,
   SECTION_ENERGY,
   SECTION_KICK,
@@ -237,5 +244,98 @@ describe("asHeard", () => {
     expect(asHeard(reading("Outro", null, 90, 1), reading("Intro", "Verse", 0, 2), 1)?.segment).toBe("Intro");
     expect(asHeard(null, reading("Chorus", "Drop", 29), 30)?.segment).toBe("Chorus");
     expect(asHeard(reading("Chorus", "Drop", 29), null, 30)).toBeNull();
+  });
+});
+
+describe("sectionBeat", () => {
+  const state = (section: string, upcoming: string | null, startBar: number | null): SectionState =>
+    followSection(null, reading(section, upcoming, startBar)).state!;
+
+  it("is middling for a song djay has not analysed", () => {
+    expect(sectionBeat(null, 10)).toBe(UNKNOWN_SECTION_BEAT);
+    expect(sectionBeat(state("Hook", null, 10), 12)).toBe(UNKNOWN_SECTION_BEAT);
+  });
+
+  it("hits hardest in a drop and not at all in a breakdown", () => {
+    expect(sectionBeat(state("Drop", "Breakdown", 40), 42)).toBe(1);
+    expect(sectionBeat(state("Breakdown", "Verse", 40), 42)).toBe(0);
+    for (const section of SECTIONS) expect(SECTION_BEAT[section]).toBeLessThanOrEqual(SECTION_BEAT.Drop);
+  });
+
+  it("finds the beat again as a breakdown winds up into the drop", () => {
+    const breakdown = state("Breakdown", "Drop", 40);
+    expect(sectionBeat(breakdown, 40)).toBe(0);
+    expect(sectionBeat(breakdown, 40 + BUILD_BARS / 2)).toBeCloseTo(SECTION_BEAT.Buildup / 2);
+    expect(sectionBeat(breakdown, 40 + BUILD_BARS)).toBe(SECTION_BEAT.Buildup);
+  });
+
+  it("never takes the beat down through a build", () => {
+    expect(sectionBeat(state("Chorus", "Drop", 40), 40 + BUILD_BARS)).toBe(SECTION_BEAT.Chorus);
+  });
+});
+
+describe("dropHold", () => {
+  const state = (section: string, upcoming: string | null): SectionState =>
+    followSection(null, reading(section, upcoming, 0)).state!;
+  const build = state("Buildup", "Drop");
+
+  it("gathers over the last bar before the next phrase line", () => {
+    // A build that began on bar 22 is due to drop on 30.
+    expect(dropHold(build, 22, null, 28.9)).toBe(0);
+    expect(dropHold(build, 22, null, 29)).toBe(0);
+    expect(dropHold(build, 22, null, 29.5)).toBeCloseTo(0.25);
+    expect(dropHold(build, 22, null, 29.99)).toBeGreaterThan(0.97);
+    // And lets go on the downbeat itself.
+    expect(dropHold(build, 22, null, 30)).toBe(0);
+  });
+
+  it("guesses again at the next phrase line when the build is longer", () => {
+    expect(dropHold(build, 22, null, 30.5)).toBe(0);
+    expect(dropHold(build, 22, null, 37.5)).toBeCloseTo(0.25);
+  });
+
+  it("uses the drop's bar when a frame has already named it", () => {
+    expect(dropHold(build, null, 33, 32.5)).toBeCloseTo(0.25);
+    expect(dropHold(build, 22, 33, 29.5)).toBe(0);
+  });
+
+  it("holds only before a drop", () => {
+    expect(dropHold(state("Breakdown", "Verse"), 22, null, 29.5)).toBe(0);
+    expect(dropHold(state("Drop", "Drop"), 22, null, 29.5)).toBe(0);
+    expect(dropHold(null, 22, null, 29.5)).toBe(0);
+  });
+
+  it("does not guess with nothing to count from", () => {
+    expect(dropHold(build, null, null, 29.5)).toBe(0);
+    expect(dropHold(build, 22, null, null)).toBe(0);
+    // A seek back before the section began.
+    expect(dropHold(build, 22, null, 21.5)).toBe(0);
+  });
+
+  it("follows the planner's dial: shallower below 1, still for longer above it", () => {
+    expect(dropHold(build, 22, null, 29.5, 0)).toBe(0);
+    expect(dropHold(build, 22, null, 29.5, 0.5)).toBeCloseTo(0.125);
+    expect(dropHold(build, 22, null, 29.5, 2)).toBeCloseTo(0.5);
+    expect(dropHold(build, 22, null, 29.9, 2)).toBe(1);
+    expect(dropHold(build, 22, null, 28.5, 2)).toBe(0);
+  });
+
+  it("takes HOLD_BARS to gather", () => {
+    expect(dropHold(build, 22, null, 30 - HOLD_BARS - 0.01)).toBe(0);
+  });
+});
+
+describe("energyOnSection", () => {
+  it("leaps as a drop lands and leaves everything else alone", () => {
+    expect(energyOnSection(1.2, "Drop")).toBe(DROP_SURGE);
+    expect(energyOnSection(2.2, "Drop")).toBe(2.2);
+    expect(energyOnSection(1.2, "Chorus")).toBe(1.2);
+    expect(energyOnSection(1.2, null)).toBe(1.2);
+  });
+
+  it("leaps as far as the planner's dial says, from the drop's own pace", () => {
+    expect(energyOnSection(1, "Drop", 0)).toBe(SECTION_ENERGY.Drop);
+    expect(energyOnSection(1, "Drop", 2)).toBeCloseTo(SECTION_ENERGY.Drop + 2 * (DROP_SURGE - SECTION_ENERGY.Drop));
+    expect(energyOnSection(1, "Drop", -1)).toBe(SECTION_ENERGY.Drop);
   });
 });

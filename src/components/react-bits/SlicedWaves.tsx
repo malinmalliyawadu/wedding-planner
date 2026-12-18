@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, type HTMLAttributes } from 'react';
-import { drivePace, takeKick, type MusicDriveRef } from './music-drive';
+import { drivePace, driveSwell, takeKick, type MusicDriveRef } from './music-drive';
 
 export interface SlicedWavesProps extends HTMLAttributes<HTMLDivElement> {
   color1?: string;
@@ -31,7 +31,7 @@ export interface SlicedWavesProps extends HTMLAttributes<HTMLDivElement> {
   lightMode?: boolean;
   paused?: boolean;
   dpr?: number;
-  /** The music (`music-drive.ts`): the waves heave with the level and roll faster, and a kick swells them. Never brighter. */
+  /** The music (`music-drive.ts`): the waves heave with the level and jump on the beat, roll faster, and a kick swells them. Never brighter. */
   drive?: MusicDriveRef;
 }
 
@@ -591,8 +591,9 @@ const SlicedWaves = ({
       const driven = s.drive?.current;
       if (moving) state.time += dt * s.speed * drivePace(driven);
       // The level is already a needle, rising fast and falling slowly, so the waves follow the
-      // loudness without twitching on each beat.
-      state.heave = driven ? 0.45 + 1.1 * driven.level : 1;
+      // loudness smoothly; the beat is its own push on top (`driveSwell`), off the grid, and
+      // flattens them before a drop.
+      state.heave = driven ? (0.45 + 1.1 * driven.level) * (reduce ? 1 : driveSwell(driven, 0.3)) : 1;
       const kick = takeKick(driven);
       if (kick > 0 && moving) state.swell = Math.max(state.swell, kick * 0.7);
       state.swell *= Math.exp(-dt / 0.8);

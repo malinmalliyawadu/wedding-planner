@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, type CSSProperties, type HTMLAttributes } from 'react';
-import { drivePace, spreadPoint, takeKick, type MusicDriveRef } from './music-drive';
+import { drivePace, driveSwell, spreadPoint, takeKick, type MusicDriveRef } from './music-drive';
 
 export type FerrofluidFlow = 'up' | 'down' | 'left' | 'right' | 'none';
 
@@ -31,7 +31,7 @@ export interface FerrofluidProps extends HTMLAttributes<HTMLDivElement> {
   paused?: boolean;
   dpr?: number;
   mixBlendMode?: CSSProperties['mixBlendMode'];
-  /** The music (`music-drive.ts`): the spikes rise with the level and the fluid rolls faster, and a kick is the click's pulse. Never brighter. */
+  /** The music (`music-drive.ts`): the spikes rise with the level and jump on the beat, the fluid rolls faster, and a kick is the click's pulse. Never brighter. */
   drive?: MusicDriveRef;
 }
 
@@ -737,8 +737,9 @@ const Ferrofluid = ({
       const driven = s.drive?.current;
       wander += dt * motion * (reduce ? 0 : s.speed) * drivePace(driven);
       // The level is already a needle, rising fast and falling slowly, so the spikes follow the
-      // loudness without twitching on each beat.
-      heave = driven ? 0.55 + 0.8 * driven.level : 1;
+      // loudness smoothly; the beat is its own push on top (`driveSwell`), off the grid, and
+      // sinks them before a drop.
+      heave = driven ? (0.55 + 0.8 * driven.level) * (reduce ? 1 : driveSwell(driven, 0.3)) : 1;
       if (takeKick(driven) > 0 && motion && !reduce) {
         const [px, py] = spreadPoint(++beats);
         const rect = container.getBoundingClientRect();

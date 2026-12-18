@@ -638,11 +638,21 @@ export const djFloor = pgTable(
     screenDelayMs: integer("screen_delay_ms").notNull().default(0),
     /** Whether the lyrics screen shows the beat test, for setting the delay by eye. */
     screenBeatTest: boolean("screen_beat_test").notNull().default(false),
+    /**
+     * How hard the lyrics screen's backdrop moves to the beat, and how
+     * big a drop's hold and surge are, as percentages of how they were
+     * built: 100 as built, 0 off, 200 twice (`MOVEMENT_MAX_PERCENT` in
+     * `dj-screen.ts`). Whole percentages, so no float is stored.
+     */
+    screenBeatPercent: integer("screen_beat_percent").notNull().default(100),
+    screenDropPercent: integer("screen_drop_percent").notNull().default(100),
   },
   (t) => [
     check("dj_floor_singleton", sql`${t.id} = 1`),
     check("dj_floor_skip_votes_positive", sql`${t.skipVotesNeeded} > 0`),
     check("dj_floor_screen_delay_range", sql`${t.screenDelayMs} between -500 and 2500`),
+    check("dj_floor_screen_beat_range", sql`${t.screenBeatPercent} between 0 and 200`),
+    check("dj_floor_screen_drop_range", sql`${t.screenDropPercent} between 0 and 200`),
   ],
 );
 
