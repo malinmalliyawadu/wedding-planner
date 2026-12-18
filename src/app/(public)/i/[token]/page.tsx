@@ -683,40 +683,44 @@ function Fact({
   note?: string;
   href?: string;
 }) {
-  const body = (
-    <>
-      <svg viewBox="0 0 24 24" className="mx-auto size-6 text-brass-bright" aria-hidden>
-        <Motif name={motif} />
-      </svg>
-      <dt className="eyebrow mt-3 text-brass">{label}</dt>
+  const external = href?.startsWith("http");
+  const valueText = (
+    // Balanced, so a value that has to wrap breaks in the middle rather
+    // than dropping its last word - "Saturday," over the date, never the
+    // year on a line of its own.
+    <span className="block font-display text-[1.05rem] leading-snug text-balance text-ink transition-colors group-hover:text-brass">
+      {value}
+    </span>
+  );
+  // A term and its definition have to be the dl's own children (inside
+  // the one div a dl allows), so the link lives in the definition and is
+  // stretched over the whole fact: the strip stays one big target each
+  // without an <a> wrapped round a <dt>, which broke the pairing for a
+  // screen reader.
+  return (
+    <div className={`relative px-3 text-center sm:px-6 sm:py-8 ${href ? "group nod-on-hover" : ""}`}>
+      <dt className="eyebrow text-brass">
+        <svg viewBox="0 0 24 24" className="mx-auto mb-3 block size-6 text-brass-bright" aria-hidden>
+          <Motif name={motif} />
+        </svg>
+        {label}
+      </dt>
       <dd className="mt-2">
-        {/* Balanced, so a value that has to wrap breaks in the middle
-            rather than dropping its last word - "Saturday," over the
-            date, never the year on a line of its own. */}
-        <span className="block font-display text-[1.05rem] leading-snug text-balance text-ink">
-          {value}
-        </span>
+        {href ? (
+          <a
+            href={href}
+            className="block rounded-md after:absolute after:inset-0 after:rounded-md after:content-['']"
+            {...(external ? { target: "_blank", rel: "noreferrer noopener" } : {})}
+          >
+            {valueText}
+          </a>
+        ) : (
+          valueText
+        )}
         {note && (
-          <span className="mt-1 block text-xs leading-snug text-balance text-ink-faint">
-            {note}
-          </span>
+          <span className="mt-1 block text-xs leading-snug text-balance text-ink-faint">{note}</span>
         )}
       </dd>
-    </>
-  );
-  return (
-    <div className="px-3 text-center sm:px-6 sm:py-8">
-      {href ? (
-        <a
-          href={href}
-          className="nod-on-hover block rounded-md transition-colors hover:text-brass"
-          {...(href.startsWith("http") ? { target: "_blank", rel: "noreferrer noopener" } : {})}
-        >
-          {body}
-        </a>
-      ) : (
-        body
-      )}
     </div>
   );
 }

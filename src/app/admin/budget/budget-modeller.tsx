@@ -322,7 +322,7 @@ export function BudgetModeller({
                   <tr
                     key={line.item.id}
                     className={`group border-b border-hairline/60 transition-colors duration-150 hover:bg-brass-tint/25 ${
-                      line.excluded ? "opacity-45" : ""
+                      line.excluded ? "sunk" : ""
                     }`}
                   >
                     <td className="px-4 py-2.5">

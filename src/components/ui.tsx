@@ -14,8 +14,11 @@ const BUTTON_VARIANTS = {
 } as const;
 
 const BUTTON_SIZES = {
-  md: "px-4 py-2 text-sm",
-  sm: "px-2.5 py-1.5 text-xs",
+  // A finger needs 44px and iOS zooms into anything under 16px, so both
+  // grow on a coarse pointer - the question is whether this is a finger,
+  // not how wide the screen is.
+  md: "px-4 py-2 text-sm pointer-coarse:min-h-11 pointer-coarse:text-base",
+  sm: "px-2.5 py-1.5 text-xs pointer-coarse:min-h-10 pointer-coarse:text-sm",
   icon: "p-1.5",
 } as const;
 

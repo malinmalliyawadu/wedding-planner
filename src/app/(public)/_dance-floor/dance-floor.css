@@ -27,7 +27,8 @@
   --moon-soft: rgb(251 244 234 / 0.72);
   --moon-faint: rgb(251 244 234 / 0.52);
   --line: rgb(251 244 234 / 0.1);
-  --line-strong: rgb(251 244 234 / 0.2);
+  /* Control outlines: 0.32 clears 3:1 against the night (0.2 was 1.8:1). */
+  --line-strong: rgb(251 244 234 / 0.32);
   /* Fairy lights and the bar's champagne: the one colour that means "you". */
   --champagne: #f3d9a4;
   --on-champagne: #2a1d0c;

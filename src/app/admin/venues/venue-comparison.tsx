@@ -495,7 +495,7 @@ function VenueRow({
         // without it the edit and delete buttons stay at opacity 0 forever.
         className={`group border-b border-hairline/60 transition-colors duration-150 last:border-0 hover:bg-brass-tint/25 ${
           open ? "bg-brass-tint/20" : ""
-        } ${viable ? "" : "opacity-45"}`}
+        } ${viable ? "" : "sunk"}`}
       >
         <RankCell rank={rank} />
 

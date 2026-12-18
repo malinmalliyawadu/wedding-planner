@@ -150,7 +150,7 @@ export default async function CompromisePage({
                       key={line.item.id}
                       className={`border-b border-hairline/60 last:border-0 transition-colors duration-150 hover:bg-brass-tint/25 ${
                         flagged ? "bg-brass-tint/30" : ""
-                      } ${line.excluded ? "opacity-45" : ""}`}
+                      } ${line.excluded ? "sunk" : ""}`}
                     >
                       <td className="px-4 py-2.5">
                         <span

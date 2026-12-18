@@ -19,8 +19,15 @@
 
   /* Ink */
   --color-ink: #212b25;
-  --color-ink-soft: #59645d;
-  --color-ink-faint: #8b948d;
+  /*
+   * Both pass AA as text on every surface they sit on (soft 6.6:1 and
+   * faint 5.0:1 on paper, faint 4.6:1 on the blush of the wash). Faint
+   * used to be #8b948d, 2.8:1, and it carried real text - table heads,
+   * every reply-card label - so "quiet" had become "unreadable". The
+   * step between them is kept by darkening soft along with faint.
+   */
+  --color-ink-soft: #4e5952;
+  --color-ink-faint: #626b64;
   --color-spine-ink: #ece7da; /* text on the spine */
   --color-spine-ink-soft: #a4ae9f;
 
@@ -522,6 +529,11 @@
     border-radius: 2px;
   }
 
+  /* Brass is 2.5:1 on the spine's dark cloth; the bright brass is 6.9:1. */
+  .bg-spine :focus-visible {
+    outline-color: var(--color-brass-bright);
+  }
+
   button,
   [role="button"] {
     cursor: pointer;
@@ -542,6 +554,12 @@
     *::before,
     *::after {
       animation-duration: 0.01ms !important;
+      /*
+       * Once, not forever: an infinite spinner or pulse at 0.01ms a loop
+       * shows an arbitrary frame each paint, which is a strobe, not
+       * stillness. One iteration settles it on its last frame.
+       */
+      animation-iteration-count: 1 !important;
       transition-duration: 0.01ms !important;
     }
   }
@@ -552,6 +570,23 @@
   font-weight: 600;
   letter-spacing: var(--tracking-caps-wide);
   text-transform: uppercase;
+}
+
+/*
+ * A row that has sunk to the bottom of a list: a budget line cut from
+ * this scenario, a venue that cannot be booked at these numbers, one
+ * nobody has compared yet. It used to be the whole row at 45% opacity,
+ * which took ink to 2.6:1 and the faint text to 1.6:1 - the rows were
+ * still there to be read and could not be. Now the row recedes by
+ * colour: every piece of text drops to faint ink, which still passes,
+ * and the paper behind it greys a little. `!important` because the cells
+ * set their own colours and those have to lose here.
+ */
+@utility sunk {
+  background-color: color-mix(in srgb, var(--color-paper) 70%, transparent);
+  & :where(*) {
+    color: var(--color-ink-faint) !important;
+  }
 }
 
 /* Double hairline: the engraved stationery rule under headers. */
@@ -1690,7 +1725,11 @@ main[data-envelope="pending"] .rise-now {
 @utility field-line {
   width: 100%;
   border: 0;
-  border-bottom: 1px solid var(--color-hairline-strong);
+  /*
+   * The line is the field's only boundary, so it has to clear 3:1 as a
+   * control does (WCAG 1.4.11); the hairline it used to be was 1.9:1.
+   */
+  border-bottom: 1px solid color-mix(in srgb, var(--color-ink-faint) 80%, var(--color-card));
   border-radius: 0;
   background: transparent;
   padding: 0.5rem 0;
@@ -1729,7 +1768,8 @@ main[data-envelope="pending"] .rise-now {
   flex: none;
   width: 1.05rem;
   height: 1.05rem;
-  border: 1px solid var(--color-hairline-strong);
+  /* 3:1 or better at rest, like the field line: it is the control. */
+  border: 1px solid color-mix(in srgb, var(--color-ink-faint) 80%, var(--color-card));
   background: var(--color-card);
   transition:
     background-color 150ms ease-out,
@@ -1760,7 +1800,7 @@ main[data-envelope="pending"] .rise-now {
   transition: stroke-dashoffset 220ms cubic-bezier(0.32, 0.72, 0.3, 1) 70ms;
 }
 .reply-choice:hover .reply-box {
-  border-color: var(--color-ink-faint);
+  border-color: var(--color-ink-soft);
 }
 /* Pressed, while the finger is on it. */
 .reply-choice:active .reply-box {

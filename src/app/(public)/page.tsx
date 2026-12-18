@@ -145,7 +145,7 @@ export default async function LandingPage() {
        */}
       <Link
         href="/admin"
-        className="mt-10 inline-flex min-h-11 items-center rounded-md px-3 text-xs text-ink-faint/70 transition-colors hover:text-ink-soft"
+        className="mt-10 inline-flex min-h-11 items-center rounded-md px-3 text-xs text-ink-faint transition-colors hover:text-ink-soft"
       >
         Planning
       </Link>

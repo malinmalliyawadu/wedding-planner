@@ -773,7 +773,7 @@ function RankRow({
   return (
     <tr
       className={`border-b border-hairline/60 transition-colors duration-150 last:border-0 hover:bg-brass-tint/25 ${
-        entry.uncompared ? "opacity-45" : ""
+        entry.uncompared ? "sunk" : ""
       }`}
     >
       <td className="figures px-4 py-3 text-right align-top text-ink-faint">

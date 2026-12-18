@@ -497,7 +497,7 @@ function Meter({ value, max }: { value: number; max: number }) {
         {Array.from({ length: max }, (_, i) => (
           <span
             key={i}
-            className={`h-1.5 w-3.5 rounded-full transition-colors duration-300 ${i < value ? "bg-(--rose)" : "bg-white/15"}`}
+            className={`h-1.5 w-3.5 rounded-full transition-colors duration-300 ${i < value ? "bg-(--rose)" : "bg-white/30"}`}
           />
         ))}
       </span>
