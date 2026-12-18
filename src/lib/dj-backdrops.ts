@@ -14,7 +14,14 @@
  * photo wall, the guests' uploads and the booth's prints drifting past
  * in tilted rows. It needs photographs to show, so Auto passes over it
  * until the album has a wall's worth (`MIN_ALBUM_PHOTOS`).
+ *
+ * Each backdrop has looks: the room's own, and React Bits' presets for
+ * it (`BACKDROP_LOOKS`). A song is shown one look of one backdrop, and
+ * what Auto may choose from, or what the couple choose, can be either -
+ * a whole backdrop or a single look.
  */
+
+import { REACT_BITS_PRESETS, type BackdropPresets } from "@/components/react-bits/presets";
 
 export const BACKDROPS = [
   "starfield",
@@ -52,9 +59,6 @@ export const BACKDROPS = [
   "waves",
 ] as const;
 export type Backdrop = (typeof BACKDROPS)[number];
-
-export type BackdropChoice = Backdrop | "auto";
-export const BACKDROP_CHOICES: readonly BackdropChoice[] = ["auto", ...BACKDROPS];
 
 /**
  * Which songs a backdrop suits on Auto. The starfield is the room's own -
@@ -245,12 +249,116 @@ export const MIN_ALBUM_PHOTOS = 8;
  */
 export const CALM_BELOW_BPM = 100;
 
-/** What the stored setting means; anything unknown (a backdrop since removed, say) is Auto. */
-export function parseBackdropChoice(value: unknown): BackdropChoice {
-  return typeof value === "string" && (BACKDROP_CHOICES as readonly string[]).includes(value)
-    ? (value as BackdropChoice)
-    : "auto";
+/**
+ * A backdrop's looks. The first is always the room's own: the backdrop
+ * as the screen has always drawn it, in the room's four lights and tuned
+ * so the words read over it. The rest are React Bits' presets for it
+ * (`REACT_BITS_PRESETS`), drawn in their own colours, laid over that
+ * tuning by `backdrop.tsx`. Satin, Colour Bends and Splash have only the
+ * room's, because React Bits gives them no presets.
+ */
+export const ROOM_LOOK = "room";
+
+/** One of a backdrop's looks, written `backdrop:look` - which is also how it is stored. */
+export type LookRef = `${Backdrop}:${string}`;
+
+export interface LookInfo {
+  /** Upstream's key for the preset, or `ROOM_LOOK`. */
+  id: string;
+  label: string;
+  /** The look's own mood, which is its backdrop's unless the preset says otherwise (`LOOK_MOODS`). */
+  mood: Mood;
 }
+
+/**
+ * Looks whose preset moves at a different pace from the backdrop it
+ * belongs to: a tunnel is lively, but its "Calm" preset slows the cables
+ * to a drift and thins the pulses, and suits a ballad better than most
+ * of the calm backdrops do. Only where the preset plainly says so - the
+ * word in its name, or a doubled speed - so a look's mood is never a
+ * judgement about which picture is nicer.
+ */
+const LOOK_MOODS: Partial<Record<LookRef, Mood>> = {
+  "starfield:hyperdrive": "lively",
+  "starfield:drift": "calm",
+  "photos:rush": "lively",
+  "photos:calm": "calm",
+  "tunnel:calm": "calm",
+  "ferrofluid:calm": "calm",
+  "grid:calm": "calm",
+  "plasma-wave:calm": "calm",
+  "lightning:calm": "calm",
+  "waves:rain": "lively",
+  "waves:dune": "lively",
+};
+
+const PRESETS: Partial<Record<Backdrop, BackdropPresets>> = REACT_BITS_PRESETS;
+
+export const BACKDROP_LOOKS: Record<Backdrop, readonly LookInfo[]> = (() => {
+  const looks = {} as Record<Backdrop, readonly LookInfo[]>;
+  for (const backdrop of BACKDROPS) {
+    const mood = BACKDROP_INFO[backdrop].mood;
+    looks[backdrop] = [
+      { id: ROOM_LOOK, label: "Room", mood },
+      ...(PRESETS[backdrop]?.looks ?? []).map(({ id, label }) => ({
+        id,
+        label,
+        mood: LOOK_MOODS[`${backdrop}:${id}`] ?? mood,
+      })),
+    ];
+  }
+  return looks;
+})();
+
+/** Every look of every backdrop, backdrop by backdrop in the order of `BACKDROPS`, the room's first. */
+export const LOOK_REFS: readonly LookRef[] = BACKDROPS.flatMap((backdrop) =>
+  BACKDROP_LOOKS[backdrop].map(({ id }): LookRef => `${backdrop}:${id}`),
+);
+
+const LOOK_INDEX = new Map<string, { backdrop: Backdrop; info: LookInfo }>(
+  BACKDROPS.flatMap((backdrop) =>
+    BACKDROP_LOOKS[backdrop].map((info) => [`${backdrop}:${info.id}`, { backdrop, info }]),
+  ),
+);
+
+export const roomLook = (backdrop: Backdrop): LookRef => `${backdrop}:${ROOM_LOOK}`;
+
+/** Whose look this is, and which of its looks. Only for a real look (`isLookRef`). */
+export function splitLook(ref: LookRef): { backdrop: Backdrop; look: LookInfo } {
+  const entry = LOOK_INDEX.get(ref);
+  if (!entry) throw new Error(`Unknown look: ${ref}`);
+  return { backdrop: entry.backdrop, look: entry.info };
+}
+
+export const backdropOf = (ref: LookRef): Backdrop => splitLook(ref).backdrop;
+
+export function isLookRef(value: unknown): value is LookRef {
+  return typeof value === "string" && LOOK_INDEX.has(value);
+}
+
+function isBackdrop(value: unknown): value is Backdrop {
+  return typeof value === "string" && (BACKDROPS as readonly string[]).includes(value);
+}
+
+/**
+ * What the couple chose in the planner: Auto, a backdrop - which then
+ * wears a different one of its looks each song - or one look of one
+ * backdrop, shown whatever plays.
+ */
+export type BackdropChoice = "auto" | Backdrop | LookRef;
+
+/**
+ * What the stored setting means; anything unknown (a backdrop or a look
+ * since removed, say) is Auto. A choice stored before backdrops had looks
+ * is a backdrop's name, which is still a choice - the backdrop, now in
+ * all its looks.
+ */
+export function parseBackdropChoice(value: unknown): BackdropChoice {
+  return value === "auto" || isBackdrop(value) || isLookRef(value) ? value : "auto";
+}
+
+/** What can be left out of Auto: a whole backdrop, or one of its looks. */
+export type AutoExclusion = Backdrop | LookRef;
 
 /** FNV-1a: small, fast and well spread, which is all choosing from a handful needs. */
 function hash(text: string): number {
@@ -263,54 +371,108 @@ function hash(text: string): number {
 }
 
 /**
- * What the stored list of backdrops left out of Auto means: the ones it
- * names that still exist, in the order of `BACKDROPS`. Stored as the ones
- * left *out* rather than the ones kept in, so a backdrop added later joins
- * Auto without anyone opening the planner, and one since retired is
- * simply never matched.
+ * What the stored list of what is left out of Auto means: the backdrops
+ * and looks it names that still exist, each backdrop followed by its
+ * looks, in the order of `LOOK_REFS` - and a look not at all where its
+ * whole backdrop is left out, which already says it. Stored as what is
+ * left *out* rather than what is kept in, so a backdrop or a look added
+ * later joins Auto without anyone opening the planner, and one since
+ * retired is simply never matched. A list from before looks names only
+ * backdrops, and means what it always did.
  */
-export function parseAutoExcluded(value: unknown): Backdrop[] {
+export function parseAutoExcluded(value: unknown): AutoExclusion[] {
   if (!Array.isArray(value)) return [];
-  return BACKDROPS.filter((backdrop) => value.includes(backdrop));
+  return BACKDROPS.flatMap((backdrop): AutoExclusion[] =>
+    value.includes(backdrop) ? [backdrop] : looksOf(backdrop).filter((ref) => value.includes(ref)),
+  );
+}
+
+/** A backdrop's looks, as refs. */
+export const looksOf = (backdrop: Backdrop): LookRef[] =>
+  BACKDROP_LOOKS[backdrop].map(({ id }): LookRef => `${backdrop}:${id}`);
+
+/**
+ * The list of what is left out of Auto with one backdrop or one look put
+ * in or left out, in its canonical form (`parseAutoExcluded`): a
+ * backdrop all of whose looks are left out is written as the backdrop,
+ * and putting one look of a backdrop left out whole back in leaves out
+ * the rest of its looks one by one. Putting a backdrop in puts in every
+ * look of it. Whether the result leaves Auto anything is the caller's
+ * question (`leavesAutoNothing`).
+ */
+export function withLeftOut(
+  excluded: readonly AutoExclusion[],
+  target: AutoExclusion,
+  leftOut: boolean,
+): AutoExclusion[] {
+  const backdrop = isLookRef(target) ? backdropOf(target) : target;
+  const looks = looksOf(backdrop);
+  const out = looks.filter((ref) => (ref === target || target === backdrop ? leftOut : isLeftOut(ref, excluded)));
+  const others = excluded.filter((entry) => entry !== backdrop && !(looks as readonly string[]).includes(entry));
+  const mine: AutoExclusion[] = out.length === looks.length ? [backdrop] : out;
+  return parseAutoExcluded([...others, ...mine]);
+}
+
+/** Whether a list of what is left out leaves Auto no look at all - which the planner refuses. */
+export function leavesAutoNothing(excluded: readonly AutoExclusion[]): boolean {
+  return LOOK_REFS.every((ref) => isLeftOut(ref, excluded));
+}
+
+/** Whether a look is left out of Auto, by itself or with its whole backdrop. */
+export function isLeftOut(ref: LookRef, excluded: readonly AutoExclusion[]): boolean {
+  return excluded.includes(ref) || excluded.includes(backdropOf(ref));
 }
 
 /**
- * The backdrops Auto may choose from: every one the couple have not left
- * out, and the photo wall only once the album holds `MIN_ALBUM_PHOTOS`.
+ * The looks Auto may choose from: every one the couple have not left
+ * out, and the photo wall's only once the album holds `MIN_ALBUM_PHOTOS`.
  * Leaving out all of them would leave Auto nothing to show, which the
  * planner refuses; should a stored list say so anyway, Auto uses them all.
  */
-export function autoPool(excluded: readonly Backdrop[] = [], albumSize = 0): Backdrop[] {
-  const shown = BACKDROPS.filter((backdrop) => backdrop !== "photos" || albumSize >= MIN_ALBUM_PHOTOS);
-  const pool = shown.filter((backdrop) => !excluded.includes(backdrop));
+export function autoPool(excluded: readonly AutoExclusion[] = [], albumSize = 0): LookRef[] {
+  const shown = LOOK_REFS.filter((ref) => backdropOf(ref) !== "photos" || albumSize >= MIN_ALBUM_PHOTOS);
+  const pool = shown.filter((ref) => !isLeftOut(ref, excluded));
   return pool.length > 0 ? pool : shown;
 }
 
 /**
- * The backdrops Auto chooses from for a song at `bpm`, out of those it is
- * allowed (`autoPool`, which keeps the photo wall back until the album is
- * big enough); all of those when the tempo is not known, and all
- * of them too when every backdrop that suits the tempo has been left out -
- * a backdrop of the wrong mood beats showing the same one all night.
+ * The looks out of `looks` that suit a song at `bpm`: all of them when
+ * the tempo is not known, and all of them too when none suits it - a
+ * look of the wrong mood beats showing the same one all night.
  */
-export function backdropsFor(bpm: number | null, albumSize: number, excluded: readonly Backdrop[] = []): Backdrop[] {
-  const pool = autoPool(excluded, albumSize);
-  if (bpm === null || !Number.isFinite(bpm) || bpm <= 0) return pool;
+function suited(looks: readonly LookRef[], bpm: number | null): LookRef[] {
+  if (bpm === null || !Number.isFinite(bpm) || bpm <= 0) return [...looks];
   const mood: Mood = bpm < CALM_BELOW_BPM ? "calm" : "lively";
-  const suited = pool.filter((backdrop) => BACKDROP_INFO[backdrop].mood === mood || BACKDROP_INFO[backdrop].mood === "any");
-  return suited.length > 0 ? suited : pool;
+  const fit = looks.filter((ref) => {
+    const { look } = splitLook(ref);
+    return look.mood === mood || look.mood === "any";
+  });
+  return fit.length > 0 ? fit : [...looks];
+}
+
+/** The looks Auto chooses from for a song at `bpm`, out of those it is allowed (`autoPool`). */
+export function looksFor(bpm: number | null, albumSize: number, excluded: readonly AutoExclusion[] = []): LookRef[] {
+  return suited(autoPool(excluded, albumSize), bpm);
 }
 
 /**
- * The backdrop to show. A choice other than Auto is shown whatever plays,
- * left out of Auto or not - leaving one out is about what Auto picks -
- * except the photo wall with no photographs to put on it, which is the
+ * The look to show.
+ *
+ * A look chosen by hand is shown whatever plays, and a backdrop chosen
+ * by hand wears one of its looks per song - one its tempo suits, never
+ * the look it wore for the song before, its room's between songs. Left
+ * out of Auto or not: leaving one out is about what Auto picks. Except
+ * the photo wall with no photographs to put on it, which is the
  * starfield until the first one arrives.
+ *
  * On Auto, nothing on air is the starfield - the room before the dancing
- * and between songs - unless it has been left out, when the backdrop
- * already up stays up. A song gets one of the backdrops its tempo suits,
- * by a hash of its key, passing over the backdrop shown before it so two
- * songs in a row never look alike.
+ * and between songs - unless it has been left out, when the look already
+ * up stays up. A song gets a backdrop with a look its tempo suits, and
+ * then one of those looks, each by a hash of the song's key. The backdrop
+ * is chosen first, not the look: choosing among looks would show the
+ * backdrops with eight presets eight times as often as Satin. It passes
+ * over the backdrop shown before, so two songs in a row never look alike
+ * - a tunnel and the same tunnel in other colours would.
  */
 export function backdropFor({
   choice,
@@ -324,21 +486,39 @@ export function backdropFor({
   /** The on-air song's key (`screenSongKey`), or null when nothing is on air. */
   songKey: string | null;
   bpm: number | null;
-  /** The backdrop showing until now, or null. */
-  previous: Backdrop | null;
+  /** The look showing until now, or null. */
+  previous: LookRef | null;
   /** How many photographs the photo wall has to show. */
   albumSize: number;
-  /** The backdrops the couple left out of Auto (`parseAutoExcluded`). */
-  excluded?: readonly Backdrop[];
-}): Backdrop {
-  if (choice === "photos" && albumSize === 0) return "starfield";
-  if (choice !== "auto") return choice;
+  /** What the couple left out of Auto (`parseAutoExcluded`). */
+  excluded?: readonly AutoExclusion[];
+}): LookRef {
+  const starfield = roomLook("starfield");
+  if (choice !== "auto") {
+    const backdrop = isLookRef(choice) ? backdropOf(choice) : choice;
+    if (backdrop === "photos" && albumSize === 0) return starfield;
+    if (isLookRef(choice)) return choice;
+    if (songKey === null) return roomLook(choice);
+    const looks = suited(looksOf(choice), bpm);
+    const fresh = looks.length > 1 ? looks.filter((ref) => ref !== previous) : looks;
+    return fresh[hash(songKey) % fresh.length];
+  }
+
   if (songKey === null) {
     const pool = autoPool(excluded, albumSize);
-    if (pool.includes("starfield")) return "starfield";
-    return previous !== null && pool.includes(previous) ? previous : pool[0];
+    if (pool.includes(starfield)) return starfield;
+    // The starfield in another of its looks, if only its room's is left out.
+    const stars = pool.filter((ref) => backdropOf(ref) === "starfield");
+    if (stars.length > 0) return previous !== null && stars.includes(previous) ? previous : stars[0];
+    if (previous !== null && pool.includes(previous)) return previous;
+    return pool[0];
   }
-  const pool = backdropsFor(bpm, albumSize, excluded);
-  const fresh = pool.length > 1 ? pool.filter((backdrop) => backdrop !== previous) : pool;
-  return fresh[hash(songKey) % fresh.length];
+
+  const looks = looksFor(bpm, albumSize, excluded);
+  const backdrops = [...new Set(looks.map(backdropOf))];
+  const before = previous === null ? null : backdropOf(previous);
+  const fresh = backdrops.length > 1 ? backdrops.filter((backdrop) => backdrop !== before) : backdrops;
+  const backdrop = fresh[hash(songKey) % fresh.length];
+  const its = looks.filter((ref) => backdropOf(ref) === backdrop);
+  return its[hash(`${songKey}|${backdrop}`) % its.length];
 }

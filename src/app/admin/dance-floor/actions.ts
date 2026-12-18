@@ -15,7 +15,15 @@ import {
   updateFloor,
 } from "@/lib/dj-floor";
 import { isEffectName } from "@/lib/dj-effects";
-import { BACKDROPS, BACKDROP_CHOICES, type Backdrop, type BackdropChoice } from "@/lib/dj-backdrops";
+import {
+  BACKDROPS,
+  LOOK_REFS,
+  leavesAutoNothing,
+  parseAutoExcluded,
+  parseBackdropChoice,
+  type AutoExclusion,
+  type BackdropChoice,
+} from "@/lib/dj-backdrops";
 import { FLOOR_ACCESS, type FloorAccess } from "@/lib/dj-queue";
 import { MOVEMENT_MAX_PERCENT, SOUND_DELAY_MAX_MS, SOUND_DELAY_MIN_MS } from "@/lib/dj-screen";
 import { cleanSongText } from "@/lib/songs";
@@ -37,31 +45,34 @@ export async function setFloorAccess(access: FloorAccess): Promise<ActionResult>
   return done();
 }
 
-/** The lyrics screen's background, which the screen picks up within a couple of seconds. */
+/**
+ * The lyrics screen's background - Auto, a backdrop in all its looks, or
+ * one look - which the screen picks up within a couple of seconds.
+ */
 export async function setScreenBackdrop(backdrop: BackdropChoice): Promise<ActionResult> {
   await requireAdmin();
 
-  if (!BACKDROP_CHOICES.includes(backdrop)) return { status: "error", message: "Unknown background." };
+  if (parseBackdropChoice(backdrop) !== backdrop) return { status: "error", message: "Unknown background." };
   await updateFloor({ screenBackdrop: backdrop });
   return done();
 }
 
-const excludedSchema = z
-  .array(z.enum(BACKDROPS))
-  .max(BACKDROPS.length - 1, "Auto needs at least one backdrop to choose from.");
+const excludedSchema = z.array(z.string()).max(BACKDROPS.length + LOOK_REFS.length);
 
 /**
- * The backdrops Auto never picks, as a whole list - so two quick taps in
- * the planner each say where they want things to end up rather than
- * toggling against a list the other has already changed.
+ * The backdrops and looks Auto never picks, as a whole list - so two
+ * quick taps in the planner each say where they want things to end up
+ * rather than toggling against a list the other has already changed.
  */
-export async function setAutoExcluded(excluded: Backdrop[]): Promise<ActionResult> {
+export async function setAutoExcluded(excluded: AutoExclusion[]): Promise<ActionResult> {
   await requireAdmin();
 
   const parsed = excludedSchema.safeParse(excluded);
-  if (!parsed.success) return { status: "error", message: parsed.error.issues[0].message };
-  // In `BACKDROPS` order and without repeats, whatever order the taps came in.
-  await updateFloor({ screenAutoExcluded: BACKDROPS.filter((backdrop) => parsed.data.includes(backdrop)) });
+  if (!parsed.success) return { status: "error", message: "Unknown backdrops." };
+  // In `LOOK_REFS` order, without repeats or anything unknown, whatever order the taps came in.
+  const list = parseAutoExcluded(parsed.data);
+  if (leavesAutoNothing(list)) return { status: "error", message: "Auto needs at least one look to choose from." };
+  await updateFloor({ screenAutoExcluded: list });
   return done();
 }
 
