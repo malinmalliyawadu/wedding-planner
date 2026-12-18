@@ -21,11 +21,19 @@ import {
   mixPresence,
   clockOffset,
   clockSample,
+  deckLevel,
   levelFromDb,
   lyricView,
   parseScreenAnswer,
   parseScreenFrame,
+  parseScreenSettings,
   phraseBegins,
+  NO_SURGES,
+  SECTION_SURGE,
+  surgeAt,
+  type Surges,
+  SOUND_DELAY_MAX_MS,
+  SOUND_DELAY_MIN_MS,
   runOn,
   samePlay,
   screenSongKey,
@@ -49,8 +57,10 @@ const deck = (overrides: Partial<ScreenDeck>): ScreenDeck => ({
   barPhase: 0,
   bar: 10,
   meterDb: -8,
+  loudnessDb: -9,
   playing: true,
   segment: null,
+  segmentBar: null,
   upcomingSegment: null,
   ...overrides,
 });
@@ -79,6 +89,15 @@ describe("parseScreenFrame", () => {
     const old = { decks: { onAir: 1, mixing: false, decks: [deck({})] }, song: null };
     expect(parseScreenFrame(old)?.decks?.crossfader).toBeNull();
     expect(parseScreenFrame({ ...old, decks: { ...old.decks, crossfader: 1.5 } })).toBeNull();
+  });
+
+  it("reads a deck from a bridge that sends no loudness or part's bar as not knowing them", () => {
+    const older: Partial<ScreenDeck> = deck({});
+    delete older.loudnessDb;
+    delete older.segmentBar;
+    const read = parseScreenFrame({ decks: { onAir: 1, mixing: false, decks: [older] }, song: null });
+    expect(read?.decks?.decks[0].loudnessDb).toBeNull();
+    expect(read?.decks?.decks[0].segmentBar).toBeNull();
   });
 });
 
@@ -130,6 +149,14 @@ describe("runOn", () => {
       barPhase: 1.5,
       bar: 11,
     });
+  });
+
+  it("looks back for a room that hears the song late, across the bar line", () => {
+    // Two beats a second: a quarter of a second before beat 0.25 of bar 10 is beat 3.75 of bar 9.
+    const back = runOn(deck({ timeS: 30, barPhase: 0.25, bpm: 120 }), -250);
+    expect(back.timeS).toBeCloseTo(29.75);
+    expect(back.barPhase).toBeCloseTo(3.75);
+    expect(back.bar).toBe(9);
   });
 
   it("holds a stopped deck where it is", () => {
@@ -224,13 +251,102 @@ describe("the music into the stars", () => {
     expect(beatFlash(null)).toBe(0);
   });
 
-  it("surges at the top of an eight-bar phrase and nowhere else", () => {
-    expect(phraseBegins(15, 16)).toBe(true);
-    expect(phraseBegins(16, 16)).toBe(false);
-    expect(phraseBegins(16, 17)).toBe(false);
+  it("surges at the top of an eight-bar phrase, counted from where the part began", () => {
+    // As measured: a part beginning on bar 22 has its phrases on 30 and 38, not 24 and 32.
+    expect(phraseBegins(29, 30, 22)).toBe(true);
+    expect(phraseBegins(37, 38, 22)).toBe(true);
+    expect(phraseBegins(23, 24, 22)).toBe(false);
+    expect(phraseBegins(30, 30, 22)).toBe(false);
+    expect(phraseBegins(30, 31, 22)).toBe(false);
+    // The part's own first bar is its own surge, not a phrase's.
+    expect(phraseBegins(21, 22, 22)).toBe(false);
     // A jump back to a cue point is not the music arriving somewhere.
-    expect(phraseBegins(40, 8)).toBe(false);
-    expect(phraseBegins(null, 16)).toBe(false);
+    expect(phraseBegins(46, 30, 22)).toBe(false);
+    expect(phraseBegins(null, 30, 22)).toBe(false);
+    // With no part named there is nothing to count from.
+    expect(phraseBegins(15, 16, null)).toBe(false);
+  });
+
+  it("reads a deck's level from its averaged loudness, or its meter from an older bridge", () => {
+    expect(deckLevel(deck({ loudnessDb: -20, meterDb: -4 }))).toBeCloseTo(0.5);
+    expect(deckLevel(deck({ loudnessDb: null, meterDb: -4 }))).toBe(1);
+    expect(deckLevel(deck({ loudnessDb: null, meterDb: null }))).toBe(0);
+  });
+});
+
+describe("the surges", () => {
+  type Now = { deck?: number | null; bar: number | null; sectionBar: number | null; level?: number };
+  /** Runs frames through `surgeAt` from the start, and the surge each one gave. */
+  const run = (frames: Now[], from: Surges = NO_SURGES) => {
+    let state = from;
+    return frames.map((f) => {
+      const out = surgeAt(state, { deck: f.deck === undefined ? 2 : f.deck, level: f.level ?? 0.8, ...f });
+      state = out.state;
+      return out.kick;
+    });
+  };
+
+  it("leaps at each phrase counted from where the part began, and not before a part is known", () => {
+    const kicks = run([
+      { bar: 13, sectionBar: null },
+      { bar: 14, sectionBar: null },
+      { bar: 22, sectionBar: 22 },
+      { bar: 29, sectionBar: 22 },
+      { bar: 30, sectionBar: 22 },
+      { bar: 31, sectionBar: 22 },
+    ]);
+    expect(kicks[1]).toBe(0);
+    // Unknown to known, as the bridge learns it on the part's downbeat: the part's own leap.
+    expect(kicks[2]).toBe(SECTION_SURGE);
+    expect(kicks[3]).toBe(0);
+    expect(kicks[4]).toBeCloseTo(0.85);
+    expect(kicks[5]).toBe(0);
+  });
+
+  it("does not leap on the first frame it sees, whatever it is in the middle of", () => {
+    expect(run([{ bar: 30, sectionBar: 30 }, { bar: 30, sectionBar: 30 }])).toEqual([0, 0]);
+  });
+
+  it("holds a new part for its downbeat when the room hears the song later than the frame arrives", () => {
+    // The frame naming bar 30's part arrives while bar 29 is still being drawn.
+    const kicks = run([
+      { bar: 29, sectionBar: 22 },
+      { bar: 29, sectionBar: 30 },
+      { bar: 29, sectionBar: 30 },
+      { bar: 30, sectionBar: 30 },
+      { bar: 30, sectionBar: 30 },
+    ]);
+    expect(kicks).toEqual([0, 0, 0, SECTION_SURGE, 0]);
+  });
+
+  it("gives a downbeat one leap when the phrase is drawn before the frame naming the part arrives", () => {
+    const kicks = run([
+      { bar: 29, sectionBar: 22 },
+      { bar: 30, sectionBar: 22 },
+      { bar: 30, sectionBar: 30 },
+      { bar: 31, sectionBar: 30 },
+    ]);
+    expect(kicks[1]).toBeGreaterThan(0);
+    expect(kicks.slice(2)).toEqual([0, 0]);
+  });
+
+  it("does not leap at a handover or for a quiet phrase", () => {
+    // The next song is on the other deck: its part is not a new part of this song.
+    expect(run([{ bar: 37, sectionBar: 30 }, { deck: 1, bar: 0, sectionBar: 0 }, { deck: 1, bar: 1, sectionBar: 0 }])).toEqual([0, 0, 0]);
+    expect(run([{ bar: 37, sectionBar: 30, level: 0.1 }, { bar: 38, sectionBar: 30, level: 0.1 }])).toEqual([0, 0]);
+    // Nothing playing.
+    expect(run([{ deck: null, bar: null, sectionBar: null }, { deck: null, bar: null, sectionBar: null }])).toEqual([0, 0]);
+  });
+});
+
+describe("the planner's settings for the screen", () => {
+  it("reads the sound delay and the beat test, and defaults what is missing or out of range", () => {
+    expect(parseScreenSettings({ delayMs: 120, beatTest: true, backdrop: "auto" })).toEqual({ delayMs: 120, beatTest: true });
+    expect(parseScreenSettings({ delayMs: -300 })).toEqual({ delayMs: -300, beatTest: false });
+    expect(parseScreenSettings({ delayMs: SOUND_DELAY_MAX_MS + 1, beatTest: "yes" })).toEqual({ delayMs: 0, beatTest: false });
+    expect(parseScreenSettings({ delayMs: SOUND_DELAY_MIN_MS - 1 }).delayMs).toBe(0);
+    expect(parseScreenSettings({ delayMs: 12.5 }).delayMs).toBe(0);
+    expect(parseScreenSettings(null)).toEqual({ delayMs: 0, beatTest: false });
   });
 });
 

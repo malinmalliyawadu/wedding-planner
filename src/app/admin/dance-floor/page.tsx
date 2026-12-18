@@ -27,6 +27,7 @@ import {
   AutoRefresh,
   BackdropPicker,
   EffectsPanel,
+  ScreenTiming,
   ShareCodeCard,
   ThresholdForm,
 } from "./controls";
@@ -173,6 +174,11 @@ export default async function DanceFloorAdminPage() {
         <section>
           <h2 className="eyebrow mb-2 text-brass">Lyrics screen backdrop</h2>
           <BackdropPicker backdrop={parseBackdropChoice(floor.screenBackdrop)} />
+        </section>
+
+        <section>
+          <h2 className="eyebrow mb-2 text-brass">Lyrics screen timing</h2>
+          <ScreenTiming delayMs={floor.screenDelayMs} beatTest={floor.screenBeatTest} />
         </section>
 
         <section>

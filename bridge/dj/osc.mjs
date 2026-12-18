@@ -37,6 +37,29 @@ const PLAYING_WINDOW_MS = 1000;
  * busy moment on the Mac without counting a jump to a cue point.
  */
 const MAX_STEP_S = 0.5;
+/**
+ * How long the screen's loudness takes to follow the meter: the time to
+ * close all but 1/e of the gap, so it reads roughly the last bar or two.
+ * djay's meter is not a beat signal - measured on 6.0.2 it swings about
+ * 5 dB inside every beat, at no steady point in it - and the screen hears
+ * it only a few times a second, so a raw reading is a dice roll each
+ * time. Averaged, it says how hard the music is going, which is what the
+ * screen wants it for; the beat comes from the grid.
+ */
+export const LOUDNESS_TAU_MS = 1000;
+/** The quietest a meter reading counts as, so a silent deck's -300 does not swamp the average. */
+const LOUDNESS_FLOOR_DB = -60;
+/**
+ * How soon after a downbeat a new part of the song must be named for that
+ * downbeat to be where it began. Measured on 6.0.2, a part that begins
+ * while the deck plays is named 0.002-0.04 beats after its downbeat, and
+ * is always the part djay had announced as coming next (`upcomingType`,
+ * sent just before it). djay also names the part at other moments - half
+ * a beat into a bar as a mix finishes, or cleared and named again 3.77
+ * beats into one after a tempo sync - and those say what the part is,
+ * not where it began.
+ */
+const SEGMENT_AFTER_DOWNBEAT_BEATS = 0.15;
 /** djay has gone quiet (OSC turned off, or djay quit) after this long without a packet. */
 const LIVE_WINDOW_MS = 3000;
 /**
@@ -135,9 +158,29 @@ function emptyDeck(number) {
     bar: undefined,
     /** The deck's output level in dBFS: about -5 loud, -300 silent. */
     meterDb: undefined,
+    /** The meter averaged over `LOUDNESS_TAU_MS`, in dBFS, floored at `LOUDNESS_FLOOR_DB`. */
+    loudnessDb: undefined,
+    /** When the meter was last read, for the average's step. */
+    meterAt: 0,
     /** djay's name for the part of the song playing, and the next; sent only when it changes. */
     segment: undefined,
     upcomingSegment: undefined,
+    /**
+     * The bar the part of the song playing began on, known only from the
+     * announced part arriving on its downbeat (`SEGMENT_AFTER_DOWNBEAT_BEATS`):
+     * about 17ms after it, in a packet of its own, by which time `bar` has
+     * already ticked over. Kept through every other naming, since in music
+     * built in eight-bar phrases the old count is still the better guess.
+     * Song structure is counted from here, not from bar 0: in the song
+     * measured, the parts began on bars 22, 30 and 38.
+     */
+    segmentBar: undefined,
+    /**
+     * The part djay last announced as coming next, kept through the empty
+     * message it sends before announcing it again - and so still known
+     * when the part itself arrives, just after the next announcement.
+     */
+    announcedSegment: undefined,
     /** When the playback time last moved. */
     movedAt: 0,
     /** When djay said it stopped. */
@@ -170,10 +213,10 @@ const text = (value) =>
   typeof value === "string" && value.trim() !== "" ? unescapeOsc(value.trim()) : null;
 
 /**
- * A segment as djay names it. Not yet seen on the wire - it is sent only
- * when the part of the song changes, and the measuring was done inside
- * one - so a word or a number is kept as it came, and the screen only
- * ever asks whether it changed.
+ * A segment as djay names it: "Trim", "Intro", "Verse", "Pre-Chorus",
+ * "Chorus" and "Drop" on 6.0.2, sent when the part of the song changes and
+ * as empty arguments when a deck unloads. Kept as it came, and the screen
+ * only ever asks whether it changed.
  */
 const segmentName = (value) => (typeof value === "number" ? value : (text(value) ?? undefined));
 
@@ -185,6 +228,8 @@ export function createDecks() {
   const decks = new Map();
   let crossfader;
   let heardAt = -Infinity;
+  /** When djay last said where its decks are: what the screen's positions are as of. */
+  let positionsAt = -Infinity;
   /** The deck last judged on air, which keeps it through a pause. */
   let onAirNumber = null;
 
@@ -216,7 +261,15 @@ export function createDecks() {
     }
     const meter = /^\/djay\/mixer\/turntable(\d+)\/meter$/.exec(address);
     if (meter) {
-      if (typeof value === "number") deck(Number(meter[1])).meterDb = value;
+      if (typeof value !== "number") return;
+      const d = deck(Number(meter[1]));
+      const db = Math.max(LOUDNESS_FLOOR_DB, value);
+      d.loudnessDb =
+        d.loudnessDb === undefined
+          ? db
+          : db + (d.loudnessDb - db) * Math.exp(-Math.max(0, now - d.meterAt) / LOUDNESS_TAU_MS);
+      d.meterAt = now;
+      d.meterDb = value;
       return;
     }
     const match = /^\/djay\/turntable(\d+)\/(song|playback)\/([\w/]+)$/.exec(address);
@@ -226,6 +279,9 @@ export function createDecks() {
     switch (field) {
       case "song/title":
         d.title = text(value);
+        // A new song: nothing about the last one's parts carries over.
+        d.segmentBar = undefined;
+        d.announcedSegment = undefined;
         break;
       case "song/artist":
         d.artist = text(value);
@@ -241,10 +297,24 @@ export function createDecks() {
         break;
       case "playback/segment/type":
         d.segment = segmentName(value);
+        if (
+          d.segment !== undefined &&
+          d.segment === d.announcedSegment &&
+          d.bar !== undefined &&
+          (d.barPhase ?? 0) < SEGMENT_AFTER_DOWNBEAT_BEATS
+        ) {
+          d.segmentBar = d.bar;
+        }
         break;
-      case "playback/segment/upcomingType":
-        d.upcomingSegment = segmentName(value);
+      case "playback/segment/upcomingType": {
+        const next = segmentName(value);
+        // djay announces the part after next just before naming the one
+        // that has begun, so the announcement it replaces is the one to
+        // hold the new part against.
+        if (d.upcomingSegment !== undefined && next !== d.upcomingSegment) d.announcedSegment = d.upcomingSegment;
+        d.upcomingSegment = next;
         break;
+      }
       case "song/duration":
         d.durationS = typeof value === "number" && value > 0 ? value : undefined;
         break;
@@ -273,6 +343,7 @@ export function createDecks() {
         // to the start, and a jump to a cue point leaps; neither is play.
         if (d.timeS !== undefined && value > d.timeS && value - d.timeS < MAX_STEP_S) d.movedAt = now;
         d.timeS = value;
+        positionsAt = now;
         break;
       case "playback/playing":
         if (value === 0 || value === false) {
@@ -351,6 +422,11 @@ export function createDecks() {
      * has sent it), so the screen can hand from one song to the next as
      * the room hears it rather than all at once at halfway. It is not run
      * on between frames: the screen smooths it instead.
+     *
+     * `seenAt` is when djay last said where the decks are, by this Mac's
+     * clock: the moment the positions were true, which is what the frame
+     * is stamped with (screen.mjs) rather than when it happens to be sent
+     * - up to a packet later, and a packet is a fifth of a beat's flash.
      */
     screen(now) {
       if (!this.live(now)) return null;
@@ -370,11 +446,19 @@ export function createDecks() {
           barPhase: d.barPhase ?? null,
           bar: d.bar ?? null,
           meterDb: d.meterDb ?? null,
+          loudnessDb: d.loudnessDb ?? null,
           playing: playing(d, now),
           segment: d.segment ?? null,
+          segmentBar: d.segmentBar ?? null,
           upcomingSegment: d.upcomingSegment ?? null,
         }));
-      return { onAir, mixing: this.mixing(now), crossfader: crossfader ?? null, decks: shown };
+      return {
+        onAir,
+        mixing: this.mixing(now),
+        crossfader: crossfader ?? null,
+        seenAt: Number.isFinite(positionsAt) ? positionsAt : null,
+        decks: shown,
+      };
     },
 
     /**

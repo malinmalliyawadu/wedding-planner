@@ -60,7 +60,7 @@ export function clockOffset(samples) {
 }
 
 const songOf = (song) => (song ? `${song.title}\u0000${song.artist ?? ""}` : "");
-const deckOf = (d) => [d.deck, d.title, d.artist, d.durationS, d.playing, d.segment].join("\u0000");
+const deckOf = (d) => [d.deck, d.title, d.artist, d.durationS, d.playing, d.segment, d.segmentBar].join("\u0000");
 const moved = (a, b) => (a === null || b === null ? a !== b : Math.abs(a - b) > TEMPO_STEP * Math.max(a, b));
 
 /**
@@ -87,6 +87,17 @@ export function frameChanged(previous, next, elapsedMs) {
 }
 
 /**
+ * When `frame`'s positions were true, by this Mac's clock: when djay last
+ * said where its decks are (`seenAt` in osc.mjs), which is up to a packet
+ * before the frame is sent. `sentAt` when the frame does not say, or says
+ * something later than that. Pure, for the tests.
+ */
+export function trueAt(frame, sentAt) {
+  const seenAt = frame?.decks?.seenAt;
+  return typeof seenAt === "number" && seenAt <= sentAt ? seenAt : sentAt;
+}
+
+/**
  * Sends `frame()` to the app through `post` until stopped. `post(body)`
  * resolves to the app's answer (`{ now, watching }`) or throws.
  * `now` and `setTimer` are for the tests.
@@ -109,7 +120,7 @@ export function relayScreen({ post, frame, log, now = Date.now, setTimer = setTi
     try {
       const answer = await post({
         type: "screen",
-        at: offset === null ? null : sentAt + offset,
+        at: offset === null ? null : trueAt(current, sentAt) + offset,
         frame: current,
       });
       const receivedAt = now();

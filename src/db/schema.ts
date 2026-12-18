@@ -629,10 +629,20 @@ export const djFloor = pgTable(
      * and a stored one that has gone simply reads as Auto.
      */
     screenBackdrop: text("screen_backdrop").notNull().default("auto"),
+    /**
+     * How much later the room hears the music than djay plays it, in
+     * milliseconds, and so how far behind djay the lyrics screen draws
+     * the words, the beat and the surges (`SOUND_DELAY_MIN_MS` in
+     * `dj-screen.ts`). Negative when the projector is the later of the two.
+     */
+    screenDelayMs: integer("screen_delay_ms").notNull().default(0),
+    /** Whether the lyrics screen shows the beat test, for setting the delay by eye. */
+    screenBeatTest: boolean("screen_beat_test").notNull().default(false),
   },
   (t) => [
     check("dj_floor_singleton", sql`${t.id} = 1`),
     check("dj_floor_skip_votes_positive", sql`${t.skipVotesNeeded} > 0`),
+    check("dj_floor_screen_delay_range", sql`${t.screenDelayMs} between -500 and 2500`),
   ],
 );
 

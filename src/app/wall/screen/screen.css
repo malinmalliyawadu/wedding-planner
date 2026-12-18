@@ -401,6 +401,56 @@
 }
 
 /* ---------------------------------------------------------------------
+ * The beat test (`BeatTest`), while the sound delay is being set: a
+ * wash of champagne on every beat, the beat's number large in the
+ * middle, and the delay as it stands. `--hit` is written by the frame
+ * loop, 1 on the beat falling away through it; opacity alone, like
+ * everything over the shader.
+ */
+.dj-screen-beat {
+  --hit: 0;
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.dj-screen-beat::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at center, var(--champagne) 0%, transparent 70%);
+  opacity: calc(var(--hit) * 0.7);
+}
+.dj-screen-beat-count {
+  position: relative;
+  color: var(--moon);
+  font-size: 40vh;
+  line-height: 1;
+  opacity: calc(0.25 + var(--hit) * 0.75);
+}
+.dj-screen-beat[data-silent] .dj-screen-beat-going,
+.dj-screen-beat:not([data-silent]) .dj-screen-beat-waiting {
+  display: none;
+}
+/* The handover's opacity is written inline every frame, so it is hidden rather than faded. */
+[data-beat-test] > .dj-screen-handover,
+[data-beat-test] > .dj-screen-corner {
+  visibility: hidden;
+}
+.dj-screen-beat-note {
+  position: absolute;
+  top: 3vh;
+  left: 50%;
+  margin: 0;
+  color: var(--moon);
+  font-size: clamp(1rem, 1.8vw, 2.5rem);
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------------
  * For whoever is at the screen's computer.
  */
 .dj-screen-status,

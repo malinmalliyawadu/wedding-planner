@@ -13,9 +13,10 @@ export const runtime = "nodejs";
  * seconds; frames themselves arrive down `./live` as they land, and the
  * one here only keeps the words going if that stream cannot get through.
  *
- * It also carries the background the couple chose in the planner
- * (`dj-backdrops.ts`), so a change there reaches the projector at the next
- * question without a stream of its own.
+ * It also carries what the couple set for the screen in the planner -
+ * the background (`dj-backdrops.ts`), the sound delay and the beat test
+ * (`parseScreenSettings` in `dj-screen.ts`) - so a change there reaches
+ * the projector at the next question without a stream of its own.
  *
  * Guarded here rather than by a layout, because a route handler renders
  * none. What is on the decks is no secret in a room that can hear it,
@@ -28,7 +29,12 @@ export async function GET() {
   // millisecond or so, well inside what keeping the words in time needs.
   const floor = await getFloor();
   return Response.json(
-    { ...readRelay(screenRelay(), Date.now()), backdrop: parseBackdropChoice(floor.screenBackdrop) },
+    {
+      ...readRelay(screenRelay(), Date.now()),
+      backdrop: parseBackdropChoice(floor.screenBackdrop),
+      delayMs: floor.screenDelayMs,
+      beatTest: floor.screenBeatTest,
+    },
     { headers: { "Cache-Control": "no-store" } },
   );
 }

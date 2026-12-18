@@ -468,17 +468,32 @@ about fifty times a second a deck:
 
 | Address | What it is |
 |---|---|
-| `/djay/mixer/turntableN/meter` | the deck's level in dBFS: about -5 to -16 playing, -300 silent |
+| `/djay/mixer/turntableN/meter` | the deck's level in dBFS: about -5 to -16 playing, -300 silent; not a beat signal |
 | `/djay/turntableN/playback/barPhase` | beats into the bar, 0 to just under 4, on djay's beat grid |
 | `/djay/turntableN/playback/phase` | the same within one beat, 0 to 1 |
 | `/djay/turntableN/playback/beat` | which beat of the bar, 1 to 4 |
 | `/djay/turntableN/playback/bar` | bars since the start of the song |
 
 and, only when they change, `playback/segment/type` and
-`segment/upcomingType` (the part of the song; not yet seen on the wire,
-so only a change is ever read) and `song/album`. The stars brighten with
-the meter, flash on each beat, and leap into warp at the top of every
-eight-bar phrase and when the segment changes.
+`segment/upcomingType` (the part of the song playing and the next:
+"Intro", "Verse", "Pre-Chorus", "Chorus", "Drop") and `song/album`.
+
+The meter swings about 5 dB inside every beat at no steady point in it,
+so it says how hard the music is going, not where the beat is: the
+bridge sends it averaged over about a second (`loudnessDb`), and every
+rhythm on the screen comes from djay's beat grid. The backdrop flashes
+on each beat and leaps at the top of every eight-bar phrase, counted
+from the bar where the part of the song began - the part djay had
+announced arriving on a downbeat - and when a new part begins.
+
+**Set the sound delay before the night.** djay reports its own
+playhead; the room hears it later through the speakers (a wired PA
+next to nothing, Bluetooth about a fifth of a second, AirPlay about
+two), and the projector shows every picture late too. On the planner's
+dance floor page, turn on "Beat test on the screen", play a song with a
+steady kick drum, and move the sound delay until the flash on the
+projector lands with the kick in the room. It is applied to the words
+as well as the beat.
 
 The lyrics are LRCLIB's synced lyrics, matched by title, artist and
 length: a recording of a different length is taken for another edit
