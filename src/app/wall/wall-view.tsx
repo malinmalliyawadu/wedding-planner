@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Duogram } from "@/components/duogram";
+import { useIdle } from "./use-idle";
 import "./wall.css";
 
 export type WallPhoto = {
@@ -157,25 +158,4 @@ export function WallView({
       )}
     </div>
   );
-}
-
-/** True once the pointer has sat still for `ms`; any movement clears it. */
-function useIdle(ms: number): boolean {
-  const [idle, setIdle] = useState(false);
-  useEffect(() => {
-    let timer = setTimeout(() => setIdle(true), ms);
-    const wake = () => {
-      setIdle(false);
-      clearTimeout(timer);
-      timer = setTimeout(() => setIdle(true), ms);
-    };
-    window.addEventListener("pointermove", wake);
-    window.addEventListener("keydown", wake);
-    return () => {
-      clearTimeout(timer);
-      window.removeEventListener("pointermove", wake);
-      window.removeEventListener("keydown", wake);
-    };
-  }, [ms]);
-  return idle;
 }

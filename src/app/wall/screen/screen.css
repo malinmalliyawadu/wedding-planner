@@ -1,0 +1,331 @@
+/*
+ * The lyrics screen, on the projector.
+ *
+ * The dance floor's night (`dance-floor.css`, whose tokens this sits
+ * inside) at the size of a wall: everything in vw and vh, because it is
+ * read from across a marquee by people who are dancing. One thing
+ * carries the room - the words, or the song when there are none - and
+ * the corners hold the rest small.
+ *
+ * Over a shader that redraws the whole screen every frame, nothing here
+ * filters, blurs or blends (the dance floor learned that on an iPhone,
+ * and a laptop driving a projector at 4K is not far off). Every move is
+ * transform or opacity.
+ */
+
+.dj-screen {
+  overflow: hidden;
+  background: #000;
+}
+
+.dj-screen-stage {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+}
+.dj-screen-stage[data-idle] {
+  cursor: none;
+}
+
+.dj-screen-room {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--night);
+  pointer-events: none;
+}
+/*
+ * A projector's picture has no bezel: it ends where the light does. So
+ * the night darkens towards the edges, and the picture reads as a pool
+ * of light on the canvas rather than a rectangle pinned to it.
+ */
+.dj-screen-room::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse 75% 70% at 50% 48%, transparent 45%, rgb(0 0 0 / 0.72) 100%);
+}
+
+/* ---------------------------------------------------------------------
+ * The three scenes - nothing on, the song, the words - share the
+ * middle of the screen and cross-fade.
+ */
+.dj-screen-layer {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  pointer-events: none;
+  /* The scene leaving goes quickly, so the two never sit on top of each other half-lit. */
+  transition: opacity 380ms var(--ease-out);
+}
+[data-mode="idle"] > .dj-screen-idle,
+[data-mode="song"] > .dj-screen-song,
+[data-mode="lyrics"] > .dj-screen-lyrics {
+  opacity: 1;
+  transition: opacity 700ms var(--ease-out) 280ms;
+}
+
+.dj-screen-eyebrow {
+  color: var(--champagne);
+  font-size: clamp(0.75rem, 1.15vw, 1.5rem);
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+
+/* ---------------------------------------------------------------------
+ * The words.
+ */
+.dj-screen-reel {
+  position: absolute;
+  inset: 14vh 7vw 25vh;
+}
+.dj-screen-line {
+  --y: 0px;
+  --s: 0.46;
+  position: absolute;
+  inset-inline: 0;
+  top: 50%;
+  margin: 0;
+  text-align: center;
+  text-wrap: balance;
+  font-size: clamp(3rem, 7vw, 12rem);
+  line-height: 0.98;
+  /* Kept off the stars: a bright one behind a word otherwise eats a letter. */
+  text-shadow: 0 0.04em 0.35em rgb(0 0 0 / 0.55);
+  opacity: 0;
+  transform: translateY(calc(-50% + var(--y))) scale(var(--s));
+  transform-origin: 50% 50%;
+  transition:
+    transform 620ms var(--ease-out),
+    opacity 460ms var(--ease-out);
+}
+.dj-screen-line[data-role="sung"] {
+  --s: 1;
+  opacity: 1;
+}
+.dj-screen-line[data-role="next"] {
+  opacity: 0.5;
+}
+.dj-screen-line[data-role="before"] {
+  opacity: 0.2;
+}
+/* A line that has been up too long with nothing after it goes where it is, not up the reel. */
+.dj-screen-line[data-role="gone"] {
+  --s: 0.94;
+}
+
+/* ---------------------------------------------------------------------
+ * The song, when nothing is being sung.
+ */
+.dj-screen-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 4.5vw;
+  width: min(84vw, 150vh);
+}
+.dj-screen-card-cover {
+  width: min(40vh, 30vw);
+  aspect-ratio: 1;
+  will-change: transform;
+}
+.dj-screen-cover-art {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 1.2vh;
+  box-shadow: 0 2vh 6vh rgb(0 0 0 / 0.55);
+}
+.dj-screen-card-cover .dance-ball {
+  box-shadow: none;
+}
+.dj-screen-card-text {
+  min-width: 0;
+}
+.dj-screen-card-title {
+  margin: 1.2vh 0 0;
+  font-size: clamp(3rem, 6.6vw, 11rem);
+  line-height: 0.95;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.dj-screen-card-artist {
+  margin: 2vh 0 0;
+  color: var(--moon-soft);
+  font-size: clamp(1.25rem, 2.6vw, 4rem);
+  line-height: 1.15;
+}
+
+/* ---------------------------------------------------------------------
+ * The corners.
+ */
+.dj-screen-corner {
+  position: absolute;
+  bottom: 5vh;
+  display: flex;
+  align-items: center;
+  gap: 1.4vw;
+  margin: 0;
+}
+
+.dj-screen-now {
+  left: 4vw;
+  max-width: 50vw;
+  animation: dance-fade-in 600ms var(--ease-out) both;
+}
+.dj-screen-now-art {
+  flex: none;
+  width: 9vh;
+  height: 9vh;
+  object-fit: cover;
+  border-radius: 0.8vh;
+}
+.dj-screen-now-title {
+  overflow: hidden;
+  font-size: clamp(1.25rem, 2.5vw, 4rem);
+  line-height: 1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dj-screen-now-artist {
+  overflow: hidden;
+  margin-top: 0.5vh;
+  color: var(--moon-soft);
+  font-size: clamp(0.875rem, 1.45vw, 2.25rem);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dj-screen-qr {
+  right: 4vw;
+  flex-direction: row-reverse;
+  text-align: right;
+}
+.dj-screen-qr-code {
+  display: block;
+  flex: none;
+  width: 14vh;
+  height: 14vh;
+  overflow: hidden;
+  border-radius: 1vh;
+}
+.dj-screen-qr-code > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.dj-screen-qr figcaption {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6vh;
+}
+.dj-screen-qr-title {
+  color: var(--champagne);
+  font-size: clamp(1rem, 2vw, 3.25rem);
+  line-height: 1;
+}
+.dj-screen-qr-hint {
+  color: var(--moon-soft);
+  font-size: clamp(0.75rem, 1.2vw, 1.875rem);
+}
+
+.dj-screen-coming {
+  position: absolute;
+  top: 5vh;
+  left: 4vw;
+  max-width: 60vw;
+  margin: 0;
+  overflow: hidden;
+  color: var(--moon-soft);
+  font-size: clamp(0.875rem, 1.6vw, 2.5rem);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  animation: dance-fade-in 600ms var(--ease-out) both;
+}
+.dj-screen-coming .dj-screen-eyebrow {
+  margin-right: 0.8vw;
+}
+
+/* ---------------------------------------------------------------------
+ * Nothing on air.
+ */
+.dj-screen-welcome {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+.dj-screen-welcome-ball {
+  width: 24vh;
+  height: 24vh;
+}
+.dj-screen-welcome-names {
+  margin: 3vh 0 0;
+  font-family: var(--font-marcellus), serif;
+  font-size: clamp(2.5rem, 5.6vw, 9rem);
+  font-weight: 400;
+  line-height: 1.05;
+  letter-spacing: 0.02em;
+}
+.dj-screen-amp {
+  color: var(--champagne);
+}
+.dj-screen-welcome-qr {
+  display: flex;
+  align-items: center;
+  gap: 2vw;
+  margin: 6vh 0 0;
+  text-align: left;
+}
+.dj-screen-welcome-qr .dj-screen-qr-code {
+  width: 20vh;
+  height: 20vh;
+}
+.dj-screen-welcome-qr figcaption {
+  display: flex;
+  flex-direction: column;
+  gap: 1vh;
+  max-width: 32vw;
+}
+.dj-screen-welcome-qr-title {
+  color: var(--champagne);
+  font-size: clamp(1.5rem, 3.2vw, 5rem);
+  line-height: 1;
+}
+
+/* ---------------------------------------------------------------------
+ * For whoever is at the laptop.
+ */
+.dj-screen-status,
+.dj-screen-hint {
+  position: absolute;
+  margin: 0;
+  color: var(--moon-faint);
+  font-size: clamp(0.75rem, 1vw, 1.25rem);
+  transition: opacity 400ms var(--ease-out);
+}
+.dj-screen-status {
+  bottom: 1.6vh;
+  left: 50%;
+  max-width: 70vw;
+  text-align: center;
+  transform: translateX(-50%);
+}
+.dj-screen-hint {
+  top: 1.6vh;
+  right: 2vw;
+}
+[data-idle] > .dj-screen-hint,
+[data-idle] > .dj-screen-status:not([data-loud]) {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dj-screen-line {
+    transition: opacity 300ms linear;
+  }
+}

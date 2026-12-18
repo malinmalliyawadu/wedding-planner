@@ -118,11 +118,26 @@ function emptyDeck(number) {
     /** Undefined until djay says, which it only does when the deck loads. */
     title: undefined,
     artist: undefined,
+    album: undefined,
     durationS: undefined,
     songBpm: undefined,
     playbackBpm: undefined,
     loaded: undefined,
     timeS: undefined,
+    /**
+     * Where the deck is in the bar, in beats: 0 at the downbeat, rising
+     * to just under 4. djay's beat grid, so it is on the music's own
+     * downbeat rather than wherever the song's first sample happens to
+     * fall. For the lyrics screen's visuals; nothing else reads it.
+     */
+    barPhase: undefined,
+    /** Bars since the start of the song, by the same grid. */
+    bar: undefined,
+    /** The deck's output level in dBFS: about -5 loud, -300 silent. */
+    meterDb: undefined,
+    /** djay's name for the part of the song playing, and the next; sent only when it changes. */
+    segment: undefined,
+    upcomingSegment: undefined,
     /** When the playback time last moved. */
     movedAt: 0,
     /** When djay said it stopped. */
@@ -155,6 +170,14 @@ const text = (value) =>
   typeof value === "string" && value.trim() !== "" ? unescapeOsc(value.trim()) : null;
 
 /**
+ * A segment as djay names it. Not yet seen on the wire - it is sent only
+ * when the part of the song changes, and the measuring was done inside
+ * one - so a word or a number is kept as it came, and the screen only
+ * ever asks whether it changed.
+ */
+const segmentName = (value) => (typeof value === "number" ? value : (text(value) ?? undefined));
+
+/**
  * What djay's decks are doing, kept from its OSC messages. Pure: the
  * clock is passed in, so the tests can drive it.
  */
@@ -174,6 +197,15 @@ export function createDecks() {
     return d.movedAt > 0 && now - d.movedAt <= PLAYING_WINDOW_MS;
   }
 
+  /**
+   * How fast the deck's song is going by, against its own clock. djay
+   * keeps time in the song's own seconds; synced to another tempo, a song
+   * plays faster or slower than that.
+   */
+  function rateOf(d) {
+    return d.songBpm && d.playbackBpm ? d.playbackBpm / d.songBpm : 1;
+  }
+
   function handle(address, args, now) {
     heardAt = now;
     const value = args[0];
@@ -182,7 +214,12 @@ export function createDecks() {
       judgeOnAir(now);
       return;
     }
-    const match = /^\/djay\/turntable(\d+)\/(song|playback)\/(\w+)$/.exec(address);
+    const meter = /^\/djay\/mixer\/turntable(\d+)\/meter$/.exec(address);
+    if (meter) {
+      if (typeof value === "number") deck(Number(meter[1])).meterDb = value;
+      return;
+    }
+    const match = /^\/djay\/turntable(\d+)\/(song|playback)\/([\w/]+)$/.exec(address);
     if (!match) return;
     const d = deck(Number(match[1]));
     const field = `${match[2]}/${match[3]}`;
@@ -192,6 +229,21 @@ export function createDecks() {
         break;
       case "song/artist":
         d.artist = text(value);
+        break;
+      case "song/album":
+        d.album = text(value);
+        break;
+      case "playback/barPhase":
+        if (typeof value === "number") d.barPhase = value;
+        break;
+      case "playback/bar":
+        if (typeof value === "number") d.bar = value;
+        break;
+      case "playback/segment/type":
+        d.segment = segmentName(value);
+        break;
+      case "playback/segment/upcomingType":
+        d.upcomingSegment = segmentName(value);
         break;
       case "song/duration":
         d.durationS = typeof value === "number" && value > 0 ? value : undefined;
@@ -276,10 +328,7 @@ export function createDecks() {
       if (!d.title) return undefined;
       let remainingMs;
       if (d.durationS !== undefined && d.timeS !== undefined) {
-        // djay keeps time in the song's own seconds; synced to another
-        // tempo, a song plays faster or slower than that.
-        const rate = d.songBpm && d.playbackBpm ? d.playbackBpm / d.songBpm : 1;
-        remainingMs = Math.max(0, ((d.durationS - d.timeS) / rate) * 1000);
+        remainingMs = Math.max(0, ((d.durationS - d.timeS) / rateOf(d)) * 1000);
       }
       return { onAir: { title: d.title, artist: d.artist ?? null }, remainingMs, deck: number };
     },
@@ -287,6 +336,40 @@ export function createDecks() {
     /** Two decks playing at once: a mix is under way. */
     mixing(now) {
       return this.live(now) && LOADABLE.filter((n) => playing(deck(n), now)).length > 1;
+    },
+
+    /**
+     * Everything the lyrics screen draws from, as one frame (screen.mjs
+     * streams it to the page): which deck is on air, and for every deck
+     * that has a song or is playing one, where it is in the song and the
+     * bar and how loud it is. Positions are as of the newest message;
+     * the page runs them on from there by `rate` and `bpm` until the next
+     * frame, so it can draw at its own frame rate. Null while djay is
+     * not sending.
+     */
+    screen(now) {
+      if (!this.live(now)) return null;
+      const onAir = judgeOnAir(now);
+      const shown = [...decks.values()]
+        .filter((d) => d.title || playing(d, now))
+        .sort((a, b) => a.number - b.number)
+        .map((d) => ({
+          deck: d.number,
+          title: d.title ?? null,
+          artist: d.artist ?? null,
+          album: d.album ?? null,
+          durationS: d.durationS ?? null,
+          timeS: d.timeS ?? null,
+          rate: rateOf(d),
+          bpm: d.playbackBpm ?? d.songBpm ?? null,
+          barPhase: d.barPhase ?? null,
+          bar: d.bar ?? null,
+          meterDb: d.meterDb ?? null,
+          playing: playing(d, now),
+          segment: d.segment ?? null,
+          upcomingSegment: d.upcomingSegment ?? null,
+        }));
+      return { onAir, mixing: this.mixing(now), decks: shown };
     },
 
     /**
@@ -406,6 +489,7 @@ export async function djayOsc({ port = 10000, log, onReading }) {
     cueTarget: () => decks.cueTarget(Date.now()),
     onAirDeck: () => decks.onAirDeck(Date.now()),
     loadsSince: (since) => decks.loadsSince(since),
+    screen: () => decks.screen(Date.now()),
     stop() {
       clearInterval(timer);
       socket.close();

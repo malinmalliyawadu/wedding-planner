@@ -215,3 +215,52 @@ test("loadsSince lists what landed, on which deck", () => {
   );
   assert.deepEqual(r.decks.loadsSince(r.now + 1), []);
 });
+
+test("the screen's frame: each deck's place in the song and the bar, and its level", () => {
+  const r = rig();
+  r.load(2, "Dancing Queen", "ABBA", 230);
+  r.send("/djay/turntable2/song/album", "Arrival");
+  r.send("/djay/turntable2/song/bpm", 100);
+  r.send("/djay/turntable2/playback/bpm", 101);
+  r.play(2);
+  r.advance(2000);
+  // As measured on 6.0.2: the meter in dBFS, -300 for a silent deck.
+  r.send("/djay/mixer/turntable2/meter", -7.5);
+  r.send("/djay/mixer/turntable1/meter", -300);
+  r.send("/djay/turntable2/playback/barPhase", 2.25);
+  r.send("/djay/turntable2/playback/bar", 11);
+  r.send("/djay/turntable2/playback/segment/type", "chorus");
+
+  const frame = r.decks.screen(r.now);
+  assert.equal(frame.onAir, 2);
+  assert.equal(frame.mixing, false);
+  // Deck 1 has neither a song nor play, so it is left out.
+  assert.deepEqual(
+    frame.decks.map((d) => d.deck),
+    [2],
+  );
+  const [d] = frame.decks;
+  assert.equal(d.title, "Dancing Queen");
+  assert.equal(d.album, "Arrival");
+  assert.equal(d.durationS, 230);
+  assert.ok(Math.abs(d.timeS - 2) < 0.05, `timeS ${d.timeS}`);
+  assert.equal(d.rate, 1.01);
+  assert.equal(d.bpm, 101);
+  assert.equal(d.barPhase, 2.25);
+  assert.equal(d.bar, 11);
+  assert.equal(d.meterDb, -7.5);
+  assert.equal(d.playing, true);
+  assert.equal(d.segment, "chorus");
+  assert.equal(d.upcomingSegment, null);
+});
+
+test("the screen's frame is null while djay is not sending, and names an untitled deck that plays", () => {
+  const r = rig();
+  assert.equal(r.decks.screen(r.now), null);
+  r.play(1);
+  r.advance(1000);
+  const frame = r.decks.screen(r.now);
+  assert.equal(frame.onAir, 1);
+  assert.equal(frame.decks[0].title, null, "only a load says what the song is");
+  assert.equal(frame.decks[0].playing, true);
+});

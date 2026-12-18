@@ -1,4 +1,6 @@
 import { inArray } from "drizzle-orm";
+import { MonitorPlay } from "lucide-react";
+import Link from "next/link";
 import QRCode from "qrcode";
 import { db } from "@/db";
 import { households } from "@/db/schema";
@@ -91,7 +93,19 @@ export default async function DanceFloorAdminPage() {
   return (
     <>
       <AutoRefresh />
-      <PageHeader eyebrow="On the night" title="Dance floor">
+      <PageHeader
+        eyebrow="On the night"
+        title="Dance floor"
+        actions={
+          <Link
+            href="/wall/screen"
+            className="inline-flex min-h-9 items-center gap-2 rounded-md border border-hairline-strong bg-card px-4 text-sm text-ink transition-colors hover:border-ink-faint pointer-coarse:min-h-11"
+          >
+            <MonitorPlay className="size-4" aria-hidden />
+            Open the lyrics screen
+          </Link>
+        }
+      >
         <p className="mt-3 max-w-[70ch] text-sm text-ink-soft">
           Guests ask for songs and vote on them; the DJ laptop plays the list
           in the order the room wants.
@@ -109,6 +123,12 @@ export default async function DanceFloorAdminPage() {
             they outnumber its up votes.
           </p>
           <p>A song djay cannot find is dropped, and whoever wanted it can ask again.</p>
+          <p>
+            The lyrics screen is for the projector, opened on the DJ laptop
+            itself: the song on air, its words in time with it where they
+            can be found, and the stars moving to the music. It reads the
+            decks from the bridge, so the bridge has to be running there.
+          </p>
         </HowItWorks>
       </PageHeader>
 
