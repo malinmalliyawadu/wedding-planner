@@ -1529,18 +1529,16 @@ like the wall and outside `admin/` for the same reason; it wears the
 dance floor's night (it imports `dance-floor.css`) because it is the
 same room at the same hour.
 
-- **It reloads itself after a deploy.** A projector page stays open all
-  night, and without this it goes on running the old code against the
-  new server - which is how a screen opened before the photo wall
-  shipped read the new `photos` choice as Auto and never switched. The
-  Dockerfile stamps every build with `NEXT_DEPLOYMENT_ID` (once, in the
-  build step, so every build worker agrees), the clock's answer says
-  which build is answering, and on a mismatch (`isNewDeploy` in
-  `dj-screen.ts`) the screen reloads at the first quiet moment: at once
-  with nothing on air, otherwise as the song drawn changes. Next reads
-  the same id as its own `deploymentId` - its version skew protection,
-  which turns a client navigation across a deploy into a full reload.
-  Unset (a dev server), nothing reloads.
+- **It does not reload itself after a deploy.** It used to, between
+  songs, and was asked not to: a projector page reloading on its own
+  mid-party is worse than one running last build's code. So a screen
+  left open across a deploy keeps the old code until someone reloads it
+  - which is how a screen opened before the photo wall shipped read the
+  new `photos` choice as Auto - and reloading it by hand is part of
+  deploying on the night. The Dockerfile still stamps each build with
+  `NEXT_DEPLOYMENT_ID`, which Next reads as its `deploymentId`: version
+  skew protection, turning a client navigation across a deploy into a
+  full reload. The screen never navigates, so that never fires there.
 - **It never runs on the DJ laptop**, which djay needs in front while
   Claude works it, so it cannot read the bridge directly. The decks go
   through the app: `bridge/dj/screen.mjs` posts `osc.mjs`'s `screen()`
