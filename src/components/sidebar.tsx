@@ -4,7 +4,7 @@ import { connection } from "next/server";
 import { LogOut, Settings } from "lucide-react";
 import { signOut } from "@/app/admin/access/actions";
 import { db } from "@/db";
-import { guests, households, tables } from "@/db/schema";
+import { guests, households } from "@/db/schema";
 import { getSettings } from "@/lib/queries";
 import { daysUntilNZ, formatDateLong } from "@/lib/dates";
 import { Duogram } from "./duogram";
@@ -15,13 +15,11 @@ export async function Sidebar() {
   // has no database (see Dockerfile), and counts must be fresh anyway.
   await connection();
 
-  const [settings, [guestCount], [householdCount], [tableCount]] =
-    await Promise.all([
-      getSettings(),
-      db.select({ n: count() }).from(guests),
-      db.select({ n: count() }).from(households),
-      db.select({ n: count() }).from(tables),
-    ]);
+  const [settings, [guestCount], [householdCount]] = await Promise.all([
+    getSettings(),
+    db.select({ n: count() }).from(guests),
+    db.select({ n: count() }).from(households),
+  ]);
 
   const days =
     settings.weddingDate !== null ? daysUntilNZ(settings.weddingDate) : null;
@@ -48,7 +46,6 @@ export async function Sidebar() {
         counts={{
           guests: guestCount.n,
           households: householdCount.n,
-          tables: tableCount.n,
         }}
       />
 

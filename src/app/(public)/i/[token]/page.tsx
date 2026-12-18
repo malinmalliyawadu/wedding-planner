@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { daysUntilNZ, formatDateFull, formatDateLong } from "@/lib/dates";
+import { isStorageConfigured } from "@/lib/storage";
 import {
   getFaq,
   getGallery,
@@ -74,6 +75,9 @@ export default async function InvitationPage({
   const initialA = (site.partnerAName[0] ?? "A").toUpperCase();
   const initialB = (site.partnerBName[0] ?? "B").toUpperCase();
   const daysAway = site.weddingDate ? daysUntilNZ(site.weddingDate) : null;
+  // Adding photographs is offered from the eve of the wedding, and only
+  // once there is somewhere to put them.
+  const albumOpen = isStorageConfigured() && (daysAway === null || daysAway <= 1);
   const town = site.venueAddress ? townFrom(site.venueAddress) : null;
   const lodge = isVenueDrawn(site.venueName);
 
@@ -83,7 +87,7 @@ export default async function InvitationPage({
   // The ribbon's links, in page order, for the sections that exist.
   const links: RibbonLink[] = [
     schedule.length > 0 && { id: "the-day", label: "The day" },
-    hasTravel && { id: "getting-there", label: "Getting there" },
+    hasTravel && { id: "getting-there", label: "Travel" },
     hasDetails && { id: "details", label: "Good to know" },
     site.giftNote && { id: "gifts", label: "Gifts" },
     { id: "rsvp", label: "Reply" },
@@ -166,7 +170,9 @@ export default async function InvitationPage({
           <FloralCorner at="bottom-left" className="w-[64%] max-w-[27rem]" />
           <FloralCorner at="bottom-right" className="w-[38%] max-w-[16rem]" />
           <div
-            className="pointer-events-none absolute inset-x-0 bottom-0 -z-10 h-[24%] bg-gradient-to-b from-transparent to-paper"
+            // Capped: as a quarter of a tall header it reached up over
+            // both corners and bleached the watercolour.
+            className="pointer-events-none absolute inset-x-0 bottom-0 -z-10 h-[min(24%,5rem)] bg-gradient-to-b from-transparent to-paper"
             aria-hidden
           />
 
@@ -259,12 +265,24 @@ export default async function InvitationPage({
             </div>
 
             <div className="rise-now mt-9 flex flex-wrap items-center justify-center gap-3 [--rise-delay:880ms]">
-              <a
-                href="#rsvp"
-                className="inline-flex min-h-12 items-center justify-center rounded-full bg-ink px-8 text-[0.8125rem] font-semibold tracking-caps text-paper uppercase transition-colors hover:bg-spine-raised"
-              >
-                Reply to your invitation
-              </a>
+              {/* The one solid button on the page until the reply card's
+                  own: replying is the thing this card asks for. Once it
+                  is done, it steps back to an outline like the rest. */}
+              {invitation.respondedAt ? (
+                <a
+                  href="#rsvp"
+                  className="inline-flex min-h-12 items-center justify-center rounded-full border border-hairline-strong px-6 text-[0.8125rem] font-semibold tracking-caps text-ink uppercase transition-colors hover:border-ink-faint hover:bg-card"
+                >
+                  See your reply
+                </a>
+              ) : (
+                <a
+                  href="#rsvp"
+                  className="inline-flex min-h-12 items-center justify-center rounded-full bg-ink px-8 text-[0.8125rem] font-semibold tracking-caps text-paper uppercase transition-colors hover:bg-spine-raised"
+                >
+                  Reply to your invitation
+                </a>
+              )}
               {site.weddingDate && (
                 <a
                   href={`/i/${token}/wedding.ics`}
@@ -288,7 +306,7 @@ export default async function InvitationPage({
             <p className="formula text-[1.6rem] text-ink sm:text-[1.8rem]">
               Dear {invitation.householdName},
             </p>
-            <p className="formula mt-5 text-[1.3rem] leading-relaxed whitespace-pre-line text-ink-soft sm:text-[1.45rem]">
+            <p className="formula mt-5 text-[1.3rem] leading-relaxed text-pretty whitespace-pre-line text-ink-soft sm:text-[1.45rem]">
               {site.welcomeMessage}
             </p>
             <p className="engraved mt-8 text-[0.8rem] text-ink-faint">
@@ -350,7 +368,7 @@ export default async function InvitationPage({
                   ? holdDate(formatDateLong(site.rsvpDeadline))
                   : "Whenever you can"
               }
-              note={invitation.respondedAt ? "Your reply is in" : "Everyone on one card"}
+              note={invitation.respondedAt ? "Your reply is in" : "One reply for the household"}
               href="#rsvp"
             />
           </dl>
@@ -411,13 +429,13 @@ export default async function InvitationPage({
         )}
 
         {/* ---------------------------------------------------------- *
-         * Getting there and staying: the two practical questions.
+         * Travel and a bed for the night: the two practical questions.
          * ---------------------------------------------------------- */}
         {hasTravel && (
           <Section
             id="getting-there"
             eyebrow="Before you set off"
-            title="Getting there and staying"
+            title="Travel and a bed for the night"
             motif="compass"
             width="wide"
           >
@@ -521,7 +539,7 @@ export default async function InvitationPage({
         {site.giftNote && (
           <Section id="gifts" eyebrow="You have asked" title="Gifts" motif="gift">
             <Rise className="mx-auto max-w-xl text-center">
-              <p className="formula text-[1.3rem] leading-relaxed whitespace-pre-line text-ink-soft sm:text-[1.4rem]">
+              <p className="formula text-[1.3rem] leading-relaxed text-pretty whitespace-pre-line text-ink-soft sm:text-[1.4rem]">
                 {site.giftNote}
               </p>
             </Rise>
@@ -576,7 +594,7 @@ export default async function InvitationPage({
             <Rise className="text-center">
               <Link
                 href={`/i/${token}/dance-floor`}
-                className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-ink px-8 text-[0.8125rem] font-semibold tracking-caps text-paper uppercase transition-colors hover:bg-spine-raised"
+                className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-hairline-strong px-8 text-[0.8125rem] font-semibold tracking-caps text-ink uppercase transition-colors hover:border-ink-faint hover:bg-card"
               >
                 <Music className="size-4" aria-hidden />
                 Request a song
@@ -633,19 +651,29 @@ export default async function InvitationPage({
               </div>
             )}
             <Rise className="text-center">
-              {gallery.length > 0 && (
+              {gallery.length > 0 ? (
                 <p className="text-sm text-ink-faint">
                   <span className="font-display text-base text-ink">{gallery.length}</span>
                   {gallery.length === 1 ? " photograph" : " photographs"} so far
                 </p>
+              ) : !albumOpen ? (
+                // Months out, "add the first photograph" asks for something
+                // nobody has yet. Until the eve of the day, or while
+                // uploads are not set up, the section only says what it
+                // will be for.
+                <p className="formula text-[1.15rem] text-ink-soft">
+                  The album opens for photographs the day before the wedding.
+                </p>
+              ) : null}
+              {(gallery.length > 0 || albumOpen) && (
+                <Link
+                  href={`/i/${token}/photos`}
+                  className="mt-5 inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-hairline-strong px-8 text-[0.8125rem] font-semibold tracking-caps text-ink uppercase transition-colors hover:border-ink-faint hover:bg-card"
+                >
+                  <Camera className="size-4" aria-hidden />
+                  {gallery.length > 0 ? "Open the album" : "Add the first photograph"}
+                </Link>
               )}
-              <Link
-                href={`/i/${token}/photos`}
-                className="mt-5 inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-ink px-8 text-[0.8125rem] font-semibold tracking-caps text-paper uppercase transition-colors hover:bg-spine-raised"
-              >
-                <Camera className="size-4" aria-hidden />
-                {gallery.length > 0 ? "Open the album" : "Add the first photograph"}
-              </Link>
             </Rise>
           </Section>
         )}
@@ -661,7 +689,7 @@ export default async function InvitationPage({
         </footer>
       </main>
 
-      <StickyRsvp />
+      <StickyRsvp replied={invitation.respondedAt !== null} />
     </>
   );
 }
@@ -683,40 +711,44 @@ function Fact({
   note?: string;
   href?: string;
 }) {
-  const body = (
-    <>
-      <svg viewBox="0 0 24 24" className="mx-auto size-6 text-brass-bright" aria-hidden>
-        <Motif name={motif} />
-      </svg>
-      <dt className="eyebrow mt-3 text-brass">{label}</dt>
+  const external = href?.startsWith("http");
+  const valueText = (
+    // Balanced, so a value that has to wrap breaks in the middle rather
+    // than dropping its last word - "Saturday," over the date, never the
+    // year on a line of its own.
+    <span className="block font-display text-[1.05rem] leading-snug text-balance text-ink transition-colors group-hover:text-brass">
+      {value}
+    </span>
+  );
+  // A term and its definition have to be the dl's own children (inside
+  // the one div a dl allows), so the link lives in the definition and is
+  // stretched over the whole fact: the strip stays one big target each
+  // without an <a> wrapped round a <dt>, which broke the pairing for a
+  // screen reader.
+  return (
+    <div className={`relative px-3 text-center sm:px-6 sm:py-8 ${href ? "group nod-on-hover" : ""}`}>
+      <dt className="eyebrow text-brass">
+        <svg viewBox="0 0 24 24" className="mx-auto mb-3 block size-6 text-brass-bright" aria-hidden>
+          <Motif name={motif} />
+        </svg>
+        {label}
+      </dt>
       <dd className="mt-2">
-        {/* Balanced, so a value that has to wrap breaks in the middle
-            rather than dropping its last word - "Saturday," over the
-            date, never the year on a line of its own. */}
-        <span className="block font-display text-[1.05rem] leading-snug text-balance text-ink">
-          {value}
-        </span>
+        {href ? (
+          <a
+            href={href}
+            className="block rounded-md after:absolute after:inset-0 after:rounded-md after:content-['']"
+            {...(external ? { target: "_blank", rel: "noreferrer noopener" } : {})}
+          >
+            {valueText}
+          </a>
+        ) : (
+          valueText
+        )}
         {note && (
-          <span className="mt-1 block text-xs leading-snug text-balance text-ink-faint">
-            {note}
-          </span>
+          <span className="mt-1 block text-xs leading-snug text-balance text-ink-faint">{note}</span>
         )}
       </dd>
-    </>
-  );
-  return (
-    <div className="px-3 text-center sm:px-6 sm:py-8">
-      {href ? (
-        <a
-          href={href}
-          className="nod-on-hover block rounded-md transition-colors hover:text-brass"
-          {...(href.startsWith("http") ? { target: "_blank", rel: "noreferrer noopener" } : {})}
-        >
-          {body}
-        </a>
-      ) : (
-        body
-      )}
     </div>
   );
 }

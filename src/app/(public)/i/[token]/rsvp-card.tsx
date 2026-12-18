@@ -65,6 +65,10 @@ export function RsvpCard({
 
   const saved = state.status === "success";
   const comingCount = Object.values(attending).filter(Boolean).length;
+  // A household that has already replied comes back to its reply, sealed,
+  // not to the form: the form with an 11px "you have already replied"
+  // under it read as though the answer had not gone in.
+  const [editing, setEditing] = useState(respondedAt === null);
 
   return (
     <div className="relative isolate bg-card px-6 py-10 shadow-card sm:px-14 sm:py-14">
@@ -76,6 +80,14 @@ export function RsvpCard({
           We do not have anyone listed under {householdName} yet. Give us a
           nudge and we will sort it out.
         </p>
+      ) : !editing ? (
+        <ReplySummary
+          guests={guests}
+          songCount={songRequests.length}
+          initialA={initialA}
+          initialB={initialB}
+          onChange={() => setEditing(true)}
+        />
       ) : (
         <form action={formAction} className="space-y-10">
           <input type="hidden" name="token" value={token} />
@@ -220,15 +232,15 @@ export function RsvpCard({
               </button>
             )}
             {respondedAt && !saved && (
-              <p className="text-xs text-ink-faint">
-                You have already replied. Changing anything here replaces it.
+              <p className="text-sm text-ink-soft">
+                Sending this replaces the reply you sent before.
               </p>
             )}
             {saved && (
               <button
                 type="submit"
                 disabled={pending}
-                className="text-xs text-ink-faint underline decoration-hairline-strong underline-offset-4 transition-colors hover:text-ink"
+                className="inline-flex min-h-11 items-center px-3 text-sm text-ink-soft underline decoration-hairline-strong underline-offset-4 transition-colors hover:text-ink"
               >
                 Send it again with changes
               </button>
@@ -236,6 +248,69 @@ export function RsvpCard({
           </div>
         </form>
       )}
+    </div>
+  );
+}
+
+/**
+ * The reply as it stands, for a household coming back to the card: the
+ * seal already pressed, each name with the box they ticked, and one way
+ * to change it.
+ */
+function ReplySummary({
+  guests,
+  songCount,
+  initialA,
+  initialB,
+  onChange,
+}: {
+  guests: PublicGuest[];
+  songCount: number;
+  initialA: string;
+  initialB: string;
+  onChange: () => void;
+}) {
+  const answer = (status: PublicGuest["rsvpStatus"]) =>
+    status === "attending"
+      ? "Accepts with pleasure"
+      : status === "declined"
+        ? "Declines with regret"
+        : "Not answered yet";
+
+  return (
+    <div className="flex flex-col items-center text-center">
+      <div className="size-16 rotate-[-4deg]">
+        <WaxSeal initialA={initialA} initialB={initialB} idPrefix="replied" />
+      </div>
+      <p className="mt-4 font-display text-xl text-ink">Your reply is in</p>
+      <ul className="mt-6 w-full max-w-sm space-y-3 text-left">
+        {guests.map((guest) => (
+          <li key={guest.id} className="flex flex-wrap items-baseline justify-between gap-x-4 border-b border-hairline pb-2">
+            <span className="font-display text-[1.1rem] text-ink">
+              {guest.firstName} {guest.lastName}
+            </span>
+            <span
+              className={`formula ml-auto whitespace-nowrap text-[1.05rem] ${
+                guest.rsvpStatus === "pending" ? "text-ink-faint" : "text-ink-soft"
+              }`}
+            >
+              {answer(guest.rsvpStatus)}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {songCount > 0 && (
+        <p className="mt-4 text-sm text-ink-soft">
+          {songCount === 1 ? "One song" : `${songCount} songs`} asked for.
+        </p>
+      )}
+      <button
+        type="button"
+        onClick={onChange}
+        className="mt-8 inline-flex min-h-12 items-center justify-center rounded-full border border-ink/30 px-8 text-[0.8125rem] font-semibold tracking-caps text-ink uppercase transition-colors duration-150 hover:border-ink hover:bg-paper"
+      >
+        Change our reply
+      </button>
     </div>
   );
 }

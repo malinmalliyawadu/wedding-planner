@@ -250,3 +250,31 @@ export type SongSearchResult = SongMatch & {
 export type SongSearchResponse =
   | { results: SongSearchResult[] }
   | { error: "not_found" | "slow_down" | "unavailable" };
+
+const MINOR_WORDS = new Set(["a", "an", "and", "as", "at", "by", "for", "in", "of", "on", "or", "the", "to"]);
+
+/**
+ * A request typed into the search box when the catalogue had nothing,
+ * tidied into the shape a picked one has. What a guest types is usually
+ * all lower case, and it goes up on every phone in the room as typed,
+ * so a lower-case entry is title-cased (minor words stay small except
+ * first). Anything with a capital in it is left exactly as written - the
+ * guest meant it. "Title - Artist" is split into the two, as the search
+ * box suggests asking.
+ */
+export function tidyTypedRequest(text: string): { title: string; artist: string | null } {
+  const clean = cleanSongText(text);
+  const dash = clean.match(/^(.+?)\s+[-–]\s+(.+)$/);
+  const [title, artist] = dash ? [dash[1], dash[2]] : [clean, null];
+  return { title: titleCase(title), artist: artist === null ? null : titleCase(artist) };
+}
+
+function titleCase(text: string): string {
+  if (text !== text.toLowerCase()) return text;
+  return text
+    .split(" ")
+    .map((word, i) =>
+      i > 0 && MINOR_WORDS.has(word) ? word : word.charAt(0).toUpperCase() + word.slice(1),
+    )
+    .join(" ");
+}

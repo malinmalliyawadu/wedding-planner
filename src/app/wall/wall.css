@@ -1,0 +1,30 @@
+/*
+ * The wall, after dark.
+ *
+ * The marquee screen is in the same room as the dance floor, at the same
+ * hour, so it wears the same night: the aubergine, the moonlight ink and
+ * the champagne that the guests' phones show. The values are the dance
+ * floor's (`(public)/_dance-floor/dance-floor.css`), copied rather than
+ * imported, because this page is private and that file belongs to the
+ * public tree - change one and change the other.
+ *
+ * Photographs are letterboxed in true black, not the night: a portrait
+ * picture on a landscape projector leaves two bars beside it, and a
+ * projector shows black as no light at all, where any colour is a lit
+ * rectangle framing the photograph.
+ */
+.wall {
+  --night: #17121f;
+  --moon: #fbf4ea;
+  --moon-soft: rgb(251 244 234 / 0.72);
+  --champagne: #f3d9a4;
+
+  min-height: 100dvh;
+  background: var(--night);
+  color: var(--moon);
+  color-scheme: dark;
+}
+
+.wall[data-idle] {
+  cursor: none;
+}

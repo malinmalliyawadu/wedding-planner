@@ -6,8 +6,9 @@ import { ChevronRight, ChevronUp, ExternalLink } from "lucide-react";
 import { DeleteButton } from "@/components/delete-button";
 import { Slider } from "@/components/slider";
 import { Chip } from "@/components/ui";
+import { useUrlCounts } from "@/components/use-url-counts";
 import { formatDateShort } from "@/lib/dates";
-import { formatCents, formatCentsWhole } from "@/lib/money";
+import { formatCentsTidy, formatCentsWhole } from "@/lib/money";
 import { formatTime } from "@/lib/run-sheet";
 import {
   evaluateVenues,
@@ -45,7 +46,7 @@ export function VenueComparison({
   // Venue hunting happens long before the RSVPs land, so the guest list is
   // only the starting point: the whole comparison recomputes as these move,
   // which is how you find out that the barn works at 90 and not at 110.
-  const [counts, setCounts] = useState(guestListCounts);
+  const [counts, setCounts] = useUrlCounts(guestListCounts);
   // Rank first, because "which do we want" is the question you came with
   // and the money is what you check it against. With nothing compared yet
   // every venue is unranked, and the order falls through to cheapest
@@ -110,7 +111,7 @@ export function VenueComparison({
               {cheapest ? `Cheapest that works: ${cheapest.venue.name}` : "Nothing bookable yet"}
             </p>
             <p className="figures mt-1 text-5xl leading-none tabular-nums">
-              {cheapest ? formatCentsWhole(cheapest.cost.totalCents) : "—"}
+              {cheapest ? formatCentsWhole(cheapest.cost.totalCents) : "–"}
             </p>
             {cheapest?.cost.cateringAssumed && (
               // The headline is the number that gets quoted at each other
@@ -122,24 +123,24 @@ export function VenueComparison({
             )}
           </div>
           <dl className="flex gap-8 text-right">
-            <div>
+            <div className="flex flex-col-reverse">
+              <dt className="eyebrow mt-0.5 text-ink-faint">Cheapest to dearest</dt>
               <dd className="figures text-lg">
                 {comparison.spreadCents === 0
-                  ? "—"
+                  ? "–"
                   : formatCentsWhole(comparison.spreadCents)}
               </dd>
-              <dt className="eyebrow mt-0.5 text-ink-faint">Cheapest to dearest</dt>
             </div>
-            <div>
+            <div className="flex flex-col-reverse">
+              <dt className="eyebrow mt-0.5 text-ink-faint">You could book</dt>
               <dd className="figures text-lg">
                 {viableCount}/{ordered.length}
               </dd>
-              <dt className="eyebrow mt-0.5 text-ink-faint">You could book</dt>
             </div>
           </dl>
         </div>
 
-        <p className="mt-4 max-w-2xl text-xs text-ink-soft">
+        <p className="mt-4 max-w-[70ch] text-xs text-ink-soft">
           {comparison.spreadCents > 0 ? (
             <>
               Choosing the cheaper end of this list is worth{" "}
@@ -170,7 +171,7 @@ export function VenueComparison({
           // arrived at from the other end: that gap can be filled with a
           // defensible number and this one cannot, so this one is left
           // open and the venue waits at the bottom until you ring them.
-          <p className="mt-3 max-w-2xl text-xs text-ink-soft">
+          <p className="mt-3 max-w-[70ch] text-xs text-ink-soft">
             <span className="figures text-ink">{unquotedCount}</span> of these
             {unquotedCount === 1 ? " has" : " have"} no hire fee yet, so
             {unquotedCount === 1 ? " its total is" : " their totals are"} the
@@ -186,13 +187,13 @@ export function VenueComparison({
           // a tenth of the price of a homestead, when the real difference
           // is who invoices you for the dinner - so the caterer is priced
           // in, and said out loud rather than buried in the arithmetic.
-          <p className="mt-3 max-w-2xl text-xs text-ink-soft">
+          <p className="mt-3 max-w-[70ch] text-xs text-ink-soft">
             {assumedCount === 1
               ? "One of these quotes no per-head rate, so its total prices"
               : `${assumedCount} of these quote no per-head rate, so their totals price`}{" "}
             an outside caterer at{" "}
             <span className="figures text-ink">
-              {formatCents(catering.perHeadCents)}
+              {formatCentsTidy(catering.perHeadCents)}
             </span>{" "}
             a head
             {catering.perChildCents !== null && (
@@ -200,7 +201,7 @@ export function VenueComparison({
                 {" "}
                 and{" "}
                 <span className="figures text-ink">
-                  {formatCents(catering.perChildCents)}
+                  {formatCentsTidy(catering.perChildCents)}
                 </span>{" "}
                 a child
               </>
@@ -221,23 +222,30 @@ export function VenueComparison({
             label="Adults"
             value={counts.adults}
             max={200}
-            tone="sage"
+            tone="ink"
             onChange={(adults) => setCounts((c) => ({ ...c, adults }))}
           />
           <CountSlider
             label="Children"
             value={counts.children}
             max={60}
-            tone="rose"
+            tone="brass"
             onChange={(children) => setCounts((c) => ({ ...c, children }))}
           />
         </div>
       </section>
 
+      {/* Below `sm` each venue is a card made from the same cells - rank,
+          name and total, then the seats and the gap to the cheapest - and
+          the header row becomes a strip of sort buttons. The table on a
+          phone used to show the name and scroll for the money. */}
       <div className="mt-6 overflow-x-auto rounded-lg border border-hairline bg-card shadow-card">
-        <table className="w-full min-w-4xl text-sm">
-          <thead>
-            <tr className="border-b border-hairline text-left">
+        <table className="w-full text-sm max-sm:block sm:min-w-4xl">
+          <thead className="max-sm:block">
+            <tr className="border-b border-hairline text-left max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-x-3 max-sm:px-4 max-sm:py-1">
+              <th className="hidden max-sm:block max-sm:pr-1 max-sm:text-xs max-sm:font-normal max-sm:text-ink-faint">
+                Sort by
+              </th>
               <SortHeader
                 sortKey="rank"
                 sort={sort}
@@ -284,12 +292,12 @@ export function VenueComparison({
               >
                 vs cheapest
               </SortHeader>
-              <th className="px-4 py-3">
+              <th className="px-4 py-3 max-sm:hidden">
                 <span className="sr-only">Actions</span>
               </th>
             </tr>
           </thead>
-          <tbody>
+          <tbody className="max-sm:block">
             {ordered.map((evaluation) => (
               <VenueRow
                 key={evaluation.venue.id}
@@ -303,7 +311,7 @@ export function VenueComparison({
         </table>
       </div>
 
-      <p className="mt-3 max-w-3xl text-xs text-ink-soft">
+      <p className="mt-3 max-w-[70ch] text-xs text-ink-soft">
         Compared at <span className="figures">{counts.adults}</span> adults and{" "}
         <span className="figures">{counts.children}</span> children. Infants are
         free and sit on laps, so they count towards neither the bill nor the
@@ -313,7 +321,7 @@ export function VenueComparison({
         free, the address, and the notes in full.
       </p>
 
-      <p className="mt-2 max-w-3xl text-xs text-ink-soft">
+      <p className="mt-2 max-w-[70ch] text-xs text-ink-soft">
         {ranking.comparisonsMade === 0 ? (
           <>
             Nothing is ranked yet, so <span className="figures">#</span> is
@@ -402,7 +410,7 @@ function SortHeader({
       aria-sort={
         active ? (ascending ? "ascending" : "descending") : "none"
       }
-      className={`eyebrow py-0 font-semibold text-ink-faint ${
+      className={`eyebrow py-0 font-semibold text-ink-faint max-sm:block max-sm:px-0 ${
         align === "right" ? "text-right" : "text-left"
       } ${className || "px-3"}`}
     >
@@ -433,19 +441,19 @@ function SortHeader({
 function RankCell({ rank }: { rank: RankInfo | undefined }) {
   if (rank === undefined || rank.rank === null) {
     return (
-      <td className="px-4 py-3 text-right align-top">
+      <td className="px-4 py-3 text-right align-top max-sm:col-start-1 max-sm:row-start-1 max-sm:p-0 max-sm:pt-1">
         <span
           className="text-xs text-ink-faint"
           title="Not compared with anything yet, so it has no ranking - not a poor one"
         >
-          —
+          –
         </span>
       </td>
     );
   }
 
   return (
-    <td className="px-4 py-3 text-right align-top">
+    <td className="px-4 py-3 text-right align-top max-sm:col-start-1 max-sm:row-start-1 max-sm:p-0 max-sm:pt-1">
       <span
         className={`figures ${rank.provisional ? "text-ink-faint" : ""}`}
         title={
@@ -493,13 +501,13 @@ function VenueRow({
       <tr
         // `group` is what reveals .row-actions on a pointer that can hover;
         // without it the edit and delete buttons stay at opacity 0 forever.
-        className={`group border-b border-hairline/60 transition-colors duration-150 last:border-0 hover:bg-brass-tint/25 ${
+        className={`group border-b border-hairline/60 transition-colors duration-150 last:border-0 hover:bg-brass-tint/25 max-sm:grid max-sm:grid-cols-[auto_1fr_auto] max-sm:gap-x-3 max-sm:gap-y-2 max-sm:px-4 max-sm:py-3 ${
           open ? "bg-brass-tint/20" : ""
-        } ${viable ? "" : "opacity-45"}`}
+        } ${viable ? "" : "sunk"}`}
       >
         <RankCell rank={rank} />
 
-        <td className="px-4 py-3 align-top">
+        <td className="px-4 py-3 align-top max-sm:col-span-2 max-sm:col-start-2 max-sm:row-start-1 max-sm:p-0">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             {/* Name and its website link travel together, so a narrow column
                 wraps the status chip underneath rather than orphaning an
@@ -568,11 +576,11 @@ function VenueRow({
           )}
         </td>
 
-        <td className="px-3 py-3 align-top">
+        <td className="px-3 py-3 align-top max-sm:col-start-2 max-sm:row-start-2 max-sm:p-0">
           <SeatsCell fit={fit} />
         </td>
 
-        <td className="px-4 py-3 text-right align-top">
+        <td className="px-4 py-3 text-right align-top max-sm:col-start-3 max-sm:row-start-2 max-sm:p-0">
           {cost.hireUnknown && (
             // A total missing its hire fee is a floor, and has to read as
             // one at a glance: "from" is the whole difference between an
@@ -606,15 +614,15 @@ function VenueRow({
           )}
         </td>
 
-        <td className="figures px-3 py-3 text-right align-top text-ink-soft">
+        <td className="figures px-3 py-3 text-right align-top text-ink-soft max-sm:hidden">
           {formatCentsWhole(cost.perGuestCents)}
         </td>
 
-        <td className="px-4 py-3 text-right align-top">
+        <td className="px-4 py-3 text-right align-top max-sm:col-start-3 max-sm:row-start-3 max-sm:p-0">
           {isCheapest ? (
             <Chip tone="fern">Cheapest</Chip>
           ) : evaluation.deltaFromCheapestCents === 0 ? (
-            <span className="text-xs text-ink-faint">—</span>
+            <span className="text-xs text-ink-faint">–</span>
           ) : (
             <span
               className={`figures text-xs ${
@@ -627,8 +635,8 @@ function VenueRow({
           )}
         </td>
 
-        <td className="px-4 py-3 align-top">
-          <div className="row-actions flex justify-end gap-0.5">
+        <td className="px-4 py-3 align-top max-sm:col-start-2 max-sm:row-start-3 max-sm:p-0">
+          <div className="row-actions flex justify-start sm:justify-end gap-0.5">
             <VenueDialog venue={venue} />
             <DeleteButton
               action={deleteVenue.bind(null, venue.id)}
@@ -643,16 +651,10 @@ function VenueRow({
         // opened this to read it, and the reason it is blocked is in here.
         <tr
           id={panelId}
-          className="border-b border-hairline/60 bg-brass-tint/10 last:border-0"
+          className="border-b border-hairline/60 bg-brass-tint/10 last:border-0 max-sm:block"
         >
-          <td colSpan={7} className="px-4 pt-1 pb-6">
-            {/* The table is wider than a phone and scrolls sideways, so
-                on a narrow screen the panel is capped to roughly the
-                viewport: everything worth reading then sits at the left
-                edge instead of off past the horizontal scroll. The cap
-                belongs here rather than in VenueDetail, which is also
-                shown in a dialog that has no such problem. */}
-            <div className="max-w-xs sm:max-w-none">
+          <td colSpan={7} className="px-4 pt-1 pb-6 max-sm:block">
+            <div>
               <VenueDetail evaluation={evaluation} counts={counts} />
             </div>
           </td>
@@ -713,7 +715,7 @@ function CountSlider({
   label: string;
   value: number;
   max: number;
-  tone: "sage" | "rose";
+  tone: "ink" | "brass";
   onChange: (value: number) => void;
 }) {
   const id = `venue-count-${label.toLowerCase()}`;

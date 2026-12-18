@@ -10,7 +10,7 @@ import {
   useTransition,
 } from "react";
 import Link from "next/link";
-import { Check, ChevronDown, ChevronUp, Disc3, Search, SkipForward } from "lucide-react";
+import { ArrowBigDown, ArrowBigUp, Check, ChevronDown, ChevronUp, Disc3, Search, SkipForward } from "lucide-react";
 import type { DanceFloor, DanceFloorState, FloorSong } from "@/lib/public/queries";
 import { songKey } from "@/lib/songs";
 import type { FloorActionResult, FloorSongInput } from "./action-results";
@@ -43,7 +43,8 @@ type Direction = "up" | "down";
 type Patch =
   | { type: Direction; id: number; on: boolean }
   | { type: "skip"; id: number; on: boolean }
-  | { type: "request"; song: FloorSongInput; tempId: number };
+  | { type: "request"; song: FloorSongInput; tempId: number }
+  | { type: "withdraw"; id: number };
 
 /**
  * A tap, applied ahead of the server. Each is written to be harmless if
@@ -66,6 +67,15 @@ function applyPatch(state: DanceFloorState, patch: Patch): DanceFloorState {
       return {
         ...state,
         nowPlaying: { ...on, votedSkip: patch.on, skipVotes: Math.max(0, on.skipVotes + (patch.on ? 1 : -1)) },
+      };
+    }
+    case "withdraw": {
+      const gone = state.upNext.find((song) => song.id === patch.id && song.mine && song.stage === "waiting");
+      if (!gone) return state;
+      return {
+        ...state,
+        yourWaiting: Math.max(0, state.yourWaiting - 1),
+        upNext: state.upNext.filter((song) => song !== gone),
       };
     }
     case "request": {
@@ -125,6 +135,7 @@ export function Floor({
   searchPath,
   request,
   vote,
+  withdraw,
   invitationHref,
   goneHint,
 }: {
@@ -134,6 +145,7 @@ export function Floor({
   searchPath: string;
   request: (song: FloorSongInput) => Promise<FloorActionResult>;
   vote: (itemId: number, kind: Direction | "skip", on: boolean) => Promise<FloorActionResult>;
+  withdraw: (itemId: number) => Promise<FloorActionResult>;
   /** Back to the guest's own invitation, when they came in by it. */
   invitationHref?: string;
   /** What to do when the link stops working. */
@@ -143,7 +155,7 @@ export function Floor({
   const [connection, setConnection] = useState<Connection>("live");
   const [view, addPatch] = useOptimistic(floor, applyPatch);
   const [, startTransition] = useTransition();
-  const [toast, setToast] = useState<{ id: number; text: string; tone: "ok" | "no" } | null>(null);
+  const [toast, setToast] = useState<ToastState>(null);
   const [flashKey, setFlashKey] = useState<string | null>(null);
   const misses = useRef(0);
   /** The first poll, which is what hands a QR-code phone its cookie. */
@@ -207,7 +219,21 @@ export function Floor({
       // lost. So it waits for the poll, which is long since back by the
       // time anyone has read the page.
       await (firstPoll.current ??= refresh());
-      const result = await action();
+      // A server action that never reaches the server rejects rather than
+      // answering, and a rejection inside a transition is thrown to the
+      // nearest error boundary - which would swap the whole floor for an
+      // error page over one dropped packet. So a failure to get there is
+      // just another "no": the optimistic tap falls away when the
+      // transition ends, and the guest is told to try again.
+      let result: FloorActionResult;
+      try {
+        result = await action();
+      } catch {
+        misses.current += 1;
+        if (misses.current >= LOST_AFTER) setConnection((now) => (now === "gone" ? now : "lost"));
+        say("Couldn't reach the DJ. Check your signal and try again.", "no");
+        return;
+      }
       if (!result.ok) say(result.message, "no");
       else if (result.message ?? success) say(result.message ?? success!);
       await refresh();
@@ -287,6 +313,7 @@ export function Floor({
             <>
               <NowPlaying
                 floor={view}
+                compact={view.upNext.length > 0}
                 onSkip={(id, on) => run({ type: "skip", id, on }, () => vote(id, "skip", on))}
               />
               <UpNext
@@ -294,6 +321,7 @@ export function Floor({
                 flashKey={flashKey}
                 onFlashed={() => setFlashKey(null)}
                 onVote={(id, direction, on) => run({ type: direction, id, on }, () => vote(id, direction, on))}
+                onWithdraw={(id) => run({ type: "withdraw", id }, () => withdraw(id))}
               />
               <HowItWorks floor={view} />
             </>
@@ -312,17 +340,18 @@ export function Floor({
         )}
       </main>
 
-      {live && (
-        <RequestBar floor={live} onOpen={openSearch} />
+      {live ? (
+        <RequestBar floor={live} toast={toast} onOpen={openSearch} />
+      ) : (
+        <Toast toast={toast} />
       )}
-
-      <Toast toast={toast} />
 
       <SearchSheet
         sheetRef={sheetRef}
         inputRef={searchRef}
         searchPath={searchPath}
         queued={queued}
+        suggestions={view.open ? view.upNext.filter((song) => song.stage === "waiting" && !song.votedUp && !song.votedDown && !song.mine).slice(0, 5) : []}
         onPick={pick}
       />
     </>
@@ -353,11 +382,21 @@ function Empty({ title, detail }: { title: string; detail: string }) {
 
 function NowPlaying({
   floor,
+  compact,
   onSkip,
 }: {
   floor: DanceFloor;
+  /**
+   * Smaller while there is a queue under it. Full size, the cover and
+   * title filled a phone and pushed the list - the thing a guest came to
+   * vote on - below the fold.
+   */
+  compact: boolean;
   onSkip: (id: number, on: boolean) => void;
 }) {
+  const display = compact
+    ? "text-[clamp(2rem,9.5vw,2.75rem)]"
+    : "text-[clamp(2.5rem,12.5vw,3.5rem)]";
   const song = floor.nowPlaying;
   const announced = useRef<number | null>(song?.id ?? null);
   const [announcement, setAnnouncement] = useState("");
@@ -373,7 +412,11 @@ function NowPlaying({
       <p className="sr-only" aria-live="polite">
         {announcement}
       </p>
-      <div className="relative mx-auto aspect-square w-[min(100%,36dvh,20rem)]">
+      <div
+        className={`relative mx-auto aspect-square transition-[width] duration-300 ${
+          compact ? "w-[min(100%,24dvh,13rem)]" : "w-[min(100%,36dvh,20rem)]"
+        }`}
+      >
         {song?.coverUrl ? (
           // eslint-disable-next-line @next/next/no-img-element -- the catalogue's CDN; `/_next/image` is not public
           <img
@@ -394,7 +437,9 @@ function NowPlaying({
 
       {song ? (
         <>
-          <p className="mt-7 flex items-center justify-center gap-2 text-[0.875rem] font-semibold text-(--champagne)">
+          <p
+            className={`flex items-center justify-center gap-2 text-[0.875rem] font-semibold text-(--champagne) ${compact ? "mt-5" : "mt-7"}`}
+          >
             <span className="dance-eq" aria-hidden>
               <span />
               <span />
@@ -404,7 +449,7 @@ function NowPlaying({
           </p>
           <h2
             id="dance-now"
-            className="dance-display mt-2 text-[clamp(2.5rem,12.5vw,3.5rem)] leading-[0.92] text-balance [overflow-wrap:anywhere]"
+            className={`dance-display mt-2 ${display} leading-[0.92] text-balance [overflow-wrap:anywhere]`}
           >
             {song.title}
           </h2>
@@ -421,8 +466,10 @@ function NowPlaying({
         </>
       ) : (
         <>
-          <p className="mt-7 text-[0.875rem] font-semibold text-(--champagne)">Between songs</p>
-          <h2 id="dance-now" className="dance-display mt-2 text-[clamp(2.5rem,12.5vw,3.5rem)] leading-[0.92]">
+          <p className={`text-[0.875rem] font-semibold text-(--champagne) ${compact ? "mt-5" : "mt-7"}`}>
+            Between songs
+          </p>
+          <h2 id="dance-now" className={`dance-display mt-2 ${display} leading-[0.92]`}>
             The DJ has the floor
           </h2>
           <p className="mt-2.5 text-[1.0625rem] text-(--moon-soft)">Ask for a song and it could be next.</p>
@@ -461,6 +508,9 @@ function SkipVote({
       >
         {voted ? <Check size={18} strokeWidth={2.25} aria-hidden /> : <SkipForward size={18} strokeWidth={2} aria-hidden />}
         {voted ? "You voted to skip" : "Vote to skip"}
+        {/* Tapping again takes it back; say so, or a pressed button
+            reads as a vote spent. */}
+        {voted && <span className="font-normal text-(--moon-soft)">· Undo</span>}
       </button>
       <div className="flex items-center gap-3 text-[0.8125rem] text-(--moon-faint)">
         <Meter value={shown} max={needed} />
@@ -483,14 +533,14 @@ function Meter({ value, max }: { value: number; max: number }) {
         {Array.from({ length: max }, (_, i) => (
           <span
             key={i}
-            className={`h-1.5 w-3.5 rounded-full transition-colors duration-300 ${i < value ? "bg-(--rose)" : "bg-white/15"}`}
+            className={`h-1.5 w-3.5 rounded-full transition-colors duration-300 ${i < value ? "bg-(--rose)" : "bg-white/30"}`}
           />
         ))}
       </span>
     );
   }
   return (
-    <span className="h-1.5 w-28 overflow-hidden rounded-full bg-white/15" aria-hidden>
+    <span className="h-1.5 w-28 overflow-hidden rounded-full bg-white/30" aria-hidden>
       <span
         className="block h-full origin-left rounded-full bg-(--rose) transition-transform duration-300"
         style={{ transform: `scaleX(${max === 0 ? 0 : value / max})` }}
@@ -499,23 +549,52 @@ function Meter({ value, max }: { value: number; max: number }) {
   );
 }
 
+/** How long the list holds still after a vote, so the next tap lands where the thumb aimed. */
+const HOLD_MS = 1500;
+
 /**
  * The list, in the order it will play. When the room's votes reorder it,
  * the rows glide to their new places rather than jumping, which is most
  * of what makes the page feel live.
  */
 function UpNext({
-  songs,
+  songs: live,
   flashKey,
   onFlashed,
   onVote,
+  onWithdraw,
 }: {
   songs: FloorSong[];
   flashKey: string | null;
   onFlashed: () => void;
   onVote: (id: number, direction: Direction, on: boolean) => void;
+  onWithdraw: (id: number) => void;
 }) {
   const listRef = useRef<HTMLOListElement>(null);
+  /*
+   * A vote reorders the list, and a guest voting down a run of songs
+   * would otherwise find the next row had slid away under their thumb
+   * and vote for whatever took its place. So after a vote the rows keep
+   * the order they had, for a moment after the last tap, and then glide
+   * to where the room has put them. New songs join at the bottom
+   * meanwhile; songs that have gone simply go.
+   */
+  const [held, setHeld] = useState<number[] | null>(null);
+  const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (holdTimer.current) clearTimeout(holdTimer.current);
+    },
+    [],
+  );
+  const songs = held ? holdOrder(live, held) : live;
+
+  function vote(id: number, direction: Direction, on: boolean) {
+    setHeld((order) => order ?? songs.map((song) => song.id));
+    if (holdTimer.current) clearTimeout(holdTimer.current);
+    holdTimer.current = setTimeout(() => setHeld(null), HOLD_MS);
+    onVote(id, direction, on);
+  }
   /** Where each row sat in the layout at the last render, by song. */
   const tops = useRef(new Map<string, number>());
   const glides = useRef(new WeakMap<HTMLElement, Animation>());
@@ -622,6 +701,23 @@ function UpNext({
                     <p className="mt-1 flex items-center gap-1.5 text-[0.75rem] font-semibold text-(--champagne)">
                       <span className="size-1.5 rounded-full bg-(--champagne)" aria-hidden />
                       Your request
+                      {/* Yours alone until someone else votes for it;
+                          after that it is the room's song too. */}
+                      {song.stage === "waiting" && song.id > 0 && song.upVotes <= (song.votedUp ? 1 : 0) && (
+                        <>
+                          <span className="text-(--moon-faint)" aria-hidden>
+                            ·
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => onWithdraw(song.id)}
+                            aria-label={`Take back your request for ${song.title}`}
+                            className="-my-3 inline-flex min-h-11 cursor-pointer items-center font-semibold text-(--moon-soft) underline decoration-(--line-strong) underline-offset-4 hover:text-(--moon)"
+                          >
+                            Take it back
+                          </button>
+                        </>
+                      )}
                     </p>
                   )}
                 </div>
@@ -631,7 +727,7 @@ function UpNext({
                     Next
                   </span>
                 ) : (
-                  <Votes song={song} onVote={onVote} />
+                  <Votes song={song} onVote={vote} />
                 )}
               </li>
             );
@@ -640,6 +736,13 @@ function UpNext({
       )}
     </section>
   );
+}
+
+/** `songs` in the order of `held` (ids), with anything new after, in its own order. */
+function holdOrder(songs: FloorSong[], held: number[]): FloorSong[] {
+  const at = new Map(held.map((id, i) => [id, i]));
+  const kept = songs.filter((song) => at.has(song.id)).sort((a, b) => at.get(a.id)! - at.get(b.id)!);
+  return [...kept, ...songs.filter((song) => !at.has(song.id))];
 }
 
 /**
@@ -655,6 +758,11 @@ function UpNext({
  * that skipping uses, the room's colour for moving on, for down. The
  * whole capsule, not the half: a tint stopping at the seam would cut the
  * score in two.
+ *
+ * Colour is never the only sign of it. The arrow you voted with turns
+ * from an open chevron into a solid arrow, and the capsule's rim
+ * thickens, so the difference survives a dim marquee and colour
+ * blindness alike.
  */
 function Votes({
   song,
@@ -671,12 +779,12 @@ function Votes({
   const icon = "transition-transform duration-150 ease-(--ease-out) group-active:scale-75";
   return (
     <div
-      className={`relative flex w-12 shrink-0 flex-col overflow-hidden rounded-2xl border transition-colors duration-200 ${
+      className={`relative flex w-12 shrink-0 flex-col overflow-hidden rounded-2xl transition-colors duration-200 ${
         song.votedUp
-          ? "border-(--champagne)/50 bg-(--champagne)/12"
+          ? "border border-(--champagne)/70 bg-(--champagne)/14 ring-1 ring-(--champagne)/70 ring-inset"
           : song.votedDown
-            ? "border-(--rose)/50 bg-(--rose)/12"
-            : "border-(--line-strong) bg-white/[0.04]"
+            ? "border border-(--rose)/70 bg-(--rose)/14 ring-1 ring-(--rose)/70 ring-inset"
+            : "border border-(--line-strong) bg-white/[0.04]"
       }`}
     >
       <button
@@ -689,20 +797,35 @@ function Votes({
           song.votedUp ? "text-(--champagne)" : "text-(--moon) hover:bg-white/[0.06]"
         }`}
       >
-        <ChevronUp size={20} strokeWidth={2.5} aria-hidden className={icon} />
+        {song.votedUp ? (
+          <ArrowBigUp size={20} strokeWidth={2} fill="currentColor" aria-hidden className={icon} />
+        ) : (
+          <ChevronUp size={20} strokeWidth={2.5} aria-hidden className={icon} />
+        )}
       </button>
-      <button
-        type="button"
-        disabled={pending}
-        aria-pressed={song.votedDown}
-        aria-label={`${song.votedDown ? "Take back your vote against" : "Vote against"} ${song.title}. ${tally}.`}
-        onClick={() => onVote(song.id, "down", !song.votedDown)}
-        className={`${half} items-end pb-1.5 ${
-          song.votedDown ? "text-(--rose)" : "text-(--moon-soft) hover:bg-white/[0.06] hover:text-(--moon)"
-        }`}
-      >
-        <ChevronDown size={20} strokeWidth={2.5} aria-hidden className={icon} />
-      </button>
+      {/* Voting your own request down makes no sense: Take it back is
+          the way to change your mind. The half stays, empty, so the
+          score sits where it does on every other row. */}
+      {song.mine ? (
+        <span className="h-11" aria-hidden />
+      ) : (
+        <button
+          type="button"
+          disabled={pending}
+          aria-pressed={song.votedDown}
+          aria-label={`${song.votedDown ? "Take back your vote against" : "Vote against"} ${song.title}. ${tally}.`}
+          onClick={() => onVote(song.id, "down", !song.votedDown)}
+          className={`${half} items-end pb-1.5 ${
+            song.votedDown ? "text-(--rose)" : "text-(--moon-soft) hover:bg-white/[0.06] hover:text-(--moon)"
+          }`}
+        >
+          {song.votedDown ? (
+            <ArrowBigDown size={20} strokeWidth={2} fill="currentColor" aria-hidden className={icon} />
+          ) : (
+            <ChevronDown size={20} strokeWidth={2.5} aria-hidden className={icon} />
+          )}
+        </button>
+      )}
       <span
         aria-hidden
         className={`pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 text-center text-[0.9375rem] leading-none font-bold tabular-nums ${
@@ -749,43 +872,66 @@ function Cover({ url }: { url: string | null }) {
 
 function HowItWorks({ floor }: { floor: DanceFloor }) {
   return (
-    <details className="group mt-10 rounded-2xl border border-(--line) bg-white/[0.03]">
+    <details className="group mt-10 rounded-2xl border border-(--line) bg-(--night-raised)">
       <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 text-[0.9375rem] font-semibold [&::-webkit-details-marker]:hidden">
         How requests work
         <ChevronDown size={18} aria-hidden className="text-(--moon-faint) transition-transform duration-200 group-open:rotate-180" />
       </summary>
       <ul className="space-y-2.5 px-4 pb-4 text-[0.9375rem] leading-relaxed text-(--moon-soft)">
         <li>
-          Ask for up to {floor.maxWaiting} songs at a time. Asking counts as your vote, and you get a
-          slot back as soon as one is up next.
+          You can have {floor.maxWaiting} songs waiting at a time. Once one is up next, ask for
+          another.
         </li>
+        <li>The more votes up, the sooner a song plays.</li>
         <li>
-          Vote up the ones you want to hear and down the ones you don&rsquo;t. The number between the
-          arrows is ups less downs, and the highest plays first.
-        </li>
-        <li>
-          When {floor.skipVotesNeeded} {floor.skipVotesNeeded === 1 ? "person votes" : "people vote"} a waiting song
-          down, and they outnumber the people who want it, it comes off the list.
-        </li>
-        <li>
-          Not feeling the one on now? When {floor.skipVotesNeeded}{" "}
-          {floor.skipVotesNeeded === 1 ? "person votes" : "people vote"} to skip it, the DJ moves on.
+          {floor.skipVotesNeeded} {floor.skipVotesNeeded === 1 ? "vote" : "votes"} down takes a song
+          off - the one playing, or one still waiting if more people are against it than for it.
         </li>
       </ul>
     </details>
   );
 }
 
-function RequestBar({ floor, onOpen }: { floor: DanceFloor; onOpen: () => void }) {
+type ToastState = { id: number; text: string; tone: "ok" | "no" } | null;
+
+/**
+ * The bar at the thumb. What the floor says back to a tap is written in
+ * it, under the button, rather than floated over the list: a message
+ * hovering above the bar sat on top of the very rows being voted on.
+ */
+function RequestBar({ floor, toast, onOpen }: { floor: DanceFloor; toast: ToastState; onOpen: () => void }) {
   const full = floor.yourWaiting >= floor.maxWaiting;
+  const said = toast && (
+    <span
+      key={toast.id}
+      className={`dance-toast block font-medium ${toast.tone === "no" ? "text-(--rose)" : "text-(--champagne)"}`}
+    >
+      {toast.text}
+    </span>
+  );
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 bg-linear-to-t from-(--edge) from-45% to-transparent px-4 pt-12 pb-[calc(env(safe-area-inset-bottom)+0.875rem)]">
-      <div className="pointer-events-auto mx-auto max-w-[28rem]">
+    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 bg-linear-to-t from-(--edge) from-45% to-transparent px-5 pt-12 pb-[calc(env(safe-area-inset-bottom)+0.875rem)]">
+      {/* The list's own width - 30rem less its 1.25rem gutters - so the
+          bar's edges line up with the rows above it. */}
+      <div className="pointer-events-auto mx-auto max-w-[27.5rem]">
         {full ? (
-          <p className="rounded-2xl border border-(--line-strong) bg-(--night-raised) px-4 py-3.5 text-center text-[0.9375rem] leading-snug">
-            Your {floor.maxWaiting} requests are on the list.
-            <span className="block text-(--moon-soft)">You can ask for another once one is up next.</span>
-          </p>
+          <div className="rounded-2xl border border-(--line-strong) bg-(--night-raised) px-4 py-3.5 text-center text-[0.9375rem] leading-snug">
+            <p>You can have {floor.maxWaiting} songs waiting at a time.</p>
+            <p className="text-(--moon-soft)">Once one is up next, ask for another.</p>
+            {/* Search is how you vote for a song you cannot see in the
+                list, so it stays to hand at the limit. */}
+            <button
+              type="button"
+              onClick={onOpen}
+              className="mt-2 inline-flex min-h-11 cursor-pointer items-center gap-2 px-3 font-semibold text-(--champagne) underline decoration-(--champagne)/40 underline-offset-4"
+            >
+              <Search size={16} strokeWidth={2.5} aria-hidden />
+              Search to vote
+            </button>
+            <p role="status" aria-live="polite" className="text-[0.875rem]">
+              {said}
+            </p>
+          </div>
         ) : (
           <>
             <button
@@ -796,10 +942,11 @@ function RequestBar({ floor, onOpen }: { floor: DanceFloor; onOpen: () => void }
               <Search size={20} strokeWidth={2.5} aria-hidden />
               Request a song
             </button>
-            <p className="mt-2 text-center text-[0.8125rem] text-(--moon-faint)">
-              {floor.yourWaiting === 0
-                ? `Up to ${floor.maxWaiting} at a time`
-                : `${floor.yourWaiting} of your ${floor.maxWaiting} waiting`}
+            <p role="status" aria-live="polite" className="mt-2 min-h-[1.25rem] text-center text-[0.875rem] leading-snug text-(--moon-faint)">
+              {said ??
+                (floor.yourWaiting === 0
+                  ? `Up to ${floor.maxWaiting} at a time`
+                  : `${floor.yourWaiting} of your ${floor.maxWaiting} waiting`)}
             </p>
           </>
         )}
@@ -808,17 +955,18 @@ function RequestBar({ floor, onOpen }: { floor: DanceFloor; onOpen: () => void }
   );
 }
 
-function Toast({ toast }: { toast: { id: number; text: string; tone: "ok" | "no" } | null }) {
+/** Only for when there is no bar to write in: the floor shut or the link gone mid-tap. */
+function Toast({ toast }: { toast: ToastState }) {
   return (
     <div
       role="status"
       aria-live="polite"
-      className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+7.5rem)] z-30 flex justify-center px-4"
+      className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+1rem)] z-30 flex justify-center px-4"
     >
       {toast && (
         <p
           key={toast.id}
-          className={`dance-toast max-w-[26rem] rounded-2xl px-4 py-3 text-center text-[0.9375rem] font-medium shadow-[0_1rem_2.5rem_-0.75rem_rgb(0_0_0/0.6)] backdrop-blur-md ${
+          className={`dance-toast max-w-[26rem] rounded-2xl px-4 py-3 text-center text-[0.9375rem] font-medium shadow-[0_1rem_2.5rem_-0.75rem_rgb(0_0_0/0.6)] ${
             toast.tone === "no"
               ? "border border-(--rose)/40 bg-[rgb(60_28_40/0.92)] text-(--moon)"
               : "border border-(--line-strong) bg-[rgb(46_37_57/0.92)] text-(--moon)"

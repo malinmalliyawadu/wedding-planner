@@ -9,7 +9,7 @@ export default function ImportPage() {
   return (
     <>
       <PageHeader eyebrow="The guest list" title="Import guests">
-        <p className="mt-3 max-w-2xl text-sm text-ink-soft">
+        <p className="mt-3 max-w-[70ch] text-sm text-ink-soft">
           Bring the list over from a spreadsheet. Rows sharing a household
           value are grouped into one household; guests who already exist are
           skipped, so importing twice is safe. Blank side defaults to both,

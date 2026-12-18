@@ -34,6 +34,16 @@ export function formatCentsWhole(cents: number): string {
 }
 
 /**
+ * Whole dollars when the amount is whole, cents only when it has some:
+ * "$165" but "$82.50". For a rate quoted in a sentence, where "$165.00"
+ * reads as a till receipt and rounding "$82.50" would misquote it.
+ */
+export function formatCentsTidy(cents: number): string {
+  assertIntegerCents(cents);
+  return cents % 100 === 0 ? nzdWhole.format(cents / 100) : nzd.format(cents / 100);
+}
+
+/**
  * Parse a user-entered dollar amount ("1,234.56", "$80", "165.5") into
  * integer cents without any float arithmetic. Returns null for input
  * that is not a plain dollar amount or has more than 2 decimal places.

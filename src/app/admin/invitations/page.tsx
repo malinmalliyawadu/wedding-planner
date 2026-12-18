@@ -1,7 +1,6 @@
 import { asc } from "drizzle-orm";
 import { headers } from "next/headers";
 import Link from "next/link";
-import { ListMusic, PenLine } from "lucide-react";
 import QRCode from "qrcode";
 import { db } from "@/db";
 import { guests, households, publicSite, songRequests } from "@/db/schema";
@@ -18,14 +17,12 @@ import {
   type RsvpHousehold,
 } from "@/lib/rsvp-summary";
 import { InvitationFilters } from "./filters";
+import { InvitationTabs } from "./invitation-tabs";
 import { InviteRow, type InviteRowData } from "./invite-row";
 import { PublishToggle } from "./publish-toggle";
 import { parseView } from "./views";
 
 export const dynamic = "force-dynamic";
-
-const ACTION_LINK =
-  "inline-flex min-h-9 items-center gap-2 rounded-md border border-hairline-strong bg-card px-4 text-sm text-ink transition-colors hover:border-ink-faint";
 
 /**
  * The couple's view of the invitation: whether it is live, where the
@@ -186,20 +183,9 @@ export default async function InvitationsPage({
       <PageHeader
         eyebrow="The public side"
         title="Invitations"
-        actions={
-          <>
-            <Link href="/admin/invitations/playlist" className={ACTION_LINK}>
-              <ListMusic className="size-4" aria-hidden />
-              The playlist
-            </Link>
-            <Link href="/admin/invitations/content" className={ACTION_LINK}>
-              <PenLine className="size-4" aria-hidden />
-              Edit what it says
-            </Link>
-          </>
-        }
       >
-        <p className="mt-3 max-w-2xl text-sm text-ink-soft">
+        <InvitationTabs />
+        <p className="mt-3 max-w-[70ch] text-sm text-ink-soft">
           Every household gets its own link. The link is the only thing
           standing between a stranger and your guest list, so send it to
           people rather than posting it anywhere.

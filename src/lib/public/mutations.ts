@@ -16,6 +16,7 @@ import {
   checkRequest,
   doorOf,
   floorIsOpen,
+  isAsker,
   transition,
   votedDown,
   type Asker,
@@ -324,5 +325,50 @@ export async function voteOnDanceSong(
       .set({ status: transition(item.status, "voted_down")!, endedAt: new Date() })
       .where(eq(djQueueItems.id, itemId));
     return "voted_off";
+  });
+}
+
+/** What became of taking a request back. */
+export type WithdrawOutcome = "withdrawn" | "wanted" | "stale";
+
+/**
+ * Take back your own request while it is still waiting in the app and
+ * nobody else has voted for it. Once someone else has, it is the room's
+ * song as much as yours, and pulling it would undo their vote too - so
+ * that is refused as `wanted`, and the asker can still vote it down like
+ * anyone else. It ends `removed`, which holds nothing against anyone: the
+ * song can be asked for again at once, by them or by someone else.
+ */
+export async function withdrawDanceSong(
+  credential: DanceCredential,
+  itemId: number,
+): Promise<WithdrawOutcome> {
+  const asker = await resolveDancer(credential);
+  if (asker === null) return "stale";
+  if (!Number.isSafeInteger(itemId) || itemId <= 0) return "stale";
+
+  return db.transaction(async (tx) => {
+    const [item] = await tx
+      .select({
+        status: djQueueItems.status,
+        householdId: djQueueItems.householdId,
+        phoneKey: djQueueItems.phoneKey,
+      })
+      .from(djQueueItems)
+      .where(eq(djQueueItems.id, itemId))
+      .for("update");
+    if (!item || item.status !== "queued" || !isAsker(item, asker)) return "stale";
+
+    const ups = await tx
+      .select({ householdId: djVotes.householdId, phoneKey: djVotes.phoneKey })
+      .from(djVotes)
+      .where(and(eq(djVotes.itemId, itemId), eq(djVotes.kind, "up")));
+    if (ups.some((vote) => !isAsker(vote, asker))) return "wanted";
+
+    await tx
+      .update(djQueueItems)
+      .set({ status: transition(item.status, "removed")!, endedAt: new Date() })
+      .where(eq(djQueueItems.id, itemId));
+    return "withdrawn";
   });
 }

@@ -5,10 +5,13 @@ import { Check, ChevronUp, Disc3, Plus, Search, X } from "lucide-react";
 import {
   MAX_SONG_TEXT,
   songKey,
+  tidyTypedRequest,
   type SongSearchResponse,
   type SongSearchResult,
 } from "@/lib/songs";
+import type { FloorSong } from "@/lib/public/queries";
 import type { FloorSongInput } from "./action-results";
+import { MirrorBall } from "./mirror-ball";
 
 /**
  * Finding a song to ask for: a full-screen sheet over the floor, opened by
@@ -82,12 +85,15 @@ export function SearchSheet({
   inputRef,
   searchPath,
   queued,
+  suggestions,
   onPick,
 }: {
   sheetRef: RefObject<HTMLDialogElement | null>;
   inputRef: RefObject<HTMLInputElement | null>;
   searchPath: string;
   queued: Map<string, QueuedState>;
+  /** Songs waiting on the list without your vote, offered before anything is typed. */
+  suggestions: FloorSong[];
   onPick: (song: FloorSongInput) => void;
 }) {
   const [query, setQuery] = useState("");
@@ -278,12 +284,35 @@ export function SearchSheet({
           className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[calc(max(var(--sheet-hidden,0px),env(safe-area-inset-bottom))+1.5rem)]"
         >
           {!searching ? (
-            <div className="px-6 pt-14 text-center">
-              <p className="dance-display text-[2rem] leading-tight">What should they play?</p>
-              <p className="mx-auto mt-2 max-w-[20rem] text-[1rem] leading-relaxed text-(--moon-soft)">
-                Search by title or artist. Picking a song puts it on the list with your vote.
-              </p>
-            </div>
+            <>
+              <div className="px-6 pt-14 text-center">
+                <p className="dance-display text-[2rem] leading-tight">What should they play?</p>
+                <p className="mx-auto mt-2 max-w-[20rem] text-[1rem] leading-relaxed text-(--moon-soft)">
+                  Search by title or artist. Picking a song puts it on the list with your vote.
+                </p>
+              </div>
+              {/* Search is half of voting: a guest who opened it to find
+                  a song may as well back one already asked for. */}
+              {suggestions.length > 0 && (
+                <section aria-labelledby={`${titleId}-list`} className="mt-10">
+                  <h3 id={`${titleId}-list`} className="px-5 pb-1 text-[0.8125rem] font-semibold text-(--moon-faint)">
+                    Already on the list
+                  </h3>
+                  <ul>
+                    {suggestions.map((song) => (
+                      <li key={song.id}>
+                        <ResultRow
+                          match={{ title: song.title, artist: song.artist, album: null, artwork: song.coverUrl }}
+                          where={{ stage: "waiting", votedUp: false }}
+                          listed
+                          onPick={() => onPick({ title: song.title, artist: song.artist, externalId: null })}
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+            </>
           ) : (
             <>
               {status === "searching" && results.length === 0 ? (
@@ -316,7 +345,7 @@ export function SearchSheet({
               {status !== "searching" || results.length > 0 ? (
                 <button
                   type="button"
-                  onClick={() => onPick({ title: trimmed, artist: null, externalId: null })}
+                  onClick={() => onPick({ ...tidyTypedRequest(trimmed), externalId: null })}
                   className="mt-2 flex w-full cursor-pointer items-center gap-3.5 px-5 py-3 text-left transition-colors hover:bg-white/[0.04] active:bg-white/[0.06]"
                 >
                   <span className="flex size-12 shrink-0 items-center justify-center rounded-xl border border-dashed border-(--line-strong) text-(--moon-soft)" aria-hidden>
@@ -341,21 +370,33 @@ export function SearchSheet({
 function ResultRow({
   match,
   where,
+  listed = false,
   onPick,
 }: {
-  match: SongSearchResult;
+  match: Pick<SongSearchResult, "title" | "album" | "artwork"> & { artist: string | null };
   where: QueuedState | undefined;
+  /** Shown under "Already on the list", where saying so again is noise. */
+  listed?: boolean;
   onPick: () => void;
 }) {
+  /*
+   * Three looks for three kinds of answer. Add is a quiet champagne
+   * outline - a list of eight solid champagne pills shouted over the
+   * songs they sat beside. Vote is filled, because it is the different
+   * thing: the song is already here. Everything else is a plain status.
+   */
   const action = !where
-    ? { label: "Add", icon: <Plus size={16} strokeWidth={2.5} />, strong: true }
+    ? { label: "Add", icon: <Plus size={16} strokeWidth={2.5} />, look: "add" }
     : where.stage === "playing"
-      ? { label: "Playing", icon: <span className="dance-eq" aria-hidden><span /><span /><span /></span>, strong: false }
+      ? { label: "Playing", icon: <span className="dance-eq" aria-hidden><span /><span /><span /></span>, look: "status" }
       : where.stage === "next"
-        ? { label: "Next", icon: <Disc3 size={16} />, strong: false }
+        ? { label: "Next", icon: <Disc3 size={16} />, look: "status" }
         : where.votedUp
-          ? { label: "Voted", icon: <Check size={16} strokeWidth={2.5} />, strong: false }
-          : { label: "Vote", icon: <ChevronUp size={16} strokeWidth={2.5} />, strong: true };
+          ? { label: "Voted", icon: <Check size={16} strokeWidth={2.5} />, look: "status" }
+          : { label: "Vote", icon: <ChevronUp size={16} strokeWidth={2.5} />, look: "vote" };
+  const subline = [match.artist, match.album && match.album !== match.title ? match.album : null]
+    .filter(Boolean)
+    .join(" · ");
   const description = !where
     ? "Add it to the list"
     : where.stage === "playing"
@@ -370,7 +411,7 @@ function ResultRow({
     <button
       type="button"
       onClick={onPick}
-      aria-label={`${match.title}, ${match.artist}. ${description}.`}
+      aria-label={`${match.title}${match.artist ? `, ${match.artist}` : ""}. ${description}.`}
       className="flex w-full cursor-pointer items-center gap-3.5 px-5 py-2.5 text-left transition-colors hover:bg-white/[0.04] active:bg-white/[0.06]"
     >
       {match.artwork ? (
@@ -387,20 +428,28 @@ function ResultRow({
           className="size-12 shrink-0 rounded-xl bg-(--night-raised) object-cover"
         />
       ) : (
-        <span aria-hidden className="size-12 shrink-0 rounded-xl bg-(--night-raised)" />
+        <span aria-hidden className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-(--night-raised)">
+          <MirrorBall coarse className="size-full scale-125" />
+        </span>
       )}
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[1rem] font-semibold">{match.title}</span>
-        <span className="block truncate text-[0.875rem] text-(--moon-soft)">
-          {match.artist}
-        </span>
+        {/* Two lines, and the album beside the artist: versions of a
+            song differ at the end of the title - "(Live)", "(2011
+            Remaster)" - which is exactly what a single line cut off. */}
+        <span className="line-clamp-2 text-[1rem] leading-snug font-semibold">{match.title}</span>
+        {subline && <span className="block truncate text-[0.875rem] text-(--moon-soft)">{subline}</span>}
+        {action.look === "vote" && !listed && (
+          <span className="block text-[0.8125rem] font-semibold text-(--champagne)">On the list</span>
+        )}
       </span>
       <span
         aria-hidden
         className={`flex h-9 shrink-0 items-center gap-1 rounded-full px-3 text-[0.8125rem] font-bold ${
-          action.strong
+          action.look === "vote"
             ? "bg-(--champagne) text-(--on-champagne)"
-            : "border border-(--line-strong) text-(--moon-soft)"
+            : action.look === "add"
+              ? "border border-(--champagne)/45 text-(--champagne)"
+              : "border border-(--line-strong) text-(--moon-soft)"
         }`}
       >
         {action.icon}

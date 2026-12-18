@@ -35,7 +35,7 @@ export function ConstraintsPanel({
         <div>
           <h2 className="eyebrow text-brass">Who sits with whom</h2>
           <p className="mt-1 text-xs text-ink-soft">
-            Strength runs 1 (would be nice) to 10 (absolutely not). The solver
+            Strength runs 1 (would be nice) to 10 (must). The solver
             breaks the weakest rules first.
           </p>
         </div>
@@ -57,7 +57,7 @@ export function ConstraintsPanel({
               <span className="figures w-6 shrink-0 text-xs text-ink-faint">
                 {c.weight}
               </span>
-              <Chip tone={c.kind === "together" ? "sage" : "madder"}>
+              <Chip tone={c.kind === "together" ? "neutral" : "brass"}>
                 {c.kind === "together" ? "Together" : "Apart"}
               </Chip>
               <span className="min-w-0 flex-1 truncate text-sm">
@@ -112,7 +112,7 @@ export function ConstraintsPanel({
           </Field>
           <Field
             label="Strength"
-            hint="1 would be nice · 10 absolutely not"
+            hint="1 would be nice · 10 must"
           >
             <input
               type="number"

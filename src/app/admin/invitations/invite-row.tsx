@@ -2,6 +2,7 @@
 
 import { Check, ChevronDown, Copy, QrCode, RefreshCw } from "lucide-react";
 import { useId, useState, useTransition } from "react";
+import { Confirm } from "@/components/confirm";
 import { Button, Chip, IconButton } from "@/components/ui";
 import type { HouseholdStatus } from "@/lib/rsvp-summary";
 import { mintLink } from "./actions";
@@ -143,24 +144,26 @@ export function InviteRow({ household }: { household: InviteRowData }) {
               >
                 <QrCode size={15} aria-hidden />
               </IconButton>
-              <IconButton
-                label="Issue a new link, which stops the old one working"
-                disabled={pending}
-                onClick={() => {
-                  if (
-                    !confirm(
-                      `Issue a new link for ${household.name}? The link they already have will stop working.`,
-                    )
-                  ) {
-                    return;
-                  }
+              <Confirm
+                question="Their old link stops working."
+                confirmLabel="New link"
+                pending={pending}
+                pendingLabel="Issuing…"
+                onConfirm={() =>
                   startTransition(() => {
                     void mintLink(household.id);
-                  });
-                }}
+                  })
+                }
               >
-                <RefreshCw size={15} aria-hidden />
-              </IconButton>
+                {(ask) => (
+                  <IconButton
+                    label="Issue a new link, which stops the old one working"
+                    onClick={ask}
+                  >
+                    <RefreshCw size={15} aria-hidden />
+                  </IconButton>
+                )}
+              </Confirm>
             </>
           ) : (
             <Button

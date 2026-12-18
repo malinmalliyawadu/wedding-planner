@@ -15,7 +15,7 @@ export function PriorityBars({
 }) {
   return (
     <span
-      className="inline-flex flex-col gap-[3px]"
+      className="inline-flex flex-col gap-1"
       title={`${nameA} ${priorityA}/5 · ${nameB} ${priorityB}/5`}
     >
       <span className="sr-only">
@@ -29,11 +29,14 @@ export function PriorityBars({
 
 function Bar({ value, filled }: { value: number; filled: string }) {
   return (
+    // Big enough to read across a table: this is the disagreement signal,
+    // and at 5x3px it was the smallest mark on the page. Empty steps sit
+    // in the strong hairline so the scale itself is visible.
     <span aria-hidden className="flex gap-[2px]">
       {[1, 2, 3, 4, 5].map((step) => (
         <span
           key={step}
-          className={`h-[3px] w-[5px] rounded-[1px] ${step <= value ? filled : "bg-hairline"}`}
+          className={`h-1 w-2 rounded-[1px] ${step <= value ? filled : "bg-hairline-strong"}`}
         />
       ))}
     </span>

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { asc } from "drizzle-orm";
 import { db } from "@/db";
 import { venueComparisons, venues } from "@/db/schema";
-import { EmptyState, PageHeader } from "@/components/ui";
+import { EmptyState, HowItWorks, PageHeader } from "@/components/ui";
 import { getSettings } from "@/lib/queries";
 import type { Comparison } from "@/lib/venue-ranking";
 import { countsFromGuestList } from "../../budget/queries";
@@ -33,25 +33,33 @@ export default async function VenueRankPage() {
   return (
     <>
       <PageHeader
-        eyebrow="Which one"
-        title="Ranking"
+        eyebrow="Where it happens"
+        title="Venues"
         actions={<VenueDialog />}
       >
-        <p className="mt-4 max-w-2xl text-sm text-ink-soft">
-          <span className="figures text-ink">{list.length}</span> venues is more
-          than anyone can hold in their head, and rating them out of five would
-          only produce a column of threes. So this asks the one question you can
-          always answer - which of these two - and builds the order out of the
-          answers. Nothing here looks at a price or a capacity:{" "}
-          <Link
-            href="/admin/venues"
-            className="text-brass underline decoration-hairline-strong underline-offset-2 transition-colors duration-150 hover:decoration-brass"
-          >
-            the comparison
-          </Link>{" "}
-          settles that, and this settles the half it cannot.
-        </p>
         <VenueTabs />
+        <p className="mt-4 max-w-[70ch] text-sm text-ink-soft">
+          Which of two would you rather get married at? Answer enough of
+          these and the order builds itself.
+        </p>
+        <HowItWorks>
+          <p>
+            Rating places out of five only produces a column of threes, so
+            this asks the one question you can always answer and fits an
+            order to all of your answers together. Liking A over B, B over C
+            and C over A is allowed - it happens.
+          </p>
+          <p>
+            Nothing here looks at a price or a capacity:{" "}
+            <Link
+              href="/admin/venues"
+              className="text-brass underline decoration-hairline-strong underline-offset-2 transition-colors duration-150 hover:decoration-brass"
+            >
+              the comparison
+            </Link>{" "}
+            settles that, and this settles the half it cannot.
+          </p>
+        </HowItWorks>
       </PageHeader>
 
       {list.length < 2 ? (

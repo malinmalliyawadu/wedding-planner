@@ -5,9 +5,11 @@ import { db } from "@/db";
 import { budgetItems, contributions, payments } from "@/db/schema";
 import { DeleteButton } from "@/components/delete-button";
 import { Button, EmptyState, PageHeader } from "@/components/ui";
-import { formatDateShort, todayNZ } from "@/lib/dates";
+import { formatDateLong, formatDateShort, todayNZ } from "@/lib/dates";
 import { formatCentsWhole } from "@/lib/money";
 import { getSettings } from "@/lib/queries";
+import { MoneyGap, OverdueAlert } from "../money-gap";
+import { loadMoneyPicture } from "../money-picture";
 import { compareISO } from "@/lib/projection";
 import { deleteContribution, deletePayment } from "./actions";
 import { ContributionDialog, PaymentDialog } from "./entry-dialogs";
@@ -18,7 +20,7 @@ export const dynamic = "force-dynamic";
 
 export default async function SavingsPage() {
   const today = todayNZ();
-  const [settings, contributionRows, paymentRows, items] = await Promise.all([
+  const [settings, contributionRows, paymentRows, items, money] = await Promise.all([
     getSettings(),
     db.select().from(contributions).orderBy(asc(contributions.date)),
     db.query.payments.findMany({
@@ -33,6 +35,7 @@ export default async function SavingsPage() {
       })
       .from(budgetItems)
       .orderBy(asc(budgetItems.category), asc(budgetItems.name)),
+    loadMoneyPicture(),
   ]);
 
   const addPayment = (
@@ -74,13 +77,16 @@ export default async function SavingsPage() {
   return (
     <>
       <PageHeader eyebrow="Getting there" title="Savings">
-        <p className="mt-3 max-w-2xl text-sm text-ink-soft">
+        <p className="mt-3 max-w-[70ch] text-sm text-ink-soft">
           Money in against money out, projected from today to{" "}
-          {formatDateShort(settings.weddingDate)}. What matters is not the
+          {formatDateLong(settings.weddingDate)}. What matters is not the
           total saved but whether the balance holds up on every day a payment
           falls due.
         </p>
       </PageHeader>
+
+      <OverdueAlert money={money} />
+      <MoneyGap money={money} on="savings" />
 
       <SavingsClient
         today={today}

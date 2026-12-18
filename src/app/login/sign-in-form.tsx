@@ -78,7 +78,7 @@ export function SignInForm({
         <button
           type="button"
           onClick={() => setShowPassword(true)}
-          className="mx-auto flex items-center gap-1.5 text-xs text-ink-faint transition-colors duration-150 hover:text-ink"
+          className="mx-auto flex min-h-11 items-center gap-1.5 px-3 text-xs text-ink-soft transition-colors duration-150 hover:text-ink pointer-coarse:text-sm"
         >
           <KeyRound size={13} strokeWidth={1.75} aria-hidden />
           Use the app password
@@ -128,6 +128,9 @@ function PasswordFields({
         </div>
       )}
       <input type="hidden" name="next" value={next} />
+      {/* There is one account and no username, but a password manager
+          files a password under one, and saves it badly without. */}
+      <input type="text" name="username" autoComplete="username" value="ledger" readOnly hidden />
       <Field label="App password">
         <input
           ref={setNode}

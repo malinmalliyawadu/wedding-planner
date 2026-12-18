@@ -23,7 +23,7 @@ function hash(a: number, b: number): number {
  * grey, and every length is a fraction of the ball's width (`cqw`), so
  * one drawing serves a hero, an empty state and a 52px list row.
  */
-type Tile = { i: number; l: number; d: number; tint: string | null };
+type Tile = { i: number; l: number; d: number; tint: string | null; glint: boolean };
 type Band = { lat: number; step: number; tiles: Tile[] };
 
 const BALL_TINTS = ["champagne", "rose", "lilac"];
@@ -46,14 +46,22 @@ function bands(count: number): Band[] {
           l: Math.round(equator ? 52 + a * 44 : 40 + a * 30),
           d: round(-b * 2),
           tint: b > 0.94 ? BALL_TINTS[Math.floor(hash(k, i * 11) * BALL_TINTS.length)] : null,
+          glint: hash(i * 3 + 1, k * 13 + 5) > 0.6,
         };
       }),
     };
   });
 }
 
-const FINE = bands(20);
-const COARSE = bands(10);
+/*
+ * Sixteen bands, not the pen's twenty: about 320 mirrors rather than
+ * 500, each a 3D-transformed element turning over a shader that redraws
+ * the whole screen, which is the combination that stutters on a phone.
+ * And only two in five shimmer - the eye reads a ball of flickering
+ * mirrors from a handful of them, and every animation is a layer.
+ */
+const FINE = bands(16);
+const COARSE = bands(8);
 
 /**
  * `coarse` is for a thumbnail: a quarter of the tiles, each twice the
@@ -79,6 +87,7 @@ export function MirrorBall({ className = "", coarse = false }: { className?: str
                 <i
                   key={tile.i}
                   data-tint={tile.tint ?? undefined}
+                  data-glint={tile.glint ? "" : undefined}
                   style={{
                     ["--i" as string]: tile.i,
                     ["--l" as string]: tile.l,

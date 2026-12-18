@@ -10,11 +10,16 @@ import { useEffect, useState } from "react";
  * covers the thing it is pointing at. From `sm` up the ribbon carries
  * the reply itself, so this is for phones only - two reply buttons on
  * one screen is one too many.
+ *
+ * Once the household has replied it is not shown at all: "reply to your
+ * invitation" is then a request they have already met, and the ribbon
+ * still leads back to the card if they want to change it.
  */
-export function StickyRsvp() {
+export function StickyRsvp({ replied }: { replied: boolean }) {
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
+    if (replied) return;
     const rsvp = document.getElementById("rsvp");
     const hero = document.getElementById("invitation-title");
     if (!rsvp || !hero) return;
@@ -38,7 +43,9 @@ export function StickyRsvp() {
     observer.observe(hero);
     observer.observe(rsvp);
     return () => observer.disconnect();
-  }, []);
+  }, [replied]);
+
+  if (replied) return null;
 
   return (
     <div
@@ -50,7 +57,7 @@ export function StickyRsvp() {
         href="#rsvp"
         tabIndex={visible ? undefined : -1}
         aria-hidden={!visible}
-        className="inline-flex min-h-12 w-full max-w-sm items-center justify-center rounded-full bg-ink px-6 text-sm font-medium text-paper shadow-overlay"
+        className="inline-flex min-h-12 w-full max-w-sm items-center justify-center rounded-full bg-ink px-6 text-[0.8125rem] font-semibold tracking-caps text-paper uppercase shadow-overlay"
       >
         Reply to your invitation
       </a>

@@ -60,6 +60,9 @@ export function SongPicker({
   // Set when the third song goes on, so focus has somewhere to land when
   // the input it was in disappears.
   const focusLastRemove = useRef(false);
+  // Set when a song comes off a full list, for the same reason the other
+  // way round: the input it should land in has not been rendered yet.
+  const focusInput = useRef(false);
 
   const listId = useId();
   const optionId = (index: number) => `${listId}-option-${index}`;
@@ -108,6 +111,10 @@ export function SongPicker({
       focusLastRemove.current = false;
       lastRemoveRef.current?.focus();
     }
+    if (!full && focusInput.current) {
+      focusInput.current = false;
+      inputRef.current?.focus();
+    }
   }, [full]);
 
   useEffect(() => {
@@ -151,7 +158,11 @@ export function SongPicker({
 
   function remove(index: number) {
     setPicked((current) => current.filter((_, i) => i !== index));
-    inputRef.current?.focus();
+    // From a full list the input is not on the page yet, and focusing a
+    // ref that is still null dropped a keyboard user on <body>; the
+    // effect above focuses it once it has rendered.
+    if (inputRef.current) inputRef.current.focus();
+    else focusInput.current = true;
   }
 
   function step(from: number, by: number): number {
@@ -233,7 +244,7 @@ export function SongPicker({
                 type="button"
                 onClick={() => remove(index)}
                 aria-label={`Remove ${song.title}`}
-                className="-mr-2 flex size-9 shrink-0 items-center justify-center rounded-full text-ink-faint transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brass"
+                className="-mr-2 flex size-11 shrink-0 items-center justify-center rounded-full text-ink-faint transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brass"
               >
                 <X size={16} strokeWidth={1.5} aria-hidden />
               </button>

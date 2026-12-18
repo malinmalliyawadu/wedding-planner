@@ -356,17 +356,17 @@ function ProgressCard({
           </p>
         </div>
         <dl className="flex gap-8 text-right">
-          <div>
+          <div className="flex flex-col-reverse">
+            <dt className="eyebrow mt-0.5 text-ink-faint">Venues reached</dt>
             <dd className="figures text-lg">
               {ranking.venuesCompared}/{total}
             </dd>
-            <dt className="eyebrow mt-0.5 text-ink-faint">Venues reached</dt>
           </div>
-          <div>
+          <div className="flex flex-col-reverse">
+            <dt className="eyebrow mt-0.5 text-ink-faint">Settled</dt>
             <dd className="figures text-lg">
               {ranking.venuesSettled}/{total}
             </dd>
-            <dt className="eyebrow mt-0.5 text-ink-faint">Settled</dt>
           </div>
         </dl>
       </div>
@@ -383,7 +383,7 @@ function ProgressCard({
         />
       </div>
 
-      <p className="mt-3 max-w-2xl text-xs text-ink-soft">
+      <p className="mt-3 max-w-[70ch] text-xs text-ink-soft">
         {ranking.comparisonsMade === 0 ? (
           <>
             Nothing answered yet. The order below is every venue level on
@@ -615,7 +615,7 @@ function Caveats({
       <h2 className="eyebrow text-brass">What this order cannot tell you yet</h2>
 
       {split && (
-        <p className="mt-3 max-w-2xl text-xs leading-relaxed text-ink-soft">
+        <p className="mt-3 max-w-[70ch] text-xs leading-relaxed text-ink-soft">
           Your answers make{" "}
           <span className="figures text-ink">{ranking.islands.length}</span>{" "}
           separate groups that have never been compared with each other -
@@ -633,7 +633,7 @@ function Caveats({
       )}
 
       {uncompared > 0 && (
-        <p className="mt-3 max-w-2xl text-xs leading-relaxed text-ink-soft">
+        <p className="mt-3 max-w-[70ch] text-xs leading-relaxed text-ink-soft">
           <span className="figures text-ink">{uncompared}</span> venue
           {uncompared === 1 ? " has" : "s have"} not been in a single
           comparison, so {uncompared === 1 ? "it sits" : "they sit"} in the
@@ -678,7 +678,7 @@ function Contested({
           {ranking.contested.length}
         </span>
       </h2>
-      <p className="mt-2 max-w-2xl text-xs leading-relaxed text-ink-soft">
+      <p className="mt-2 max-w-[70ch] text-xs leading-relaxed text-ink-soft">
         Pairs you picked opposite winners of. One of you having a view where the
         other could not split them is not counted - these are the straight
         contradictions, and they are worth ten minutes of talking each.
@@ -773,11 +773,11 @@ function RankRow({
   return (
     <tr
       className={`border-b border-hairline/60 transition-colors duration-150 last:border-0 hover:bg-brass-tint/25 ${
-        entry.uncompared ? "opacity-45" : ""
+        entry.uncompared ? "sunk" : ""
       }`}
     >
       <td className="figures px-4 py-3 text-right align-top text-ink-faint">
-        {entry.rank ?? "—"}
+        {entry.rank ?? "–"}
       </td>
 
       <td className="px-4 py-3 align-top">
@@ -820,7 +820,7 @@ function RankRow({
 
       <td className="px-3 py-3 align-top">
         {entry.uncompared ? (
-          <span className="text-xs text-ink-faint">—</span>
+          <span className="text-xs text-ink-faint">–</span>
         ) : (
           <div className="flex items-center gap-2">
             {/* Position against the same track for every row is the
@@ -841,7 +841,7 @@ function RankRow({
 
       <td className="figures px-3 py-3 text-right align-top text-xs whitespace-nowrap text-ink-soft">
         {entry.uncompared ? (
-          <span className="text-ink-faint">—</span>
+          <span className="text-ink-faint">–</span>
         ) : (
           `${entry.wins}−${entry.losses}${entry.ties > 0 ? `−${entry.ties}` : ""}`
         )}
@@ -849,7 +849,7 @@ function RankRow({
 
       <td className="px-4 py-3 text-right align-top">
         {evaluation === undefined ? (
-          <span className="text-xs text-ink-faint">—</span>
+          <span className="text-xs text-ink-faint">–</span>
         ) : (
           <>
             {evaluation.cost.hireUnknown && (

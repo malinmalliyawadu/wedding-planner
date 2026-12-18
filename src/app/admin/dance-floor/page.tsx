@@ -2,7 +2,7 @@ import { inArray } from "drizzle-orm";
 import QRCode from "qrcode";
 import { db } from "@/db";
 import { households } from "@/db/schema";
-import { Chip, EmptyState, PageHeader } from "@/components/ui";
+import { Chip, EmptyState, HowItWorks, PageHeader } from "@/components/ui";
 import {
   bridgeHealth,
   danceShareUrl,
@@ -92,16 +92,24 @@ export default async function DanceFloorAdminPage() {
     <>
       <AutoRefresh />
       <PageHeader eyebrow="On the night" title="Dance floor">
-        <p className="mt-3 max-w-2xl text-sm text-ink-soft">
-          Guests ask for songs and vote them up or down from their
-          invitation links, or from the QR code at the venue. The list
-          plays in order of up votes less down votes. The bridge on the DJ
-          laptop hands djay Pro one request at a time and presses Skip when
-          enough of them vote a song off; the same number of down votes
-          takes a waiting song off the list, if they outnumber its up votes.
-          A song djay cannot find is dropped, and whoever wanted it can ask
-          again.
+        <p className="mt-3 max-w-[70ch] text-sm text-ink-soft">
+          Guests ask for songs and vote on them; the DJ laptop plays the list
+          in the order the room wants.
         </p>
+        <HowItWorks>
+          <p>
+            Requests and votes come from invitation links, or from the QR
+            code at the venue. The list plays in order of up votes less down
+            votes.
+          </p>
+          <p>
+            The bridge on the DJ laptop hands djay Pro one request at a time,
+            and presses Skip when enough guests vote the playing song off. The
+            same number of down votes takes a waiting song off the list, if
+            they outnumber its up votes.
+          </p>
+          <p>A song djay cannot find is dropped, and whoever wanted it can ask again.</p>
+        </HowItWorks>
       </PageHeader>
 
       <div className="space-y-8">
@@ -116,8 +124,8 @@ export default async function DanceFloorAdminPage() {
             <p className="eyebrow text-ink-faint">The bridge</p>
             {!isBridgeConfigured() ? (
               <p className="mt-2 text-sm text-madder">
-                DJ_BRIDGE_TOKEN is not set on this deployment, so the laptop
-                cannot connect. See the dance floor section of DEPLOYMENT.md.
+                The laptop has no key to connect with yet. Setting one up is in
+                DEPLOYMENT.md, under the dance floor.
               </p>
             ) : (
               <p className="mt-2 text-sm text-ink-soft">
@@ -223,7 +231,8 @@ export default async function DanceFloorAdminPage() {
             <ActButton
               kind="importReplies"
               variant="ghost"
-              confirmText="Add every song from the reply cards to the queue, with a vote from each household that asked for it?"
+              confirmText="Adds every song from the reply cards to the queue, with a vote from each household that asked for it."
+              confirmLabel="Add them"
             >
               Add the reply cards&rsquo; songs
             </ActButton>
@@ -264,7 +273,7 @@ export default async function DanceFloorAdminPage() {
                       <td className="px-4 py-2.5">
                         <div className="row-actions flex justify-end gap-2">
                           <ActButton kind="onAir" itemId={item.id} variant="ghost">
-                            On air now
+                            Mark as playing
                           </ActButton>
                           {!item.skipRequested && (
                             <ActButton kind="skip" itemId={item.id} variant="danger">
@@ -293,7 +302,7 @@ export default async function DanceFloorAdminPage() {
                       <td className="px-4 py-2.5">
                         <div className="row-actions flex justify-end gap-2">
                           <ActButton kind="onAir" itemId={item.id} variant="ghost">
-                            On air now
+                            Mark as playing
                           </ActButton>
                           <ActButton kind="skip" itemId={item.id} variant="danger">
                             Remove

@@ -14,8 +14,11 @@ const BUTTON_VARIANTS = {
 } as const;
 
 const BUTTON_SIZES = {
-  md: "px-4 py-2 text-sm",
-  sm: "px-2.5 py-1.5 text-xs",
+  // A finger needs 44px and iOS zooms into anything under 16px, so both
+  // grow on a coarse pointer - the question is whether this is a finger,
+  // not how wide the screen is.
+  md: "px-4 py-2 text-sm pointer-coarse:min-h-11 pointer-coarse:text-base",
+  sm: "px-2.5 py-1.5 text-xs pointer-coarse:min-h-10 pointer-coarse:text-sm",
   icon: "p-1.5",
 } as const;
 
@@ -63,6 +66,25 @@ export function PageHeader({
       </div>
       {children}
     </header>
+  );
+}
+
+/**
+ * The mechanics of a page, folded away under its one-line purpose. Read
+ * once, then in the way of every later visit - so the intro says what
+ * the page is for and this holds how it works.
+ */
+export function HowItWorks({ children }: { children: ReactNode }) {
+  return (
+    <details className="group mt-2 max-w-[70ch] text-sm text-ink-soft">
+      <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 text-xs font-medium text-ink-soft underline decoration-hairline-strong underline-offset-4 hover:text-ink pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
+        How it works
+        <span aria-hidden className="transition-transform duration-150 group-open:rotate-90">
+          ›
+        </span>
+      </summary>
+      <div className="mt-2 space-y-2 leading-relaxed">{children}</div>
+    </details>
   );
 }
 
@@ -147,6 +169,22 @@ export const inputBaseClass =
   "rounded-md border border-hairline-strong bg-white px-3 py-2 text-sm text-ink placeholder:text-ink-faint transition-colors duration-150 focus:border-brass focus:outline-none pointer-coarse:min-h-11 pointer-coarse:text-base";
 
 export const inputClass = `w-full ${inputBaseClass}`;
+
+/**
+ * A dollar amount. The "$" sits inside the field, so it is plain what
+ * the box wants - "165" and not "165.00 per head" - without becoming
+ * part of what is typed; `parseDollarsToCents` accepts a typed "$" too.
+ */
+export function MoneyInput({ className = "", ...props }: ComponentPropsWithoutRef<"input">) {
+  return (
+    <span className="relative block">
+      <span aria-hidden className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-sm text-ink-faint">
+        $
+      </span>
+      <input inputMode="decimal" autoComplete="off" {...props} className={`${inputClass} pl-6 ${className}`} />
+    </span>
+  );
+}
 
 /**
  * A small square button carrying a single icon: edit, delete, page a

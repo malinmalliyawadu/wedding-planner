@@ -41,7 +41,10 @@ export default async function LandingPage() {
   return (
     <main
       id="main"
-      className="relative isolate flex min-h-dvh w-full flex-col items-center justify-center overflow-hidden px-5 py-16 text-center sm:px-6"
+      // On a phone the card is taller than the screen and starts at the
+      // top, so it is pushed down clear of the painted corner rather than
+      // having the flowers bury its frame.
+      className="relative isolate flex min-h-dvh w-full flex-col items-center justify-center overflow-hidden px-5 pt-28 pb-16 text-center sm:px-6 sm:py-16"
     >
       <div className="wash absolute inset-0 -z-10" aria-hidden />
       {/*
@@ -49,11 +52,13 @@ export default async function LandingPage() {
         * has mislaid their link, and it should look like the same
         * wedding as the invitation without pretending to be it.
         */}
-      <FloralCorner at="top-left" className="w-[46%] max-w-[19rem]" />
+      <FloralCorner at="top-left" className="w-[34%] max-w-[19rem] sm:w-[46%]" />
       <Sketch
         name="bow"
         arrive="now"
-        className="top-[10%] right-[5%] w-[16vw] max-w-[6rem] [--sketch-opacity:0.35]"
+        // Hung in the margin above the card on a phone, where at 5% in it
+        // sat on the frame's right-hand rule.
+        className="top-[1.25rem] right-[5%] w-[13vw] sm:w-[16vw] max-w-[6rem] [--sketch-opacity:0.35] sm:top-[10%] sm:right-[5%]"
       />
 
       {/* A calling card is a thing you hold, so it leans a little towards
@@ -145,7 +150,7 @@ export default async function LandingPage() {
        */}
       <Link
         href="/admin"
-        className="mt-10 inline-flex min-h-11 items-center rounded-md px-3 text-xs text-ink-faint/70 transition-colors hover:text-ink-soft"
+        className="mt-10 inline-flex min-h-11 items-center rounded-md px-3 text-xs text-ink-faint transition-colors hover:text-ink-soft"
       >
         Planning
       </Link>

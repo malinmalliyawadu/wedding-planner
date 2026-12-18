@@ -1,11 +1,11 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { Pencil, Plus } from "lucide-react";
 import { ActionForm } from "@/components/action-form";
 import { DeleteButton } from "@/components/delete-button";
 import { Dialog } from "@/components/dialog";
-import { Field, IconButton, inputClass } from "@/components/ui";
+import { Field, IconButton, MoneyInput, inputClass } from "@/components/ui";
 import type { BudgetItem, BudgetOption } from "@/lib/budget";
 import { centsToInput, formatCentsWhole } from "@/lib/money";
 import {
@@ -19,9 +19,14 @@ import {
 export function BudgetItemDialog({
   item,
   trigger,
+  categories,
+  names,
 }: {
   item?: BudgetItem;
   trigger?: ReactNode;
+  /** The categories already in use, offered as you type one. */
+  categories: string[];
+  names: { a: string; b: string };
 }) {
   const [open, setOpen] = useState(false);
   const editing = item !== undefined;
@@ -60,67 +65,33 @@ export function BudgetItemDialog({
                 autoFocus
               />
             </Field>
-            <Field label="Category">
-              <input
-                name="category"
-                defaultValue={item?.category}
-                placeholder="e.g. Food & drink"
-                className={inputClass}
-                required
-              />
-            </Field>
+            <CategoryField initial={item?.category ?? ""} categories={categories} />
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <Field label="Fixed cost" hint="Whatever the numbers">
-              <input
+              <MoneyInput
                 name="fixedCost"
-                inputMode="decimal"
                 defaultValue={centsToInput(item?.fixedCostCents ?? 0)}
-                className={inputClass}
               />
             </Field>
             <Field label="Per adult">
-              <input
+              <MoneyInput
                 name="perHeadCost"
-                inputMode="decimal"
                 defaultValue={centsToInput(item?.perHeadCostCents ?? 0)}
-                className={inputClass}
               />
             </Field>
             <Field label="Per child" hint="Blank = adult rate">
-              <input
+              <MoneyInput
                 name="perChildCost"
-                inputMode="decimal"
                 defaultValue={centsToInput(item?.perChildCostCents ?? null)}
-                className={inputClass}
               />
             </Field>
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Field label="Priority A" hint="1 = could lose it, 5 = essential">
-              <input
-                name="priorityA"
-                type="number"
-                min={1}
-                max={5}
-                defaultValue={item?.priorityA ?? 3}
-                className={inputClass}
-                required
-              />
-            </Field>
-            <Field label="Priority B" hint="1 = could lose it, 5 = essential">
-              <input
-                name="priorityB"
-                type="number"
-                min={1}
-                max={5}
-                defaultValue={item?.priorityB ?? 3}
-                className={inputClass}
-                required
-              />
-            </Field>
+            <PriorityPicker name="priorityA" who={names.a} initial={item?.priorityA ?? 3} />
+            <PriorityPicker name="priorityB" who={names.b} initial={item?.priorityB ?? 3} />
           </div>
 
           <Field label="Notes">
@@ -140,6 +111,90 @@ export function BudgetItemDialog({
 }
 
 /** Tiers for an item, managed inside the item dialog. */
+/**
+ * The category, typed but offered from the ones already in use. A typo
+ * used to start a new group without a word - "Food and drink" beside
+ * "Food & drink" - so a name matching an existing one in all but case
+ * takes that one's spelling, and a genuinely new one says so.
+ */
+function CategoryField({ initial, categories }: { initial: string; categories: string[] }) {
+  const [value, setValue] = useState(initial);
+  const listId = useId();
+  const typed = value.trim();
+  const existing = categories.find((c) => c.toLowerCase() === typed.toLowerCase());
+  return (
+    <Field label="Category">
+      <input
+        name="category"
+        list={listId}
+        value={value}
+        onChange={(event) => setValue(event.target.value)}
+        onBlur={() => {
+          if (existing && existing !== typed) setValue(existing);
+        }}
+        placeholder="e.g. Food & drink"
+        autoComplete="off"
+        className={inputClass}
+        required
+      />
+      <datalist id={listId}>
+        {categories.map((category) => (
+          <option key={category} value={category} />
+        ))}
+      </datalist>
+      {typed !== "" && !existing && categories.length > 0 && (
+        <span className="mt-1 block text-xs text-brass">A new category.</span>
+      )}
+    </Field>
+  );
+}
+
+const PRIORITY_WORDS = ["Could lose it", "Nice to have", "Want it", "Really want it", "Essential"];
+
+/**
+ * How much one of you wants a line, as five steps rather than a number
+ * box: a spinner for a 1-5 scale invited typing 7, and "Priority A" made
+ * you remember which of you was A. Radios underneath, so it posts like
+ * the field it replaced and the arrow keys move along it.
+ */
+function PriorityPicker({ name, who, initial }: { name: string; who: string; initial: number }) {
+  const [value, setValue] = useState(initial);
+  const legendId = useId();
+  return (
+    <fieldset aria-labelledby={legendId}>
+      <legend id={legendId} className="mb-1.5 block text-xs font-semibold tracking-wide text-ink-soft">
+        How much {who} wants it
+      </legend>
+      <div className="grid grid-cols-5 overflow-hidden rounded-md border border-hairline-strong bg-card">
+        {[1, 2, 3, 4, 5].map((step) => (
+          <label
+            key={step}
+            className={`relative flex min-h-9 cursor-pointer items-center justify-center text-sm transition-colors duration-150 not-first:border-l not-first:border-hairline pointer-coarse:min-h-11 has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-brass ${
+              step === value ? "bg-ink font-semibold text-paper" : "text-ink-soft hover:bg-paper"
+            }`}
+          >
+            <input
+              type="radio"
+              name={name}
+              value={step}
+              checked={step === value}
+              onChange={() => setValue(step)}
+              className="sr-only"
+              aria-label={`${step}: ${PRIORITY_WORDS[step - 1]}`}
+            />
+            <span className="figures" aria-hidden>
+              {step}
+            </span>
+          </label>
+        ))}
+      </div>
+      <span className="mt-1 block text-xs text-ink-faint" aria-hidden>
+        {PRIORITY_WORDS[value - 1]}
+      </span>
+    </fieldset>
+  );
+}
+
 function TierEditor({ item }: { item: BudgetItem }) {
   const [adding, setAdding] = useState(false);
   const sorted = [...item.options].sort((a, b) => a.sortOrder - b.sortOrder);
@@ -259,27 +314,21 @@ function TierForm({
       </Field>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <Field label="Fixed">
-          <input
+          <MoneyInput
             name="fixedCost"
-            inputMode="decimal"
             defaultValue={centsToInput(option?.fixedCostCents ?? 0)}
-            className={inputClass}
           />
         </Field>
         <Field label="Per adult">
-          <input
+          <MoneyInput
             name="perHeadCost"
-            inputMode="decimal"
             defaultValue={centsToInput(option?.perHeadCostCents ?? 0)}
-            className={inputClass}
           />
         </Field>
         <Field label="Per child">
-          <input
+          <MoneyInput
             name="perChildCost"
-            inputMode="decimal"
             defaultValue={centsToInput(option?.perChildCostCents ?? null)}
-            className={inputClass}
           />
         </Field>
       </div>

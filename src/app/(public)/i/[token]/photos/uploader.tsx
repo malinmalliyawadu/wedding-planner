@@ -164,7 +164,7 @@ export function Uploader({ token }: { token: string }) {
         accept="image/*"
         multiple
         disabled={busy}
-        className="sr-only"
+        className="peer sr-only"
         onChange={(event) => {
           const files = event.target.files;
           if (files && files.length > 0) void onFiles(files);
@@ -189,7 +189,9 @@ export function Uploader({ token }: { token: string }) {
           const files = event.dataTransfer.files;
           if (files && files.length > 0) void onFiles(files);
         }}
-        className={`mt-8 flex min-h-36 w-full cursor-pointer flex-col items-center justify-center gap-3 border border-dashed px-6 py-8 text-center transition-colors duration-150 ${
+        // The input is the focus target but it is invisible, so the
+        // panel wears its focus ring for it.
+        className={`mt-8 flex min-h-36 w-full cursor-pointer flex-col items-center justify-center gap-3 border border-dashed px-6 py-8 text-center transition-colors duration-150 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brass ${
           dragging ? "border-brass bg-brass-tint/60" : "border-hairline-strong hover:border-ink-faint"
         } ${busy ? "pointer-events-none opacity-60" : ""}`}
       >

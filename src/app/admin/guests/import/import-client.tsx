@@ -189,7 +189,7 @@ export function ImportClient() {
                       {row.ageBracket}
                     </td>
                     <td className="px-4 py-2 text-xs italic">
-                      {row.dietaryNotes ?? "—"}
+                      {row.dietaryNotes ?? "–"}
                     </td>
                     <td className="px-4 py-2 text-xs">
                       {row.error ? (

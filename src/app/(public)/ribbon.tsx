@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 /**
  * The ribbon: a strip of paper that follows the guest down the card.
@@ -31,11 +31,51 @@ export function Ribbon({
 }: {
   monogram: { a: string; b: string };
   links: RibbonLink[];
-  cta?: { href: string; label: string };
+  /**
+   * A link off the page. Hidden on a phone by default, where the
+   * invitation's own sticky reply bar does the job; `onPhone` keeps it,
+   * for the album, where it is the only way back to the card.
+   */
+  cta?: { href: string; label: string; onPhone?: boolean };
   showAfter?: string;
 }) {
   const [shown, setShown] = useState(!showAfter);
   const [current, setCurrent] = useState<string | null>(null);
+  const row = useRef<HTMLDivElement>(null);
+  const [fade, setFade] = useState({ start: false, end: false });
+
+  useEffect(() => {
+    // On a phone the links outrun the ribbon. Fade whichever edge has
+    // more beyond it, so the row reads as something that scrolls rather
+    // than a list that happens to stop at the screen's edge.
+    const element = row.current;
+    if (!element) return;
+    const update = () => {
+      const start = element.scrollLeft > 2;
+      const end = element.scrollLeft + element.clientWidth < element.scrollWidth - 2;
+      setFade((was) => (was.start === start && was.end === end ? was : { start, end }));
+    };
+    update();
+    element.addEventListener("scroll", update, { passive: true });
+    window.addEventListener("resize", update);
+    return () => {
+      element.removeEventListener("scroll", update);
+      window.removeEventListener("resize", update);
+    };
+  }, []);
+
+  useEffect(() => {
+    // Keep the section you are in on screen in that row, or the brass
+    // underline marking it can be off past the edge.
+    const element = row.current;
+    const link = element?.querySelector<HTMLElement>('[aria-current="true"]');
+    if (!element || !link || element.scrollWidth <= element.clientWidth) return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    element.scrollTo({
+      left: link.offsetLeft - (element.clientWidth - link.offsetWidth) / 2,
+      behavior: reduced ? "auto" : "smooth",
+    });
+  }, [current]);
 
   useEffect(() => {
     if (!showAfter) return;
@@ -129,23 +169,36 @@ export function Ribbon({
           {monogram.b}
         </a>
 
-        <div className="ribbon-row -mx-1 flex min-w-0 flex-1 items-center gap-5 overflow-x-auto px-1 sm:justify-center sm:gap-7">
-          {links.map((link) => (
-            <a
-              key={link.id}
-              href={`#${link.id}`}
-              className="ribbon-link"
-              aria-current={current === link.id ? "true" : undefined}
-            >
-              {link.label}
-            </a>
-          ))}
+        <div
+          ref={row}
+          className="ribbon-row relative -mx-1 flex min-w-0 flex-1 items-center gap-5 overflow-x-auto px-1 sm:justify-center sm:gap-7"
+          data-fade-start={fade.start ? "" : undefined}
+          data-fade-end={fade.end ? "" : undefined}
+        >
+          {links.map((link) => {
+            // The section the CTA points at is not listed twice: where
+            // the CTA shows, it stands in for the link.
+            const isCta = cta?.href === `#${link.id}`;
+            return (
+              <a
+                key={link.id}
+                href={`#${link.id}`}
+                className={`ribbon-link ${isCta ? (cta?.onPhone ? "hidden" : "sm:hidden") : ""}`}
+                aria-current={current === link.id ? "true" : undefined}
+              >
+                {link.label}
+              </a>
+            );
+          })}
         </div>
 
         {cta && (
           <Link
             href={cta.href}
-            className="hidden min-h-9 shrink-0 items-center rounded-full border border-brass/50 px-4 text-[0.6875rem] font-semibold tracking-caps text-brass uppercase transition-colors hover:border-brass hover:bg-brass-tint sm:inline-flex"
+            aria-current={cta.href === `#${current}` ? "true" : undefined}
+            className={`min-h-9 shrink-0 items-center rounded-full border border-brass/50 px-3 text-[0.6875rem] font-semibold tracking-caps text-brass uppercase transition-colors hover:border-brass hover:bg-brass-tint aria-[current=true]:border-brass aria-[current=true]:bg-brass-tint sm:inline-flex sm:px-4 ${
+              cta.onPhone ? "inline-flex" : "hidden"
+            }`}
           >
             {cta.label}
           </Link>

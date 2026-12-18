@@ -19,8 +19,15 @@
 
   /* Ink */
   --color-ink: #212b25;
-  --color-ink-soft: #59645d;
-  --color-ink-faint: #8b948d;
+  /*
+   * Both pass AA as text on every surface they sit on (soft 6.6:1 and
+   * faint 5.0:1 on paper, faint 4.6:1 on the blush of the wash). Faint
+   * used to be #8b948d, 2.8:1, and it carried real text - table heads,
+   * every reply-card label - so "quiet" had become "unreadable". The
+   * step between them is kept by darkening soft along with faint.
+   */
+  --color-ink-soft: #4e5952;
+  --color-ink-faint: #626b64;
   --color-spine-ink: #ece7da; /* text on the spine */
   --color-spine-ink-soft: #a4ae9f;
 
@@ -94,13 +101,6 @@
   --font-display: var(--font-marcellus);
   --font-sans: var(--font-figtree);
   --font-mono: var(--font-plex-mono);
-  /*
-   * One glyph, one fount. Engravers have always set the ampersand from a
-   * different face to the names either side of it, and Marcellus - a
-   * lapidary Roman - has no italic to give. Loaded by the invitation
-   * layout alone and used for exactly the "&" between the two names.
-   */
-  --font-amp: var(--font-eb-garamond);
 
   --tracking-caps: 0.14em;
   --tracking-caps-wide: 0.22em;
@@ -489,6 +489,25 @@
   }
 }
 
+/*
+ * One glyph, one fount. Engravers have always set the ampersand from a
+ * different face to the names either side of it, and Marcellus - a
+ * lapidary Roman - has no italic to give. EB Garamond italic sets the
+ * ampersand and the card's formula lines, and is loaded by the public
+ * layout alone.
+ *
+ * `inline`, and that is the whole fix for it once never showing: a plain
+ * `@theme` variable is declared on `:root` and resolved there, but the
+ * font's own variable only exists on the public layout's wrapper, one
+ * level down. Resolved at `:root` it was empty, every element inherited
+ * the empty value, and the formula lines fell back to a slanted Figtree.
+ * Inlined, each use reads `--font-eb-garamond` where it is used, which is
+ * inside that wrapper. `font-amp.test.ts` pins it.
+ */
+@theme inline {
+  --font-amp: var(--font-eb-garamond), "EB Garamond", Georgia, serif;
+}
+
 @layer base {
   body {
     background-color: var(--color-paper);
@@ -508,6 +527,11 @@
     outline: 2px solid var(--color-brass);
     outline-offset: 2px;
     border-radius: 2px;
+  }
+
+  /* Brass is 2.5:1 on the spine's dark cloth; the bright brass is 6.9:1. */
+  .bg-spine :focus-visible {
+    outline-color: var(--color-brass-bright);
   }
 
   button,
@@ -530,6 +554,12 @@
     *::before,
     *::after {
       animation-duration: 0.01ms !important;
+      /*
+       * Once, not forever: an infinite spinner or pulse at 0.01ms a loop
+       * shows an arbitrary frame each paint, which is a strobe, not
+       * stillness. One iteration settles it on its last frame.
+       */
+      animation-iteration-count: 1 !important;
       transition-duration: 0.01ms !important;
     }
   }
@@ -540,6 +570,23 @@
   font-weight: 600;
   letter-spacing: var(--tracking-caps-wide);
   text-transform: uppercase;
+}
+
+/*
+ * A row that has sunk to the bottom of a list: a budget line cut from
+ * this scenario, a venue that cannot be booked at these numbers, one
+ * nobody has compared yet. It used to be the whole row at 45% opacity,
+ * which took ink to 2.6:1 and the faint text to 1.6:1 - the rows were
+ * still there to be read and could not be. Now the row recedes by
+ * colour: every piece of text drops to faint ink, which still passes,
+ * and the paper behind it greys a little. `!important` because the cells
+ * set their own colours and those have to lose here.
+ */
+@utility sunk {
+  background-color: color-mix(in srgb, var(--color-paper) 70%, transparent);
+  & :where(*) {
+    color: var(--color-ink-faint) !important;
+  }
 }
 
 /* Double hairline: the engraved stationery rule under headers. */
@@ -873,7 +920,7 @@
  * and lower than the caps either side of it.
  */
 @utility ampersand {
-  font-family: var(--font-amp);
+  font-family: --theme(--font-amp);
   font-style: italic;
   font-weight: 400;
   text-transform: none;
@@ -889,7 +936,7 @@
  * the second fount does the job for both.
  */
 @utility formula {
-  font-family: var(--font-amp);
+  font-family: --theme(--font-amp);
   font-style: italic;
   font-weight: 400;
   letter-spacing: 0.01em;
@@ -1678,7 +1725,11 @@ main[data-envelope="pending"] .rise-now {
 @utility field-line {
   width: 100%;
   border: 0;
-  border-bottom: 1px solid var(--color-hairline-strong);
+  /*
+   * The line is the field's only boundary, so it has to clear 3:1 as a
+   * control does (WCAG 1.4.11); the hairline it used to be was 1.9:1.
+   */
+  border-bottom: 1px solid color-mix(in srgb, var(--color-ink-faint) 80%, var(--color-card));
   border-radius: 0;
   background: transparent;
   padding: 0.5rem 0;
@@ -1717,7 +1768,8 @@ main[data-envelope="pending"] .rise-now {
   flex: none;
   width: 1.05rem;
   height: 1.05rem;
-  border: 1px solid var(--color-hairline-strong);
+  /* 3:1 or better at rest, like the field line: it is the control. */
+  border: 1px solid color-mix(in srgb, var(--color-ink-faint) 80%, var(--color-card));
   background: var(--color-card);
   transition:
     background-color 150ms ease-out,
@@ -1748,7 +1800,7 @@ main[data-envelope="pending"] .rise-now {
   transition: stroke-dashoffset 220ms cubic-bezier(0.32, 0.72, 0.3, 1) 70ms;
 }
 .reply-choice:hover .reply-box {
-  border-color: var(--color-ink-faint);
+  border-color: var(--color-ink-soft);
 }
 /* Pressed, while the finger is on it. */
 .reply-choice:active .reply-box {
@@ -1839,21 +1891,41 @@ main[data-envelope="pending"] .rise-now {
 .ribbon-row::-webkit-scrollbar {
   display: none;
 }
+/* The edge fades say there is more of the row that way. A mask, on the
+   ribbon only: it is fixed and never in the 3D subtree that must not be
+   masked (see the envelope's note). */
+.ribbon-row[data-fade-end] {
+  mask-image: linear-gradient(to right, #000 calc(100% - 1.5rem), transparent);
+}
+.ribbon-row[data-fade-start] {
+  mask-image: linear-gradient(to right, transparent, #000 1.5rem);
+}
+.ribbon-row[data-fade-start][data-fade-end] {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 1.5rem,
+    #000 calc(100% - 1.5rem),
+    transparent
+  );
+}
 
 /*
  * The programme: the day as a brass spine with a seed at each moment.
- * The spine is a hairline drawn once down the list; each seed is a
- * ring of paper around a brass dot, so the line appears to pass behind
- * it rather than through it.
+ * The spine is drawn a segment per moment, from its seed to the next
+ * one's, so it starts and ends on a seed: drawn once down the whole
+ * list it ran on past the last seed, alongside the last moment's note.
+ * Each seed is a ring of paper around a brass dot, so the line appears
+ * to pass behind it rather than through it.
  */
 .programme {
   position: relative;
 }
-.programme::before {
+.programme > li:not(:last-child)::before {
   content: "";
   position: absolute;
-  top: 0.9rem;
-  bottom: 0.9rem;
+  top: 0.95rem;
+  bottom: -0.95rem;
   left: calc(var(--spine-x) - 0.5px);
   width: 1px;
   background: var(--color-hairline-strong);

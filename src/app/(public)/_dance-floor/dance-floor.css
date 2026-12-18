@@ -27,7 +27,8 @@
   --moon-soft: rgb(251 244 234 / 0.72);
   --moon-faint: rgb(251 244 234 / 0.52);
   --line: rgb(251 244 234 / 0.1);
-  --line-strong: rgb(251 244 234 / 0.2);
+  /* Control outlines: 0.32 clears 3:1 against the night (0.2 was 1.8:1). */
+  --line-strong: rgb(251 244 234 / 0.32);
   /* Fairy lights and the bar's champagne: the one colour that means "you". */
   --champagne: #f3d9a4;
   --on-champagne: #2a1d0c;
@@ -364,14 +365,15 @@
 /* The ball is 76% of the box, centred a little low so the wire shows. */
 .dance-ball-body {
   --r: 38cqw;
-  --tile: 4.94cqw;
+  /* A mirror's side is 0.83 of the band pitch, pi x radius / bands. */
+  --tile: 6.18cqw;
   left: 12cqw;
   top: 16cqw;
   width: 76cqw;
   height: 76cqw;
 }
 .dance-ball-coarse .dance-ball-body {
-  --tile: 9.88cqw;
+  --tile: 12.36cqw;
 }
 .dance-ball-core,
 .dance-ball-shade {
@@ -407,6 +409,8 @@
   background: hsl(268 10% calc(var(--l) * 1%));
   backface-visibility: hidden;
   transform: rotateY(calc(var(--i) * var(--step))) rotateX(var(--lat)) translateZ(var(--r));
+}
+.dance-ball-band > i[data-glint] {
   animation: dance-ball-reflect 2s linear var(--d) infinite;
 }
 .dance-ball-band > i[data-tint="champagne"] {
@@ -471,5 +475,12 @@
   .dance *::after {
     animation: none !important;
     transition: none !important;
+  }
+  /* Still, the three bars would stand at one height and read as pause. */
+  .dance-eq span:nth-child(1) {
+    transform: scaleY(0.55);
+  }
+  .dance-eq span:nth-child(3) {
+    transform: scaleY(0.75);
   }
 }

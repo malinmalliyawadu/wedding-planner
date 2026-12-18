@@ -23,7 +23,13 @@ export function Slider({
   min?: number;
   max: number;
   size?: "md" | "sm";
-  tone?: "ink" | "sage" | "rose" | "brass";
+  /**
+   * Sage and rose are the two of you and mean nothing else anywhere in
+   * the planner, so they are not slider colours: a count is ink or
+   * brass, and a slider whose position means solvent or short wears
+   * fern or madder.
+   */
+  tone?: "ink" | "brass" | "fern" | "madder";
   /** Used as aria-label when the control has no visible <label>. */
   label?: string;
   /** What a screen reader should read instead of the raw number. */
@@ -37,9 +43,9 @@ export function Slider({
 
   const tones: Record<string, string> = {
     ink: "var(--color-ink)",
-    sage: "var(--color-sage)",
-    rose: "var(--color-rose)",
     brass: "var(--color-brass)",
+    fern: "var(--color-fern)",
+    madder: "var(--color-madder)",
   };
 
   return (

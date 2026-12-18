@@ -3,7 +3,7 @@
 import { useActionState } from "react";
 import { Check } from "lucide-react";
 import { DatePicker } from "@/components/date-picker";
-import { Button, Field, inputClass } from "@/components/ui";
+import { Button, Field, MoneyInput, inputClass } from "@/components/ui";
 import { idleResult } from "@/lib/action-result";
 import { centsToInput } from "@/lib/money";
 import type { Settings } from "@/lib/queries";
@@ -16,9 +16,9 @@ export function SettingsForm({ settings }: { settings: Settings }) {
   );
 
   return (
-    <form action={formAction} className="space-y-5">
+    <form action={formAction} className="space-y-9">
       <fieldset className="space-y-4">
-        <legend className="eyebrow mb-3 text-brass">The two of you</legend>
+        <legend className="eyebrow mb-4 w-full border-b border-hairline pb-2 text-brass">The two of you</legend>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label="Name" hint="Side A, shown in sage">
             <input
@@ -39,8 +39,8 @@ export function SettingsForm({ settings }: { settings: Settings }) {
         </div>
       </fieldset>
 
-      <fieldset className="space-y-4 border-t border-hairline pt-5">
-        <legend className="eyebrow mb-3 text-brass">The day</legend>
+      <fieldset className="space-y-4">
+        <legend className="eyebrow mb-4 w-full border-b border-hairline pb-2 text-brass">The day</legend>
         <Field
           label="Wedding date"
           hint="Everything counts backwards from here"
@@ -53,15 +53,13 @@ export function SettingsForm({ settings }: { settings: Settings }) {
         </Field>
       </fieldset>
 
-      <fieldset className="space-y-4 border-t border-hairline pt-5">
-        <legend className="eyebrow mb-3 text-brass">Saving</legend>
+      <fieldset className="space-y-4">
+        <legend className="eyebrow mb-4 w-full border-b border-hairline pb-2 text-brass">Saving</legend>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label="Monthly contribution" hint="What you put aside">
-            <input
+            <MoneyInput
               name="monthlyContribution"
-              inputMode="decimal"
               defaultValue={centsToInput(settings.monthlyContributionCents)}
-              className={inputClass}
             />
           </Field>
           <Field
@@ -81,8 +79,8 @@ export function SettingsForm({ settings }: { settings: Settings }) {
         </div>
       </fieldset>
 
-      <fieldset className="space-y-4 border-t border-hairline pt-5">
-        <legend className="eyebrow mb-3 text-brass">Bringing a caterer</legend>
+      <fieldset className="space-y-4">
+        <legend className="eyebrow mb-4 w-full border-b border-hairline pb-2 text-brass">Bringing a caterer</legend>
         <p className="text-xs leading-relaxed text-ink-soft">
           What an outside caterer charges. Venues that quote no per-head rate
           of their own are priced with this, so a dry hall and an all-in
@@ -91,21 +89,17 @@ export function SettingsForm({ settings }: { settings: Settings }) {
         </p>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label="Per adult" hint="A plausible figure until you have a quote">
-            <input
+            <MoneyInput
               name="cateringPerHead"
-              inputMode="decimal"
               defaultValue={centsToInput(settings.cateringPerHeadCents)}
               placeholder="145"
-              className={inputClass}
             />
           </Field>
           <Field label="Per child" hint="Blank charges them as adults">
-            <input
+            <MoneyInput
               name="cateringPerChild"
-              inputMode="decimal"
               defaultValue={centsToInput(settings.cateringPerChildCents)}
               placeholder="70"
-              className={inputClass}
             />
           </Field>
         </div>

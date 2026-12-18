@@ -1,7 +1,6 @@
 import { asc } from "drizzle-orm";
-import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
 import { db } from "@/db";
+import { InvitationTabs } from "../invitation-tabs";
 import { households, songRequests } from "@/db/schema";
 import { Chip, EmptyState, PageHeader } from "@/components/ui";
 import { buildPlaylist } from "@/lib/songs";
@@ -30,18 +29,9 @@ export default async function PlaylistPage() {
 
   return (
     <>
-      <div className="mb-4">
-        <Link
-          href="/admin/invitations"
-          className="inline-flex min-h-9 items-center gap-2 text-sm text-ink-soft transition-colors hover:text-ink"
-        >
-          <ArrowLeft className="size-4" aria-hidden />
-          Invitations
-        </Link>
-      </div>
-
-      <PageHeader eyebrow="The public side" title="The playlist">
-        <p className="mt-3 max-w-2xl text-sm text-ink-soft">
+      <PageHeader eyebrow="The public side" title="Invitations">
+        <InvitationTabs />
+        <p className="mt-3 max-w-[70ch] text-sm text-ink-soft">
           Every song asked for on a reply card, the most requested first,
           with who asked for it. A song two households both picked is
           listed once, however differently they spelled it.

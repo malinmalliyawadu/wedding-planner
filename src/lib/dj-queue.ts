@@ -469,6 +469,8 @@ export function describeRefusal(reason: RequestRefusal): string {
     case "just_skipped":
       return "That one was skipped a little while ago. Try again later.";
     case "waiting_limit":
-      return `You have ${MAX_WAITING} songs waiting already. Once one is up, add another.`;
+      // The same sentence as the floor's request bar and its help, so the
+      // limit is only ever explained one way.
+      return `You can have ${MAX_WAITING} songs waiting at a time. Once one is up next, ask for another.`;
   }
 }

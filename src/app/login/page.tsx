@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { safeNextPath } from "@/lib/auth/next-path";
@@ -60,6 +61,15 @@ export default async function LoginPage({
             have to type it again.
           </p>
         )}
+
+        <p className="mt-8 text-center text-sm">
+          <Link
+            href="/"
+            className="inline-flex items-center text-ink-soft underline decoration-hairline-strong underline-offset-4 transition-colors hover:text-ink pointer-coarse:min-h-11"
+          >
+            Back to the front page
+          </Link>
+        </p>
       </div>
     </main>
   );
@@ -79,12 +89,11 @@ function NotConfigured() {
     <div className="space-y-3 text-sm">
       <p className="font-display text-lg text-ink">No way in yet</p>
       <p className="text-ink-soft">
-        Set <code className="figures text-xs text-brass">APP_PASSWORD</code> in
-        the app&rsquo;s environment and redeploy. That is the credential you
-        sign in with the first time; once you are in, add a passkey on the
-        Access page and the password becomes the fallback.
+        Set the app password on the server and redeploy (DEPLOYMENT.md, step
+        5). That is what you sign in with the first time; once you are in,
+        add a passkey on the Access page and the password becomes the
+        fallback.
       </p>
-      <p className="text-ink-faint">See DEPLOYMENT.md, step 5.</p>
     </div>
   );
 }

@@ -3,6 +3,7 @@ import { asc } from "drizzle-orm";
 import { db } from "@/db";
 import { guests, seatingConstraints, tables } from "@/db/schema";
 import { EmptyState, PageHeader } from "@/components/ui";
+import { SeatingTabs } from "./seating-tabs";
 import { getSettings } from "@/lib/queries";
 import { ConstraintsPanel, type ConstraintRow } from "./constraints-panel";
 import { SeatingBoard } from "./seating-board";
@@ -49,7 +50,9 @@ export default async function SeatingPage() {
   if (tableRows.length === 0) {
     return (
       <>
-        <PageHeader eyebrow="Where everyone sits" title="Seating" />
+        <PageHeader eyebrow="Where everyone sits" title="Seating">
+          <SeatingTabs />
+        </PageHeader>
         <EmptyState
           title="No tables to seat anyone at"
           hint="Set up the tables and their capacities first, then come back and let the solver fill them."
@@ -69,11 +72,14 @@ export default async function SeatingPage() {
   return (
     <>
       <PageHeader eyebrow="Where everyone sits" title="Seating">
-        <p className="mt-3 max-w-2xl text-sm text-ink-soft">
+        <SeatingTabs />
+        <p className="mt-3 max-w-[70ch] text-sm text-ink-soft">
           The solver seats everyone who has said yes, minding capacity and the
-          rules below. Drag anyone to a table to pin them where they are; the
-          solver will work around them. Anything it cannot satisfy is listed
-          rather than quietly ignored.
+          rules below.{" "}
+          <span className="pointer-coarse:hidden">Drag anyone to a table</span>
+          <span className="hidden pointer-coarse:inline">Tap anyone to move them</span>{" "}
+          and they are pinned there; the solver works around them. Anything it
+          cannot satisfy is listed rather than quietly ignored.
         </p>
       </PageHeader>
 

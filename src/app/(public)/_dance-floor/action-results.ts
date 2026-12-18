@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { describeRefusal } from "@/lib/dj-queue";
-import type { SongRequestOutcome, VoteOutcome } from "@/lib/public/mutations";
+import type { SongRequestOutcome, VoteOutcome, WithdrawOutcome } from "@/lib/public/mutations";
 import { MAX_SONG_TEXT, type SongRequest } from "@/lib/songs";
 
 /**
@@ -45,6 +45,17 @@ export function floorVoteResult(outcome: VoteOutcome): FloorActionResult {
     case "voted_off":
       return { ok: true, message: "Enough of you voted that one down - it is off the list." };
     case "stale":
-      return { ok: false, message: "That song has moved on." };
+      return { ok: false, message: "That song has moved on - the list is up to date now." };
+  }
+}
+
+export function floorWithdrawResult(outcome: WithdrawOutcome): FloorActionResult {
+  switch (outcome) {
+    case "withdrawn":
+      return { ok: true, message: "Taken off the list." };
+    case "wanted":
+      return { ok: false, message: "Someone else has voted for it now, so it stays on the list." };
+    case "stale":
+      return { ok: false, message: "That song has moved on - the list is up to date now." };
   }
 }

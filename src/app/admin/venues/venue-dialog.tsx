@@ -6,7 +6,7 @@ import { ActionForm } from "@/components/action-form";
 import { DatePicker } from "@/components/date-picker";
 import { Dialog } from "@/components/dialog";
 import { Select } from "@/components/select";
-import { Button, Field, IconButton, inputClass } from "@/components/ui";
+import { Button, Field, IconButton, MoneyInput, inputClass } from "@/components/ui";
 import { centsToInput } from "@/lib/money";
 import { createVenue, updateVenue } from "./actions";
 import { STATUS_LABELS } from "./status";
@@ -195,45 +195,37 @@ export function VenueDialog({ venue }: { venue?: VenueValues }) {
                 label="Hire fee"
                 hint="Blank until they quote one - we will not guess a room's price"
               >
-                <input
+                <MoneyInput
                   name="hireFixed"
-                  inputMode="decimal"
                   defaultValue={centsToInput(venue?.hireFixedCostCents ?? null)}
                   placeholder="Not quoted yet"
-                  className={inputClass}
                 />
               </Field>
               <Field
                 label="Per adult"
                 hint="Blank if they do not cater - we price a caterer in"
               >
-                <input
+                <MoneyInput
                   name="perHead"
-                  inputMode="decimal"
                   defaultValue={centsToInput(venue?.perHeadCostCents ?? null)}
                   placeholder="165"
-                  className={inputClass}
                 />
               </Field>
               <Field label="Per child" hint="Blank charges them as adults">
-                <input
+                <MoneyInput
                   name="perChild"
-                  inputMode="decimal"
                   defaultValue={centsToInput(venue?.perChildCostCents ?? null)}
                   placeholder="80"
-                  className={inputClass}
                 />
               </Field>
               <Field
                 label="Minimum spend"
                 hint="Floor on food and drink, not counting the hire fee"
               >
-                <input
+                <MoneyInput
                   name="minimumSpend"
-                  inputMode="decimal"
                   defaultValue={centsToInput(venue?.minimumSpendCents ?? null)}
                   placeholder="No minimum"
-                  className={inputClass}
                 />
               </Field>
             </div>

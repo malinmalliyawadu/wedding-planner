@@ -97,9 +97,13 @@ export default async function GuestsPage({
           }
         />
       ) : (
+        // Below `sm` each guest is a card made from the same cells - name
+        // and reply, household and side, then the notes - because a phone
+        // showed two columns of a seven-column table and scrolled for the
+        // rest.
         <div className="overflow-x-auto rounded-lg border border-hairline bg-card shadow-card">
-          <table className="w-full min-w-4xl text-sm">
-            <thead>
+          <table className="w-full text-sm max-sm:block sm:min-w-4xl">
+            <thead className="max-sm:hidden">
               <tr className="border-b border-hairline text-left">
                 <th className="eyebrow px-4 py-3 font-semibold text-ink-faint">
                   Name
@@ -124,13 +128,13 @@ export default async function GuestsPage({
                 </th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="max-sm:block">
               {filtered.map((g) => (
                 <tr
                   key={g.id}
-                  className="group border-b border-hairline/60 transition-colors duration-150 last:border-0 hover:bg-brass-tint/25"
+                  className="group border-b border-hairline/60 transition-colors duration-150 last:border-0 hover:bg-brass-tint/25 max-sm:grid max-sm:grid-cols-[1fr_auto_auto] max-sm:items-center max-sm:gap-x-3 max-sm:gap-y-1 max-sm:px-4 max-sm:py-3"
                 >
-                  <td className="px-4 py-2.5">
+                  <td className="px-4 py-2.5 max-sm:col-start-1 max-sm:row-start-1 max-sm:p-0">
                     <span className="font-medium">
                       {g.firstName} {g.lastName}
                     </span>
@@ -140,26 +144,31 @@ export default async function GuestsPage({
                       </span>
                     )}
                   </td>
-                  <td className="px-4 py-2.5 text-ink-soft">
+                  <td className="px-4 py-2.5 text-ink-soft max-sm:col-start-1 max-sm:row-start-2 max-sm:p-0 max-sm:text-xs">
                     {g.household.name}
                   </td>
-                  <td className="px-4 py-2.5">
+                  <td className="px-4 py-2.5 max-sm:col-start-2 max-sm:row-start-1 max-sm:p-0 max-sm:text-right">
                     <SideChip
                       side={g.side}
                       nameA={settings.partnerAName}
                       nameB={settings.partnerBName}
                     />
                   </td>
-                  <td className="px-4 py-2.5">
+                  <td className="px-4 py-2.5 max-sm:col-start-3 max-sm:row-start-1 max-sm:p-0 max-sm:text-right">
                     <RsvpChip status={g.rsvpStatus} />
                   </td>
-                  <td className="px-4 py-2.5 text-xs text-ink-soft italic">
-                    {g.dietaryNotes ?? "—"}
+                  <td
+                    className={`px-4 py-2.5 text-xs text-ink-soft italic max-sm:col-span-3 max-sm:col-start-1 max-sm:row-start-3 max-sm:p-0 ${g.dietaryNotes === null ? "max-sm:hidden" : ""}`}
+                  >
+                    {g.dietaryNotes ?? "-"}
                   </td>
-                  <td className="px-4 py-2.5 text-xs text-ink-soft">
-                    {g.table?.name ?? "—"}
+                  <td
+                    className={`px-4 py-2.5 text-xs text-ink-soft max-sm:col-span-3 max-sm:col-start-1 max-sm:row-start-4 max-sm:p-0 ${g.table === null ? "max-sm:hidden" : ""}`}
+                  >
+                    <span className="sm:hidden">Table </span>
+                    {g.table?.name ?? "-"}
                   </td>
-                  <td className="px-2 py-2.5">
+                  <td className="px-2 py-2.5 max-sm:col-span-2 max-sm:col-start-2 max-sm:row-start-2 max-sm:p-0">
                     <div className="flex items-center justify-end gap-0.5 row-actions">
                       <GuestDialog
                         households={householdOptions}
