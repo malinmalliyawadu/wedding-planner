@@ -1,0 +1,8 @@
+{
+  "$comment": "Effects djay plays when the bridge sends a MIDI message on its virtual port. djay answers only what it has been taught: run `npm run fx -- learn <name>` and set the row djay adds in MIDI > Configure DJ Bridge (README.md, 'Effects over MIDI'). A note is a button press, let go after holdMs (default 100); whether a longer hold lengthens a held-type pad is not yet measured. cc sets a knob to value. Channels are 1-16. 'alarm' is taught as Target 'Selected Deck', Action 'Instant FX 6' (the Alarm pad in the Automix layout).",
+  "port": "DJ Bridge",
+  "channel": 1,
+  "fx": {
+    "alarm": { "note": 36, "holdMs": 2000 }
+  }
+}

@@ -16,6 +16,7 @@ import { idleResult, type ActionResult } from "@/lib/action-result";
 import { FLOOR_ACCESS, type FloorAccess } from "@/lib/dj-queue";
 import {
   addSong,
+  fireEffect,
   importFromReplyCards,
   newShareCode,
   setFloorAccess,
@@ -362,6 +363,55 @@ export function ShareCodeCard({
           </Button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/**
+ * djay's effects, one button each, in the order the laptop's config lists
+ * them. A press goes to the bridge on its next poll (every few seconds)
+ * and is dropped rather than played late, so the buttons are disabled
+ * while the laptop is not checking in: a press then could only be lost.
+ * The tick says the app took the press; the line under the panel, from
+ * the server, says whether the laptop collected it.
+ */
+export function EffectsPanel({
+  effects,
+  live,
+}: {
+  effects: { name: string; label: string }[];
+  live: boolean;
+}) {
+  const [pending, startTransition] = useTransition();
+  const [sent, setSent] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (sent === null) return;
+    const timer = setTimeout(() => setSent(null), 1500);
+    return () => clearTimeout(timer);
+  }, [sent]);
+
+  return (
+    <div className="flex flex-wrap gap-2">
+      {effects.map(({ name, label }) => (
+        <Button
+          key={name}
+          variant="subtle"
+          disabled={!live || pending}
+          className="min-w-28 pointer-coarse:min-h-11 pointer-coarse:text-base"
+          onClick={() =>
+            startTransition(async () => {
+              const result = await fireEffect(name);
+              if (result.status === "error") alert(result.message);
+              else setSent(name);
+            })
+          }
+        >
+          {sent === name && <Check aria-hidden className="size-4 text-fern" />}
+          {label}
+          {sent === name && <span className="sr-only">, sent</span>}
+        </Button>
+      ))}
     </div>
   );
 }

@@ -8,10 +8,12 @@ import {
   danceShareUrl,
   getFloor,
   isBridgeConfigured,
+  lastEffectPress,
   loadQueue,
   recentHistory,
   type QueueRow,
 } from "@/lib/dj-floor";
+import { effectLabel, pressState } from "@/lib/dj-effects";
 import { tally, upcoming } from "@/lib/dj-queue";
 import { requestOrigin } from "@/lib/request-origin";
 import { describeSong } from "@/lib/songs";
@@ -20,6 +22,7 @@ import {
   ActButton,
   AddSongForm,
   AutoRefresh,
+  EffectsPanel,
   ShareCodeCard,
   ThresholdForm,
 } from "./controls";
@@ -35,10 +38,11 @@ export const dynamic = "force-dynamic";
  * couple can overrule from here: skip, remove, mark what is on air.
  */
 export default async function DanceFloorAdminPage() {
-  const [floor, { items, votes }, history] = await Promise.all([
+  const [floor, { items, votes }, history, lastPress] = await Promise.all([
     getFloor(),
     loadQueue(),
     recentHistory(),
+    lastEffectPress(),
   ]);
 
   const householdIds = [
@@ -82,6 +86,7 @@ export default async function DanceFloorAdminPage() {
   const waiting = upcoming(items, votes);
 
   const bridge = bridgeHealth(floor);
+  const now = new Date();
 
   return (
     <>
@@ -122,7 +127,7 @@ export default async function DanceFloorAdminPage() {
                 {bridge.agoMs !== null && (
                   <>
                     {" · last checked in "}
-                    <span className="figures">{formatAgo(bridge.agoMs)}</span>
+                    <span className="figures">{formatAgo(bridge.agoMs)}</span> ago
                   </>
                 )}
               </p>
@@ -164,8 +169,56 @@ export default async function DanceFloorAdminPage() {
           )}
         </section>
 
+        {isBridgeConfigured() && (
+          <section>
+            <h2 className="eyebrow mb-2 text-brass">Effects</h2>
+            <div className="rounded-lg border border-hairline bg-card p-5">
+              {floor.bridgeEffects.length === 0 ? (
+                <p className="text-sm text-ink-faint">
+                  The laptop has not reported any effects. Teach djay one
+                  and name it in the bridge&rsquo;s <code>fx.config.json</code>{" "}
+                  (the bridge README, &ldquo;Effects over MIDI&rdquo;), then
+                  restart the bridge.
+                </p>
+              ) : (
+                <>
+                  <EffectsPanel
+                    effects={floor.bridgeEffects.map((name) => ({ name, label: effectLabel(name) }))}
+                    live={bridge.live}
+                  />
+                  <p className="mt-3 text-sm text-ink-soft">
+                    {!bridge.live ? (
+                      <span className="text-madder">
+                        The laptop is not checking in, so an effect would be lost.
+                      </span>
+                    ) : lastPress ? (
+                      <>
+                        {effectLabel(lastPress.name)}
+                        {" · "}
+                        {
+                          {
+                            sent: "sent to the laptop",
+                            waiting: "waiting for the laptop",
+                            missed: <span className="text-madder">the laptop did not collect it in time</span>,
+                          }[pressState(lastPress, now)]
+                        }{" "}
+                        <span className="figures">
+                          {formatAgo(now.getTime() - lastPress.requestedAt.getTime())}
+                        </span>{" "}
+                        ago
+                      </>
+                    ) : (
+                      "Played in djay a few seconds after you press, when the laptop next checks in."
+                    )}
+                  </p>
+                </>
+              )}
+            </div>
+          </section>
+        )}
+
         <section>
-          <div className="mb-2 flex flex-wrap items-end justify-between gap-2">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <h2 className="eyebrow text-brass">Up next</h2>
             <ActButton
               kind="importReplies"
@@ -297,12 +350,16 @@ function historyLabel(item: QueueRow): string {
   return HISTORY_LABEL[item.status] ?? item.status;
 }
 
+/**
+ * "12s", "4m", "2h": set in the figure face by the caller, with "ago"
+ * outside it - a mono space is a full character wide and reads as two.
+ */
 function formatAgo(ms: number): string {
   const seconds = Math.max(0, Math.round(ms / 1000));
-  if (seconds < 60) return `${seconds}s ago`;
+  if (seconds < 60) return `${seconds}s`;
   const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes}m ago`;
-  return `${Math.round(minutes / 60)}h ago`;
+  if (minutes < 60) return `${minutes}m`;
+  return `${Math.round(minutes / 60)}h`;
 }
 
 /**

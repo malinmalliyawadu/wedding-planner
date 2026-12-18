@@ -3,9 +3,11 @@ import {
   applyEvent,
   bridgeInstructions,
   isBridgeConfigured,
+  recordBridgeEffects,
   recordOnAir,
   verifyBridgeToken,
 } from "@/lib/dj-floor";
+import { MAX_EFFECTS, isEffectName } from "@/lib/dj-effects";
 import { MAX_SONG_TEXT } from "@/lib/songs";
 
 /**
@@ -13,7 +15,7 @@ import { MAX_SONG_TEXT } from "@/lib/songs";
  *
  * A script on the Mac running djay Pro (`bridge/dj/`) polls this every
  * few seconds. `GET` answers what to do: hand djay the next request,
- * press Skip, or look for a song djay could not find. `POST` reports
+ * press Skip, or play an effect the couple pressed. `POST` reports
  * what happened and answers with the next instructions, so a busy
  * moment costs one round trip rather than two.
  *
@@ -41,6 +43,14 @@ const report = z.discriminatedUnion("type", [
     type: z.literal("cue_failed"),
     itemId: z.number().int().positive(),
     note: z.string().trim().max(500).nullable().optional(),
+  }),
+  // The effects djay was taught on this laptop (fx.config.json), sent
+  // when the bridge starts and whenever it reconnects.
+  z.object({
+    type: z.literal("effects"),
+    names: z
+      .array(z.string().refine(isEffectName, "An effect's name is lower case, digits and dashes"))
+      .max(MAX_EFFECTS),
   }),
 ]);
 
@@ -86,6 +96,8 @@ export async function POST(request: Request) {
     await recordOnAir(
       event.song ? { title: event.song.title, artist: event.song.artist ?? null } : null,
     );
+  } else if (event.type === "effects") {
+    await recordBridgeEffects(event.names);
   } else if (event.type === "cued") {
     accepted = await applyEvent(event.itemId, "cued");
   } else {

@@ -11,8 +11,10 @@ import {
   markOnAir,
   removeOrSkip,
   replaceShareCode,
+  requestEffect,
   updateFloor,
 } from "@/lib/dj-floor";
+import { isEffectName } from "@/lib/dj-effects";
 import { FLOOR_ACCESS, type FloorAccess } from "@/lib/dj-queue";
 import { cleanSongText } from "@/lib/songs";
 
@@ -102,5 +104,15 @@ export async function newShareCode(): Promise<ActionResult> {
   await requireAdmin();
 
   await replaceShareCode();
+  return done();
+}
+
+/** Play one of djay's effects, through the bridge's next poll. */
+export async function fireEffect(name: string): Promise<ActionResult> {
+  await requireAdmin();
+
+  if (!isEffectName(name) || (await requestEffect(name)) === "unknown") {
+    return { status: "error", message: "The laptop does not have that effect any more." };
+  }
   return done();
 }

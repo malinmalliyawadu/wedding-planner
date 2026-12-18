@@ -141,6 +141,13 @@
       "when": 1797549846897,
       "tag": "0019_dance_floor_down_votes",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797553432051,
+      "tag": "0020_dance_floor_effects",
+      "breakpoints": true
     }
   ]
 }
