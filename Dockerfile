@@ -10,7 +10,14 @@ RUN pnpm install --frozen-lockfile
 COPY . .
 # DATABASE_URL is not needed at build time: every page is force-dynamic,
 # so nothing touches the database during `next build`.
-RUN pnpm build
+#
+# NEXT_DEPLOYMENT_ID names this build. Next reads it as `deploymentId`:
+# a tab left open across a deploy hard-reloads on its next navigation
+# instead of running old code against the new server, and the lyrics
+# screen, which never navigates, compares it on its clock and reloads
+# between songs (`isNewDeploy`). Set here, once, so every build worker
+# agrees on it; a value made in next.config.ts could differ per worker.
+RUN NEXT_DEPLOYMENT_ID="$(date -u +%Y%m%d%H%M%S)-$(head -c 4 /dev/urandom | od -An -tx1 | tr -d ' \n')" pnpm build
 
 # Bundle the migration runner so the runtime image needs no dev deps.
 RUN pnpm exec esbuild src/db/migrate.ts --bundle --platform=node \

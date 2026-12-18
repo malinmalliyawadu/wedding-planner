@@ -22,6 +22,7 @@ import {
   onAirDeck,
   parseScreenAnswer,
   parseScreenSettings,
+  isNewDeploy,
   phraseBegins,
   NO_EASING,
   runOn,
@@ -240,6 +241,8 @@ export function ScreenView({
   const [seen, setSeen] = useState<{ lines: LyricLine[] | null; view: LyricView }>({ lines: null, view: NO_VIEW });
   const drive = useRef<MusicDrive>({ ...RESTING_DRIVE });
   const [choice, setChoice] = useState<BackdropChoice>(initialChoice);
+  // Whether the app has been deployed again since this page loaded.
+  const [newDeploy, setNewDeploy] = useState(false);
   // The planner's sound delay, read as each frame arrives, and whether the
   // beat test is up. Both kept current by the clock's answers.
   const delayRef = useRef(0);
@@ -330,6 +333,7 @@ export function ScreenView({
         if (!answer) throw new Error("not an answer");
         // The answer is an object once it parses; the couple's choices ride beside the frame.
         setChoice(parseBackdropChoice((json as { backdrop?: unknown }).backdrop));
+        if (isNewDeploy(process.env.NEXT_DEPLOYMENT_ID, (json as { build?: unknown }).build)) setNewDeploy(true);
         const settings = parseScreenSettings(json);
         delayRef.current = settings.delayMs;
         beatTestOn.current = settings.beatTest;
@@ -470,6 +474,18 @@ export function ScreenView({
 
   const songKey = keyOf(drawn);
   const entry = songKey ? entries[songKey] : undefined;
+
+  // A new deploy is picked up by reloading, at the first quiet moment:
+  // at once with nothing on air, otherwise as the song drawn changes,
+  // when the last one has faded and the screen is at its emptiest. Left
+  // running, the old code would go on reading the new server's answers
+  // by the old rules - a backdrop it has never heard of as Auto, say.
+  const songAtDeploy = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (!newDeploy) return;
+    if (songAtDeploy.current === undefined) songAtDeploy.current = songKey;
+    if (songKey === null || songKey !== songAtDeploy.current) window.location.reload();
+  }, [newDeploy, songKey]);
   const lines: LyricLine[] | null =
     scene.djay && entry?.status === "ready" && entry.lyrics.kind === "synced" ? entry.lyrics.lines : null;
   const linesRef = useRef(lines);
