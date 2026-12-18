@@ -22,8 +22,8 @@ import { SEND_TIMEOUT_MS, relayScreen } from "./screen.mjs";
  *              Automix plays from djay's Queue, so every request is
  *              added to the end of it; nothing is loaded onto a deck
  *   - `skip` : the song on air was voted off - press the media key's
- *              next-track once no mix is running, or have the driver skip
- *              if that does not take
+ *              next-track once no mix is running and djay has a next
+ *              song loaded, or have the driver skip if that does not take
  *   - `effects`: the couple pressed an effect in the planner - play it in
  *              djay at once, over MIDI (midi.mjs, fx.config.json)
  *
@@ -330,8 +330,10 @@ async function main() {
   let endsAt = null;
   /** A request is first in djay's line and has not been seen on air yet. */
   let awaitingAir = false;
-  /** A skip held back while a mix finishes: { id, since }. */
+  /** A skip held back (`skipWait`): { id, why, since }, since being when that reason began. */
   let skipHeld = null;
+  /** The request a job is putting in djay's line right now, if any. */
+  let cueing = null;
   /**
    * djay has nothing to play next (OSC: the idle deck stayed empty), so
    * Automix has switched itself off, and the next request goes in by
@@ -421,16 +423,14 @@ async function main() {
    */
   function keySkip(song) {
     if (skips.has(song.id)) return;
-    // Mix Now during a mix only finishes the mix, and the song coming in
-    // plays on: the second of two quick skips would be lost. So the key
-    // waits until the mix is over and Automix has loaded the next song.
-    if (osc?.mixSettling()) {
-      if (skipHeld?.id !== song.id) {
-        skipHeld = { id: song.id, since: Date.now() };
-        log(`skip: ${describe(song)} waits for the mix to finish`);
+    const wait = skipWait(song);
+    if (wait) {
+      if (skipHeld?.id !== song.id || skipHeld.why !== wait.why) {
+        skipHeld = { id: song.id, why: wait.why, since: Date.now() };
+        log(`skip: ${describe(song)} waits: ${wait.why}`);
       }
-      if (Date.now() - skipHeld.since < SKIP_WAIT_MS) return;
-      log(`skip: ${describe(song)} has waited ${SKIP_WAIT_MS / 1000}s for the mix; pressing anyway`);
+      if (wait.maxMs === null || Date.now() - skipHeld.since < wait.maxMs) return;
+      log(`skip: ${describe(song)} has waited ${wait.maxMs / 1000}s (${wait.why}); pressing anyway`);
     }
     skipHeld = null;
     // With OSC knowing the song, a key that did nothing shows as no mix
@@ -451,15 +451,46 @@ async function main() {
     });
   }
 
+  /**
+   * Why the song on air should not be skipped yet, as `{ why, maxMs }`
+   * (maxMs null: for as long as it lasts), or null when it can be. Each
+   * is a way a skip pressed now lands on the wrong song, or on none:
+   *
+   *   - The song is the request a job is still adding. It came on while
+   *     the job worked - Automix took it off the Queue onto a deck - and
+   *     the job is about to look for it; skipped first, it is nowhere to
+   *     be found. The job is short next to a song, so it is waited out.
+   *   - A mix is under way or just ended. Mix Now during a mix only
+   *     finishes the mix, and the song coming in plays on: the second of
+   *     two quick skips would be lost. Past SKIP_WAIT_MS it is someone
+   *     mixing by hand, and the key is pressed anyway.
+   *   - djay has nothing loaded to follow it (OSC: the idle deck is
+   *     empty). Skipped then, djay picks a song of its own, and the
+   *     request that was on its way plays after that one, if at all. The
+   *     next cue fills the deck (starting Automix again if the Queue ran
+   *     dry), and the skip goes then. Not pressed anyway after a while:
+   *     a song djay chose is not what the couple or the floor asked for.
+   */
+  function skipWait(song) {
+    if (cueing === song.id) return { why: "it is still being added to djay's Queue", maxMs: null };
+    if (osc?.mixSettling()) return { why: "the mix has to finish first", maxMs: SKIP_WAIT_MS };
+    const empty = osc?.skipWait();
+    if (empty) return { why: empty, maxMs: null };
+    return null;
+  }
+
   function nextJob(ins) {
     if (ins.skip) {
       // The key has been pressed (keySkip) and the song is still on: the
       // driver does it the long way.
       const tried = skips.get(ins.skip.id);
       // A mix under way is the skip taking: the song goes off air when the
-      // crossfader passes halfway, which can be after the wait below.
+      // crossfader passes halfway, which can be after the wait below. And
+      // with nothing loaded to follow it, the driver would have djay pick
+      // a song of its own, just as the key would.
       const mixing = osc?.mixSettling() ?? false;
-      if (tried && !mixing && tried.count < SKIP_ATTEMPTS && Date.now() - tried.at > SKIP_RETRY_MS[tried.how]) {
+      const nothingToSkipTo = Boolean(osc?.skipWait());
+      if (tried && !mixing && !nothingToSkipTo && tried.count < SKIP_ATTEMPTS && Date.now() - tried.at > SKIP_RETRY_MS[tried.how]) {
         const song = ins.skip;
         return async () => {
           log(`skip, by the driver: ${describe(song)}`);
@@ -486,6 +517,19 @@ async function main() {
   }
 
   /**
+   * Runs the driver's cue with `cueing` set, so a skip of this very song
+   * waits until the driver has finished looking for it (`skipWait`).
+   */
+  async function whileCueing(song, run) {
+    cueing = song.id;
+    try {
+      return await run();
+    } finally {
+      cueing = null;
+    }
+  }
+
+  /**
    * Every request is added to the end of djay's Queue (⌘↩), which Automix
    * plays from: whatever it holds as up next was taken from the Queue in
    * the same way, so the end is the right place, and the order djay plays
@@ -502,7 +546,7 @@ async function main() {
   function cueJob(song) {
     return async () => {
       log(`cue: ${describe(song)}, into djay's Queue${song.after ? ` behind ${describe(song.after)}` : ""}`);
-      const result = await driver.cue(song);
+      const result = await whileCueing(song, () => driver.cue(song));
       if (handBack(song, result)) return;
       if (result.ok) log("  in djay's Queue");
       else log(`  not added, dropped from the queue: ${result.note}`);
@@ -553,7 +597,7 @@ async function main() {
     return async () => {
       log(`cue: ${describe(song)}, into djay's Queue, and start Automix again`);
       const startedAt = Date.now();
-      let result = await driver.cue(song, { restart: true });
+      let result = await whileCueing(song, () => driver.cue(song, { restart: true }));
       if (handBack(song, result)) return;
       if (result.ok) result = await checkLanded(result, startedAt);
       if (result.ok) {

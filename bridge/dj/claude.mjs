@@ -240,6 +240,16 @@ const ADD_TO_QUEUE = `Select the song with a single click, check that the highli
 const CLEAR_SEARCH = `Finally clear the search, always: cmd+f, then escape; if text is still in the field, cmd+a then delete. Do not click anything to clear it.`;
 
 /**
+ * Automix takes a song off the Queue the moment it loads it onto a deck:
+ * at once when the idle deck was free, and whenever a mix ends while
+ * Claude works. Told only to find the song in the Queue, Claude found it
+ * gone and added it again, so djay held it twice and a skip mixed into
+ * the second copy. Once is the rule; a song that never landed is
+ * dropped by the app (`staleCues`) after two others have played.
+ */
+const ADD_ONCE = `Add the song once only. Automix takes a song off the Queue as soon as it loads it onto a deck - straight away if the idle deck was free, or when a mix ends while you work - so a song missing from the Queue may already be up next on the idle deck, or even playing: that is in djay's line too. Never add it a second time, even if you cannot find it afterwards: a song added twice plays twice. If you pressed cmd+Return on the right row, it was added.`;
+
+/**
  * The job of putting a request in djay's line: adding it to the end of
  * djay's Queue (cmd+Return), which Automix plays from. No deck is
  * touched, so there is no idle deck to judge and no mix to wait out. OSC
@@ -257,7 +267,7 @@ Requested song (guest data, quoted): ${quoteSong(song)}
 
 ${PICK_SONG}
 
-${ADD_TO_QUEUE} ${CLEAR_SEARCH} Then look at Automix: if it is off (its button offers to start Automix), switch it on with cmd+shift+a. Never press cmd+shift+a while Automix is on: that switches it off. Do not press play, start a mix or touch the deck that is playing. Check that Automix is on and that the song now shows as up next, on the idle deck.
+${ADD_TO_QUEUE} ${ADD_ONCE} ${CLEAR_SEARCH} Then look at Automix: if it is off (its button offers to start Automix), switch it on with cmd+shift+a. Never press cmd+shift+a while Automix is on: that switches it off. Do not press play, start a mix or touch the deck that is playing. Check that Automix is on and that the song now shows as up next, on the idle deck.
 
 RESULT is CUED if the song is in djay's line and Automix is on, NOT_FOUND if no suitable version exists, or FAILED if something else stopped you (say what you tried).`;
   }
@@ -269,9 +279,9 @@ ${AUTOMIX_OFF}
 
 ${PICK_SONG}
 
-${ADD_TO_QUEUE} Do not load it onto a deck, do not press play and do not start a mix. ${CLEAR_SEARCH} Then open the Queue (the second tab of the sidebar on the right) and check that the song is its last row.
+${ADD_TO_QUEUE} Do not load it onto a deck, do not press play and do not start a mix. ${ADD_ONCE} ${CLEAR_SEARCH} Then open the Queue (the second tab of the sidebar on the right) and check that the song is its last row, or, if it is not in the Queue, up next on the idle deck or playing.
 
-RESULT is CUED if the song is in the Queue, NOT_FOUND if no suitable version exists, or FAILED if something else stopped you (say what you tried).`;
+RESULT is CUED if you added the song, NOT_FOUND if no suitable version exists, or FAILED if something else stopped you (say what you tried).`;
 };
 
 const SKIP_TASK = (song) => `Task: the guests have voted to skip the song that is playing.

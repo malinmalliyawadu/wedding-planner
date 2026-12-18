@@ -11,6 +11,7 @@ import {
 } from "react";
 import Link from "next/link";
 import { ArrowBigDown, ArrowBigUp, Check, ChevronDown, ChevronUp, Disc3, Search, SkipForward } from "lucide-react";
+import { SKIP_SHUT } from "@/lib/dj-queue";
 import { songAsShown } from "@/lib/profanity";
 import type { DanceFloor, DanceFloorState, FloorSong } from "@/lib/public/queries";
 import { songKey } from "@/lib/songs";
@@ -101,6 +102,7 @@ function applyPatch(state: DanceFloorState, patch: Patch): DanceFloorState {
             mine: true,
             coverUrl: null,
             stage: "waiting",
+            leaving: false,
           },
         ],
       };
@@ -115,12 +117,16 @@ function applyPatch(state: DanceFloorState, patch: Patch): DanceFloorState {
 function withVote(song: FloorSong, direction: Direction, on: boolean): FloorSong {
   const up = direction === "up" ? on : on ? false : song.votedUp;
   const down = direction === "down" ? on : on ? false : song.votedDown;
+  const upVotes = Math.max(0, song.upVotes + Number(up) - Number(song.votedUp));
+  const downVotes = Math.max(0, song.downVotes + Number(down) - Number(song.votedDown));
   return {
     ...song,
     votedUp: up,
     votedDown: down,
-    upVotes: Math.max(0, song.upVotes + Number(up) - Number(song.votedUp)),
-    downVotes: Math.max(0, song.downVotes + Number(down) - Number(song.votedDown)),
+    upVotes,
+    downVotes,
+    // The server's rule (`leaving`), so saving a song shows at once.
+    leaving: song.stage === "waiting" && downVotes > 0 && upVotes <= downVotes,
   };
 }
 
@@ -464,6 +470,7 @@ function NowPlaying({
           )}
           <SkipVote
             voted={song.votedSkip}
+            open={song.canSkip}
             votes={song.skipVotes}
             needed={song.skipVotesNeeded}
             title={shown.title}
@@ -487,29 +494,37 @@ function NowPlaying({
 
 function SkipVote({
   voted,
+  open,
   votes,
   needed,
   title,
   onToggle,
 }: {
   voted: boolean;
+  /** Skip votes are taken: djay has the next song lined up. A vote already cast can always be taken back. */
+  open: boolean;
   votes: number;
   needed: number;
   title: string;
   onToggle: () => void;
 }) {
   const shown = Math.min(votes, needed);
+  const shut = !open && !voted;
   return (
     <div className="mt-7 flex flex-col items-center gap-3">
       <button
         type="button"
         aria-pressed={voted}
         aria-label={voted ? `Take back your vote to skip ${title}` : `Vote to skip ${title}`}
+        aria-describedby={shut ? "dance-skip-shut" : undefined}
+        disabled={shut}
         onClick={onToggle}
-        className={`dance-press inline-flex min-h-12 cursor-pointer items-center gap-2 rounded-full border px-6 text-[0.9375rem] font-semibold ${
+        className={`dance-press inline-flex min-h-12 items-center gap-2 rounded-full border px-6 text-[0.9375rem] font-semibold ${
           voted
-            ? "border-(--rose)/60 bg-(--rose)/15 text-(--rose)"
-            : "border-(--line-strong) bg-white/[0.04] text-(--moon) hover:bg-white/[0.08]"
+            ? "cursor-pointer border-(--rose)/60 bg-(--rose)/15 text-(--rose)"
+            : shut
+              ? "cursor-default border-(--line) bg-transparent text-(--moon-faint)"
+              : "cursor-pointer border-(--line-strong) bg-white/[0.04] text-(--moon) hover:bg-white/[0.08]"
         }`}
       >
         {voted ? <Check size={18} strokeWidth={2.25} aria-hidden /> : <SkipForward size={18} strokeWidth={2} aria-hidden />}
@@ -518,15 +533,21 @@ function SkipVote({
             reads as a vote spent. */}
         {voted && <span className="font-normal text-(--moon-soft)">· Undo</span>}
       </button>
-      <div className="flex items-center gap-3 text-[0.8125rem] text-(--moon-faint)">
-        <Meter value={shown} max={needed} />
-        <span>
-          <span key={votes} className="dance-pop inline-block font-semibold text-(--moon-soft) tabular-nums">
-            {shown}
-          </span>{" "}
-          of {needed} to skip
-        </span>
-      </div>
+      {shut ? (
+        <p id="dance-skip-shut" className="text-[0.8125rem] text-(--moon-faint)">
+          {SKIP_SHUT}
+        </p>
+      ) : (
+        <div className="flex items-center gap-3 text-[0.8125rem] text-(--moon-faint)">
+          <Meter value={shown} max={needed} />
+          <span>
+            <span key={votes} className="dance-pop inline-block font-semibold text-(--moon-soft) tabular-nums">
+              {shown}
+            </span>{" "}
+            of {needed} to skip
+          </span>
+        </div>
+      )}
     </div>
   );
 }
@@ -754,6 +775,11 @@ function UpNext({
                       )}
                     </p>
                   )}
+                  {song.leaving && (
+                    <p className="mt-1 text-[0.75rem] font-semibold text-(--rose)">
+                      Off after this song unless voted up
+                    </p>
+                  )}
                 </div>
                 {song.stage === "next" ? (
                   <span className="flex shrink-0 items-center gap-1.5 rounded-full border border-(--champagne)/40 px-3 py-1.5 text-[0.8125rem] font-semibold text-(--champagne)">
@@ -919,8 +945,12 @@ function HowItWorks({ floor }: { floor: DanceFloor }) {
         </li>
         <li>The more votes up, the sooner a song plays.</li>
         <li>
-          {floor.skipVotesNeeded} {floor.skipVotesNeeded === 1 ? "vote" : "votes"} down takes a song
-          off - the one playing, or one still waiting if more people are against it than for it.
+          A song voted down to 0 comes off when the next song starts - until then, a vote up
+          keeps it.
+        </li>
+        <li>
+          {floor.skipVotesNeeded} {floor.skipVotesNeeded === 1 ? "vote" : "votes"} to skip moves on
+          from the song playing, once the next one is lined up.
         </li>
       </ul>
     </details>

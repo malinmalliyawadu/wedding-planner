@@ -1240,8 +1240,9 @@ plays them on the DJ laptop. Three parts, and the split is the design:
 
 - **`src/lib/dj-queue.ts`** is the fifth pure, tested module and holds
   every rule: the order (`upcoming`: up votes less down votes, then
-  first asked; asking counts as your vote), when the floor has voted a
-  waiting song off (`votedDown`), whether a request is allowed (`checkRequest`:
+  first asked; asking counts as your vote), which waiting songs are
+  voted down to 0 and leave at the next song (`leaving`, `leavingAt`),
+  whether skipping is open (`canSkip`), whether a request is allowed (`checkRequest`:
   one active copy of a song, matched by `songKey` as on the reply card;
   nothing skipped in the last 90 minutes, though a song that played to
   the end can be asked for again at once; two waiting per household or
@@ -1503,6 +1504,28 @@ Decisions worth knowing before changing any of it:
   and the song coming in plays on - the second of two quick skips was
   lost that way. The key waits for the mix to end and Automix to load
   the next song. A cue does not wait for a skip: it touches no deck.
+- **Nor with nothing to skip to, nor mid-add** (`skipWait` in
+  `bridge.mjs`). Skips faster than the bridge can add requests use up
+  djay's line, and a skip with the other deck empty (OSC, `idleEmpty`)
+  has djay pick a song of its own - "Forever" came on that way. So the
+  skip waits, with no limit, until the next cue fills the deck. And a
+  request can come on while Claude is still adding it, since Automix
+  takes it off the Queue straight onto a deck: its skip waits for the
+  add to finish. The cue task likewise counts a song on a deck as in
+  djay's line and adds it once only - told to find it in the Queue,
+  Claude found it gone, added it again, and the skip mixed into the
+  second copy. The app's list never moves on by itself: a skip ends a
+  song only when the bridge reports something else on air.
+- **Skipping is shut until djay holds the next request** (`canSkip`: a
+  `cued` row). Skips came faster than requests reached djay, each one
+  used up a song in its line, and a skip with nothing lined up had djay
+  pick its own. So the planner's Skip button and the guests' Vote to
+  skip are disabled, saying why, both actions refuse (`nothing_next`,
+  `not_yet`), and the bridge is not sent a skip asked for earlier
+  ("Skip when on"). Something merely waiting in the app is not enough:
+  the gap is exactly the time between the app having a song and djay
+  having it. The bridge's own OSC check above stays as the second lock,
+  for the moment djay has the request but has not loaded it.
 - **Without either, the driver reads the decks, and that is not a job.**
   Claude screenshots djay's window alone (`screencapture -l`), so it
   works with another app in front, alongside an add or skip. Each
@@ -1523,25 +1546,29 @@ Decisions worth knowing before changing any of it:
   speeches do not trip it.
 - The `dj_queue_items_active_song` partial unique index is the real lock
   on duplicates; `checkRequest` is what lets the page say why.
-- **Down votes sink a waiting song, and enough of them take it off.**
-  Each asker holds up, down or neither on a waiting song, and casting
-  one takes back the other; the `dj_votes_*_direction` partial unique
-  indexes are the lock, written as `kind <> 'skip'` because a value
-  added to an enum cannot be used in the transaction that adds it, and
-  the migrator runs every pending migration in one. The list orders by
-  up less down. A song comes off when its down votes reach the skip
-  threshold *and* outnumber its up votes (`votedDown`): the same number
-  as a skip because it is the same crowd saying it a few minutes
-  earlier, and the majority as well because a waiting song, unlike one
-  on air, has people still waiting for it. It ends `skipped` with no
-  `startedAt` (`transition`, `voted_down`), so it is held off the menu
-  for the skip gap and the planner's history can call it "voted off the
-  list". The vote that tips it does so as it lands, with the song's row
-  locked so two votes at once are counted in turn; `dropVotedDown`
-  catches what nobody voted on since the line moved, before every
-  bridge poll and when the couple change the threshold. Sinking alone
-  is not enough: djay is handed the top of the list one song at a time,
-  so a sunk song still plays once everything above it has.
+- **Down votes sink a waiting song, and one voted to 0 leaves at the
+  next song.** Each asker holds up, down or neither on a waiting song,
+  and casting one takes back the other; the `dj_votes_*_direction`
+  partial unique indexes are the lock, written as `kind <> 'skip'`
+  because a value added to an enum cannot be used in the transaction
+  that adds it, and the migrator runs every pending migration in one.
+  The list orders by up less down. A song with a vote against it and no
+  more up votes than down is *leaving* (`leaving`): a request starts on
+  its asker's own vote, so one vote against takes a lone request there.
+  It is not taken off then. It stays on the list, marked on both pages,
+  and comes off when the next song starts (`leavingAt`, inside
+  `recordOnAir`'s transaction), so whoever wants it has the length of a
+  song to vote it back up - the couple asked for that chance to save
+  it. It is not cued meanwhile (`nextToCue`), since a song djay holds is
+  out of the votes' reach. A reply-card or couple-added song starts with
+  no votes and sits at 0 without being leaving: it takes a vote against.
+  It ends `skipped` with no `startedAt` (`transition`, `voted_down`), so
+  it is held off the menu for the skip gap and the planner's history
+  can call it "voted off the list". This replaced coming off at once
+  when down votes reached the skip threshold and outnumbered the up
+  votes; the threshold is now for skips alone. Sinking alone is not
+  enough: djay is handed the top of the list one song at a time, so a
+  sunk song still plays once everything above it has.
 - **Album covers are found by the server, never sent by a guest.** A
   cover is shown on every other guest's phone, so a URL a browser could
   choose would be a picture of anyone's choosing. `fillCoversLater`

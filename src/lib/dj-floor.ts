@@ -9,7 +9,9 @@ import {
   ACTIVE_STATUSES,
   SKIP_GAP_MS,
   FALLBACK_MEMORY_MS,
+  canSkip,
   cueAfter,
+  leavingAt,
   needsFallback,
   nextToCue,
   pickFallback,
@@ -18,7 +20,6 @@ import {
   staleCues,
   tally,
   transition,
-  votedDown,
   type OnAir,
   type QueueEvent,
   type QueueItem,
@@ -175,7 +176,9 @@ export async function applyEvent(
 /**
  * Record what is on air now. Ends what was playing, starts the request
  * that has come on, or adds the DJ's own choice to the list so that the
- * floor can vote to skip that too.
+ * floor can vote to skip that too. A new song starting is also when the
+ * songs voted down to 0 come off the list (`leavingAt`): their fans had
+ * the length of the last song to save them.
  */
 export async function recordOnAir(seen: OnAir | null): Promise<void> {
   const [{ items, votes }, floor] = await Promise.all([loadQueue(), getFloor()]);
@@ -186,6 +189,7 @@ export async function recordOnAir(seen: OnAir | null): Promise<void> {
       .map((item) => item.id),
   );
   const plan = planOnAir(items, seen, votedOff);
+  const gone = leavingAt(plan, items, votes);
   const now = new Date();
 
   const created = await db.transaction(async (tx) => {
@@ -200,6 +204,12 @@ export async function recordOnAir(seen: OnAir | null): Promise<void> {
         .update(djQueueItems)
         .set({ status: "playing", startedAt: now })
         .where(eq(djQueueItems.id, plan.start));
+    }
+    if (gone.length > 0) {
+      await tx
+        .update(djQueueItems)
+        .set({ status: transition("queued", "voted_down")!, endedAt: now })
+        .where(and(inArray(djQueueItems.id, gone), eq(djQueueItems.status, "queued")));
     }
     if (plan.create === null) return [];
     return tx
@@ -220,45 +230,41 @@ export async function recordOnAir(seen: OnAir | null): Promise<void> {
   fillCoversLater(created.map((row) => row.id));
 }
 
-/**
- * End every waiting song the floor has voted off (`votedDown`). A vote
- * that tips a song off does this for itself as it lands; this catches the
- * songs nobody voted on since the line moved - the couple lowered the
- * number, or took the floor down to fewer votes needed. True when it
- * ended anything.
- */
-export async function dropVotedDown(now: Date = new Date()): Promise<boolean> {
-  const [{ items, votes }, floor] = await Promise.all([loadQueue(now), getFloor()]);
-  const off = votedDown(items, votes, floor.skipVotesNeeded);
-  if (off.length === 0) return false;
-  await db
-    .update(djQueueItems)
-    .set({ status: transition("queued", "voted_down")!, endedAt: now })
-    .where(and(inArray(djQueueItems.id, off), eq(djQueueItems.status, "queued")));
-  return true;
+/** Whether djay holds the next request, so the song on air can be skipped (`canSkip`). */
+export async function skipIsOpen(): Promise<boolean> {
+  const cued = await db
+    .select({ status: djQueueItems.status })
+    .from(djQueueItems)
+    .where(eq(djQueueItems.status, "cued"))
+    .limit(1);
+  return canSkip(cued);
 }
 
 /**
  * Skip it: now if it is on air, when it comes on if djay already has it,
- * or simply take it off the list if it is still the app's.
+ * or simply take it off the list if it is still the app's. A song on air
+ * is refused as `nothing_next` until djay holds the request that follows
+ * it (`canSkip`).
  */
-export async function removeOrSkip(itemId: number): Promise<void> {
+export async function removeOrSkip(itemId: number): Promise<"done" | "nothing_next"> {
   const [row] = await db
     .select({ status: djQueueItems.status })
     .from(djQueueItems)
     .where(eq(djQueueItems.id, itemId))
     .limit(1);
-  if (!row) return;
+  if (!row) return "done";
   if (row.status === "queued") {
     await applyEvent(itemId, "removed");
-    return;
+    return "done";
   }
+  if (row.status === "playing" && !(await skipIsOpen())) return "nothing_next";
   if (row.status === "cued" || row.status === "playing") {
     await db
       .update(djQueueItems)
       .set({ skipRequested: true })
       .where(eq(djQueueItems.id, itemId));
   }
+  return "done";
 }
 
 export async function addCoupleSong(song: {
@@ -377,7 +383,7 @@ export type BridgeInstructions = {
    * behind (`cueAfter`), or null when djay holds none.
    */
   cue: (BridgeSong & { after: BridgeSong | null }) | null;
-  /** Press Skip: this is on air and has been voted (or asked) off. */
+  /** Press Skip: this is on air, has been voted (or asked) off, and djay holds the next request. */
   skip: BridgeSong | null;
   /** What the app believes is on air, so the bridge can tell when it changed. */
   onAir: BridgeSong | null;
@@ -395,14 +401,12 @@ const asSong = (row: QueueItem): BridgeSong => ({
  * Work out what the bridge should do, and record that it asked - the
  * planner shows when the laptop was last heard from. A cue that has
  * evidently not landed is dropped first (`staleCues`), so the next
- * request is not held up behind it, and so is anything the floor has
- * voted off (`dropVotedDown`).
+ * request is not held up behind it.
  */
 export async function bridgeInstructions(): Promise<BridgeInstructions> {
   const now = new Date();
   await updateFloor({ bridgeSeenAt: now });
 
-  const dropped = await dropVotedDown(now);
   let { items, votes } = await loadQueue(now);
   const stale = staleCues(items);
   if (stale.length > 0) {
@@ -416,23 +420,26 @@ export async function bridgeInstructions(): Promise<BridgeInstructions> {
         })
         .where(and(eq(djQueueItems.id, id), eq(djQueueItems.status, "cued")));
     }
+    ({ items, votes } = await loadQueue(now));
   }
-  if (stale.length > 0 || dropped) ({ items, votes } = await loadQueue(now));
 
   const floor = await getFloor();
-  if (needsFallback(items, votes, floor.skipVotesNeeded) && (await addFallback(now))) {
+  if (needsFallback(items, votes) && (await addFallback(now))) {
     ({ items, votes } = await loadQueue(now));
   }
   const skipVotes = tally(votes, "skip");
   const playing = items.find((item) => item.status === "playing") ?? null;
-  const next = nextToCue(items, votes, floor.skipVotesNeeded);
+  const next = nextToCue(items, votes);
   const after = next ? cueAfter(items) : null;
 
   return {
     effects: await collectEffects(now),
     cue: next ? { ...asSong(next), after: after ? asSong(after) : null } : null,
+    // Held until djay holds the next request, even when the skip was asked
+    // for before then - "Skip when on" on a request that came on with
+    // nothing behind it.
     skip:
-      playing && shouldSkip(playing, skipVotes.get(playing.id) ?? 0, floor.skipVotesNeeded)
+      playing && canSkip(items) && shouldSkip(playing, skipVotes.get(playing.id) ?? 0, floor.skipVotesNeeded)
         ? asSong(playing)
         : null,
     onAir: playing ? asSong(playing) : null,

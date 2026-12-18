@@ -13,12 +13,13 @@ import {
 import { fillCoversLater } from "@/lib/dj-cover";
 import {
   askerColumns,
+  canSkip,
   checkRequest,
   doorOf,
   floorIsOpen,
   isAsker,
+  leaving,
   transition,
-  votedDown,
   type Asker,
   type RequestRefusal,
   type VoteKind,
@@ -252,20 +253,28 @@ export async function requestDanceSong(
   return { ok: true };
 }
 
-/** What became of a vote: counted, counted and enough to take the song off, or too late. */
-export type VoteOutcome = "counted" | "voted_off" | "stale";
+/**
+ * What became of a vote: counted; counted, and the song is now on its way
+ * off the list at the next song (`leaving`); too late; or a skip before
+ * djay holds the next request (`canSkip`).
+ */
+export type VoteOutcome = "counted" | "leaving" | "stale" | "not_yet";
 
 /**
  * Cast or take back a vote. `up` and `down` only count on a song still
  * waiting in the app, a skip only on the song on air: anything else is a
- * stale page, and is quietly ignored rather than reported.
+ * stale page, and is quietly ignored rather than reported. A skip is not
+ * taken until djay holds the next request (`not_yet`).
  *
  * Up and down are one choice with three answers, so casting one takes
  * back the other; the `_direction` indexes on `dj_votes` refuse a row
  * that would leave both. The song's row is locked for the length of the
  * vote, so two guests voting at once are counted one after the other and
- * the vote that tips a song off the list (`votedDown`) always sees the
- * one before it.
+ * each is told truly whether its vote left the song at 0.
+ *
+ * Nothing comes off the list here. A song voted to 0 is taken off when
+ * the next song starts (`leavingAt`, in the planner's `recordOnAir`), so
+ * whoever wants it has until then to vote it back up.
  */
 export async function voteOnDanceSong(
   credential: DanceCredential,
@@ -294,6 +303,16 @@ export async function voteOnDanceSong(
       .for("update");
     const votable = kind === "skip" ? "playing" : "queued";
     if (item?.status !== votable) return "stale";
+    // Skipping is shut until djay holds the next request. Taking a skip
+    // vote back is always allowed.
+    if (kind === "skip" && on) {
+      const cued = await tx
+        .select({ status: djQueueItems.status })
+        .from(djQueueItems)
+        .where(eq(djQueueItems.status, "cued"))
+        .limit(1);
+      if (!canSkip(cued)) return "not_yet";
+    }
 
     if (!on) {
       await tx.delete(djVotes).where(mineOf([kind]));
@@ -306,25 +325,17 @@ export async function voteOnDanceSong(
     }
     if (kind === "skip") return "counted";
 
-    // Taking back an up vote can tip a song off as surely as a down vote.
-    const [votes, [floor]] = await Promise.all([
-      tx
-        .select({
-          itemId: djVotes.itemId,
-          householdId: djVotes.householdId,
-          phoneKey: djVotes.phoneKey,
-          kind: djVotes.kind,
-        })
-        .from(djVotes)
-        .where(eq(djVotes.itemId, itemId)),
-      tx.select({ needed: djFloor.skipVotesNeeded }).from(djFloor).limit(1),
-    ]);
-    if (!floor || votedDown([item], votes, floor.needed).length === 0) return "counted";
-    await tx
-      .update(djQueueItems)
-      .set({ status: transition(item.status, "voted_down")!, endedAt: new Date() })
-      .where(eq(djQueueItems.id, itemId));
-    return "voted_off";
+    // Taking back an up vote can leave a song at 0 as surely as a down vote.
+    const votes = await tx
+      .select({
+        itemId: djVotes.itemId,
+        householdId: djVotes.householdId,
+        phoneKey: djVotes.phoneKey,
+        kind: djVotes.kind,
+      })
+      .from(djVotes)
+      .where(eq(djVotes.itemId, itemId));
+    return leaving([item], votes).length > 0 ? "leaving" : "counted";
   });
 }
 

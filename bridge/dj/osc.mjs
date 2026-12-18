@@ -436,11 +436,36 @@ export function createDecks() {
      * started is not taken as empty.
      */
     nothingNext(now) {
-      if (!this.live(now)) return false;
+      const other = this.idleEmpty(now);
+      return other !== null && now - other.loadedAt >= NOTHING_NEXT_MS;
+    },
+
+    /**
+     * The deck that is not on air, when one deck is playing and djay has
+     * said outright that the other is empty; otherwise null. Nothing is
+     * loaded to follow the song on air: Automix is either filling the deck
+     * a mix freed or, its Queue dry, has switched itself off. Moving on
+     * now would hand djay nothing to move on to, and djay then picks a
+     * song of its own. A deck djay has not mentioned since the bridge
+     * started is not taken as empty.
+     */
+    idleEmpty(now) {
+      if (!this.live(now)) return null;
       const going = LOADABLE.filter((n) => playing(deck(n), now));
-      if (going.length !== 1) return false;
+      if (going.length !== 1) return null;
       const other = deck(LOADABLE.find((n) => n !== going[0]));
-      return other.loaded === false && now - other.loadedAt >= NOTHING_NEXT_MS;
+      return other.loaded === false ? other : null;
+    },
+
+    /**
+     * Why the song on air should not be skipped yet, or null when it can
+     * be: djay has nothing loaded to follow it (`idleEmpty`). The next
+     * request reaching djay - or Automix being started again with it -
+     * fills the deck, and the skip goes then.
+     */
+    skipWait(now) {
+      const other = this.idleEmpty(now);
+      return other === null ? null : `deck ${other.number} is empty, so there is nothing to skip to yet`;
     },
 
     /**
@@ -505,11 +530,8 @@ export function createDecks() {
      * not sending - is no reason: adding touches no deck.
      */
     queueWait(now) {
-      if (!this.live(now)) return null;
-      const going = LOADABLE.filter((n) => playing(deck(n), now));
-      if (going.length !== 1) return null;
-      const other = deck(LOADABLE.find((n) => n !== going[0]));
-      return other.loaded === false ? `deck ${other.number} is empty, and Automix may have stopped` : null;
+      const other = this.idleEmpty(now);
+      return other === null ? null : `deck ${other.number} is empty, and Automix may have stopped`;
     },
 
     /** The deck on air, whether or not it has said what it is playing; null if none yet. */
@@ -602,6 +624,7 @@ export async function djayOsc({ port = 10000, log, onReading }) {
     live: () => decks.live(Date.now()),
     mixing: () => decks.mixing(Date.now()),
     queueWait: () => decks.queueWait(Date.now()),
+    skipWait: () => decks.skipWait(Date.now()),
     onAirDeck: () => decks.onAirDeck(Date.now()),
     mixSettling: () => decks.mixSettling(Date.now()),
     nothingNext: () => decks.nothingNext(Date.now()),

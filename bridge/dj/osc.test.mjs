@@ -136,6 +136,7 @@ test("an Automix mix: on air at the crossfader's halfway, and adding to the Queu
   r.load(2, "Creative", "Twi Shorts", 200);
   r.advance(4000);
   assert.equal(r.decks.queueWait(r.now), null);
+  assert.equal(r.decks.skipWait(r.now), null, "a song is loaded to skip to");
 
   // The mix: deck 2 comes in and the crossfader travels across.
   r.play(2);
@@ -255,6 +256,7 @@ test("nothing next: the freed deck stays empty because djay's Queue ran dry", ()
   r.advance(1000);
   assert.equal(r.decks.nothingNext(r.now), false, "Automix may still be loading it");
   assert.match(r.decks.queueWait(r.now), /deck 1 is empty/, "an added song might not be played");
+  assert.match(r.decks.skipWait(r.now), /nothing to skip to/, "skipping now hands djay nothing to move on to");
   r.advance(4500);
   assert.equal(r.decks.nothingNext(r.now), true);
 
@@ -263,6 +265,7 @@ test("nothing next: the freed deck stays empty because djay's Queue ran dry", ()
   r.advance(100);
   assert.equal(r.decks.nothingNext(r.now), false);
   assert.equal(r.decks.queueWait(r.now), null);
+  assert.equal(r.decks.skipWait(r.now), null, "the skip can go now");
 });
 
 test("nothing next is never guessed from a deck djay has not mentioned", () => {
@@ -270,6 +273,7 @@ test("nothing next is never guessed from a deck djay has not mentioned", () => {
   r.play(1);
   r.advance(10_000);
   assert.equal(r.decks.nothingNext(r.now), false);
+  assert.equal(r.decks.skipWait(r.now), null, "an unmentioned deck does not hold a skip");
 });
 
 test("the screen's frame: each deck's place in the song and the bar, and its level", () => {

@@ -79,7 +79,8 @@
     border-color 200ms var(--ease-out),
     color 200ms var(--ease-out);
 }
-.dance-press:active {
+/* A shut button gives no press back: it is not taking one. */
+.dance-press:active:not(:disabled) {
   transform: scale(0.94);
 }
 

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { describeRefusal } from "@/lib/dj-queue";
+import { SKIP_SHUT, describeRefusal } from "@/lib/dj-queue";
 import type { SongRequestOutcome, VoteOutcome, WithdrawOutcome } from "@/lib/public/mutations";
 import { MAX_SONG_TEXT, type SongRequest } from "@/lib/songs";
 
@@ -35,17 +35,20 @@ export function floorRequestResult(outcome: SongRequestOutcome): FloorActionResu
 
 /**
  * A vote on a song that has just moved on is not worth an error: the page
- * refreshes and the guest sees where it went. A vote that takes a song off
- * the list is worth a word, or the row would simply vanish under a thumb.
+ * refreshes and the guest sees where it went. A vote that leaves a song at
+ * 0 is worth a word: the row is marked to go at the next song, and the
+ * guest should know that is what their thumb did.
  */
 export function floorVoteResult(outcome: VoteOutcome): FloorActionResult {
   switch (outcome) {
     case "counted":
       return { ok: true };
-    case "voted_off":
-      return { ok: true, message: "Enough of you voted that one down - it is off the list." };
+    case "leaving":
+      return { ok: true, message: "That one is down to 0 - it comes off when the next song starts, unless it is voted back up." };
     case "stale":
       return { ok: false, message: "That song has moved on - the list is up to date now." };
+    case "not_yet":
+      return { ok: false, message: SKIP_SHUT };
   }
 }
 
