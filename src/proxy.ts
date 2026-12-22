@@ -101,7 +101,7 @@ export function isPublicPath(pathname: string): boolean {
  * Paths a machine reaches with a credential of its own, checked by the
  * route itself, rather than a person with a session.
  *
- * Just the photo booth's drop. It is not public - a stranger gets a 401
+ * The photo booth's drop, first. It is not public - a stranger gets a 401
  * from the route - but it cannot sit behind the sign-in either: the
  * booth is a worker process at the venue with no browser, no cookie and
  * no passkey. It carries `BOOTH_SYNC_TOKEN` as a bearer and
@@ -109,12 +109,19 @@ export function isPublicPath(pathname: string): boolean {
  * router stamp it is deliberate too: if basicauth is kept in front of
  * the planner, the booth still needs a way in, and its own token is it.
  *
- * The DJ bridge is the second, for the same reasons: a script on the
+ * `/api/booth/guests` is the same booth with the same token, asking
+ * whose invitation a guest just held up to its camera.
+ *
+ * The DJ bridge is the last, for the same reasons: a script on the
  * laptop driving djay Pro, polling every few seconds with
  * `DJ_BRIDGE_TOKEN`, checked by `src/app/api/dj/bridge/route.ts`.
  */
 export function carriesOwnCredential(pathname: string): boolean {
-  return pathname === "/api/booth/photos" || pathname === "/api/dj/bridge";
+  return (
+    pathname === "/api/booth/photos" ||
+    pathname === "/api/booth/guests" ||
+    pathname === "/api/dj/bridge"
+  );
 }
 
 /**

@@ -79,12 +79,12 @@ it from inside Docker, where there is no cookie to present, so it is the
 one private-by-default path exempt from the sign-in - a probe answering
 "not signed in" would say nothing about whether Postgres is reachable.
 
-Two more paths are neither public nor behind the session, because the
-callers are machines with no browser: `/api/booth/photos` (the photo
-booth, `BOOTH_SYNC_TOKEN`, M7) and `/api/dj/bridge` (the DJ laptop,
+Three more paths are neither public nor behind the session, because the
+callers are machines with no browser: `/api/booth/photos` and
+`/api/booth/guests` (the photo booth, `BOOTH_SYNC_TOKEN`, M7) and `/api/dj/bridge` (the DJ laptop,
 `DJ_BRIDGE_TOKEN`, M11). Each route checks its own bearer token
 (`src/lib/bearer.ts`); `carriesOwnCredential` in `proxy.ts` names
-exactly those two, and `proxy.test.ts` pins it.
+exactly those three, and `proxy.test.ts` pins it.
 
 Note `src/db/index.ts` deliberately does **not** guard on
 `DATABASE_URL`: that module is evaluated during `next build`, which has
@@ -405,12 +405,25 @@ shaped by that.
   is five characters and can never be a token), which shows the print
   with a save button, polls itself while the upload is still on its way
   (`refresh.tsx`), and 404s when the site is unpublished or the photo
-  hidden. `/api/booth/photos` is the one path that is neither public
-  nor behind the session: `carriesOwnCredential` in `proxy.ts` lets it
-  through to its own token check, and lets the public router's stamp
-  through too, because a booth cannot type a basicauth password.
+  hidden. `/api/booth/photos` is neither public nor behind the session:
+  `carriesOwnCredential` in `proxy.ts` lets it through to its own token
+  check, and lets the public router's stamp through too, because a booth
+  cannot type a basicauth password.
   Unlike a guest the booth uploads *through* the app, not on a ticket:
   there is one of it, and checking before storing is worth the hop.
+- **A booth photograph can carry a household's name.** A guest holds
+  their invitation's QR code up to the kiosk's camera; the booth asks
+  `POST /api/booth/guests` whose link it is (a name or a 404, checked
+  with the same token through `src/lib/booth-door.ts`), then sends the
+  link as `guest` with the photographs, and the drop files them under
+  that household (`household_id`, and its name as `uploader_name`). The
+  token is resolved here both times, never a name taken on the booth's
+  word; a link that names nobody costs the photograph its name, not its
+  place; and a resend without one keeps the name it had. The invitation
+  link and not the dance floor's venue code, because that code is the
+  same picture for everybody. `/i/[token]/code` shows the link as a big
+  QR for a guest who has only their phone, linked from the album and,
+  once it opens, the invitation, while the booth is set up.
 - `/wall` sits outside `admin/` so a projector gets the picture and no
   sidebar. It is still private: the laptop driving the marquee screen
   signs in once and the session outlasts the night.

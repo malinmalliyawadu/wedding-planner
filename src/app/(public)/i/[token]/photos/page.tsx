@@ -1,3 +1,5 @@
+import { QrCode } from "lucide-react";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
   getGallery,
@@ -5,6 +7,7 @@ import {
   getSiteContent,
 } from "@/lib/public/queries";
 import { PhotoGallery } from "@/components/gallery/photo-gallery";
+import { isBoothConfigured } from "@/lib/booth";
 import { toGalleryItem } from "@/lib/gallery";
 import { isStorageConfigured } from "@/lib/storage";
 import { Motif } from "../../../motifs";
@@ -69,6 +72,17 @@ export default async function PhotosPage({
               </p>
             )}
           </Rise>
+          {isBoothConfigured() && (
+            <Rise className="mt-6 text-center">
+              <Link
+                href={`/i/${token}/code`}
+                className="inline-flex min-h-11 items-center gap-2 text-sm text-ink-soft underline decoration-hairline-strong underline-offset-4 transition-colors hover:text-ink"
+              >
+                <QrCode className="size-4" aria-hidden />
+                Show my code for the photo booth
+              </Link>
+            </Rise>
+          )}
         </Section>
 
         <section id="album" className="mx-auto w-full max-w-6xl scroll-mt-20 px-4 sm:px-6">

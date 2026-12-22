@@ -1,8 +1,9 @@
-import { CalendarPlus, Camera, MapPin, Music } from "lucide-react";
+import { CalendarPlus, Camera, MapPin, Music, QrCode } from "lucide-react";
 import { cookies } from "next/headers";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { daysUntilNZ, formatDateFull, formatDateLong } from "@/lib/dates";
+import { isBoothConfigured } from "@/lib/booth";
 import { isStorageConfigured } from "@/lib/storage";
 import {
   getFaq,
@@ -673,6 +674,18 @@ export default async function InvitationPage({
                   <Camera className="size-4" aria-hidden />
                   {gallery.length > 0 ? "Open the album" : "Add the first photograph"}
                 </Link>
+              )}
+              {/* On the night, a guest at the booth is looking for this in a hurry. */}
+              {albumOpen && isBoothConfigured() && (
+                <p className="mt-4">
+                  <Link
+                    href={`/i/${token}/code`}
+                    className="inline-flex min-h-11 items-center gap-2 text-sm text-ink-soft underline decoration-hairline-strong underline-offset-4 transition-colors hover:text-ink"
+                  >
+                    <QrCode className="size-4" aria-hidden />
+                    Show my code for the photo booth
+                  </Link>
+                </p>
               )}
             </Rise>
           </Section>

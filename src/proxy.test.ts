@@ -168,10 +168,12 @@ describe("needsSession", () => {
   it("lets the photo booth's drop through to its own token check", () => {
     // The booth is a process at the venue with no browser: it cannot hold
     // a cookie or use a passkey, so the route checks BOOTH_SYNC_TOKEN
-    // itself. Exactly that one path, and nothing hanging off it.
+    // itself. Exactly its two paths, and nothing hanging off them.
     expect(needsSession("/api/booth/photos")).toBe(false);
     expect(needsSession("/api/booth")).toBe(true);
+    expect(needsSession("/api/booth/guests")).toBe(false);
     expect(needsSession("/api/booth/photos/1")).toBe(true);
+    expect(needsSession("/api/booth/guests/1")).toBe(true);
     expect(needsSession("/api/booth/anything")).toBe(true);
   });
 
@@ -194,8 +196,10 @@ describe("needsSession", () => {
 });
 
 describe("carriesOwnCredential", () => {
-  it("covers the photo booth's drop, the DJ bridge and nothing else", () => {
+  it("covers the photo booth's two doors, the DJ bridge and nothing else", () => {
     expect(carriesOwnCredential("/api/booth/photos")).toBe(true);
+    expect(carriesOwnCredential("/api/booth/guests")).toBe(true);
+    expect(carriesOwnCredential("/api/booth/guests/")).toBe(false);
     expect(carriesOwnCredential("/api/dj/bridge")).toBe(true);
     expect(carriesOwnCredential("/api/dj/bridge/")).toBe(false);
     expect(carriesOwnCredential("/api/dj")).toBe(false);
@@ -276,6 +280,7 @@ describe("every route the app serves", () => {
     ["/", "the guests' landing page"],
     ["/i/:token", "the invitation - the link is the credential"],
     ["/i/:token/photos", "the shared album"],
+    ["/i/:token/code", "the household's own QR code, for the photo booth - the link is the credential"],
     ["/i/:token/songs", "the song picker's search - checks the token itself"],
     ["/i/:token/wedding.ics", "the calendar file for guests"],
     ["/i/photo/:id", "one guest photograph, hidden ones refused"],
@@ -284,6 +289,7 @@ describe("every route the app serves", () => {
     ["/login", "reachable by definition before signing in"],
     ["/api/health", "probed from inside Docker, reports the database"],
     ["/api/booth/photos", "the photo booth's drop - checks BOOTH_SYNC_TOKEN itself"],
+    ["/api/booth/guests", "the photo booth asking whose code it read - checks BOOTH_SYNC_TOKEN itself"],
     ["/i/:token/dance-floor", "the song queue - the link is the credential"],
     ["/i/:token/dance-floor/state", "the queue's live state - checks the token itself"],
     ["/i/dance/:code", "the dance floor from the venue's QR code - the code is the credential"],

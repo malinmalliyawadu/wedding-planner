@@ -248,22 +248,27 @@ export const getInvitation = cache(
 );
 
 /**
- * A household id for a token, or null: malformed, unknown, or the site
- * is not published. The light version of `getInvitation`, for the
+ * The household behind a token, or null: malformed, unknown, or the
+ * site is not published. The light version of `getInvitation`, for the
  * routes that only need to know the caller holds a live link.
  */
-export const getHouseholdIdForToken = cache(
-  async (token: string): Promise<number | null> => {
+export const getHouseholdForToken = cache(
+  async (token: string): Promise<{ id: number; name: string } | null> => {
     if (!isInviteTokenShape(token)) return null;
     if (!(await getSiteContent())) return null;
     const [household] = await db
-      .select({ id: households.id })
+      .select({ id: households.id, name: households.name })
       .from(households)
       .where(eq(households.inviteToken, token))
       .limit(1);
-    return household?.id ?? null;
+    return household ?? null;
   },
 );
+
+/** `getHouseholdForToken`, for a caller with no use for the name. */
+export async function getHouseholdIdForToken(token: string): Promise<number | null> {
+  return (await getHouseholdForToken(token))?.id ?? null;
+}
 
 /**
  * The songs every *other* household has asked for, as matching keys
