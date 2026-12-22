@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   TOKEN_LENGTH,
+  inviteTokenFromLink,
   inviteUrl,
   isInviteTokenShape,
   newInviteToken,
@@ -73,5 +74,33 @@ describe("inviteUrl", () => {
     expect(inviteUrl("https://wedding.example.nz/", "abcdefghjkmnpqrstuvw")).toBe(
       "https://wedding.example.nz/i/abcdefghjkmnpqrstuvw",
     );
+  });
+});
+
+describe("inviteTokenFromLink", () => {
+  const token = "abcdefghjkmnpqrstuvw";
+
+  it("reads the token back out of the link a household is sent", () => {
+    expect(inviteTokenFromLink(inviteUrl("https://wedding.example.nz", token))).toBe(token);
+  });
+
+  it("takes any page of the invitation, however it was scanned", () => {
+    for (const rest of ["/", "/photos", "/dance-floor", "?from=card", "#rsvp"]) {
+      expect(inviteTokenFromLink(` https://wedding.example.nz/i/${token}${rest}\n`)).toBe(token);
+    }
+  });
+
+  it("finds nobody in the site's other codes", () => {
+    // The venue's dance floor code is the same picture for every guest,
+    // and a booth session's link names a photograph, not a person.
+    expect(inviteTokenFromLink(`https://wedding.example.nz/i/dance/${token}`)).toBeNull();
+    expect(inviteTokenFromLink(`https://wedding.example.nz/i/booth/${token}`)).toBeNull();
+    expect(inviteTokenFromLink("https://wedding.example.nz/")).toBeNull();
+  });
+
+  it("finds nobody in anything that is not a link", () => {
+    for (const text of ["", token, "WIFI:S:marquee;P:secret;;", `/i/${token}`]) {
+      expect(inviteTokenFromLink(text)).toBeNull();
+    }
   });
 });

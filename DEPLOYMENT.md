@@ -80,7 +80,7 @@ All **runtime** (not build-time) variables:
 | `S3_ENDPOINT` | photos only | `https://<account id>.r2.cloudflarestorage.com`. Omit only on real AWS |
 | `S3_REGION` | no | defaults to `us-east-1`, which R2 reads as `auto` |
 | `S3_FORCE_PATH_STYLE` | no | defaults to on, which R2 accepts; set `false` only if a provider needs virtual-host style |
-| `BOOTH_SYNC_TOKEN` | photo booth only | what the booth presents to `/api/booth/photos`. `openssl rand -base64 24`; see step 7a |
+| `BOOTH_SYNC_TOKEN` | photo booth only | what the booth presents to `/api/booth/photos` and `/api/booth/guests`. `openssl rand -base64 24`; see step 7a |
 | `DJ_BRIDGE_TOKEN` | dance floor only | what the DJ laptop's bridge presents to `/api/dj/bridge`. `openssl rand -base64 24`; see step 7b |
 
 `NODE_ENV`, `PORT` and `HOSTNAME` are baked into the image.
@@ -197,6 +197,7 @@ What guests may reach, and nothing else:
 | `/` | anyone | the landing page: names, date, town, "use your link" |
 | `/i/<token>` | guests | the invitation, the schedule, the RSVP form |
 | `/i/<token>/photos` | guests | the shared album |
+| `/i/<token>/code` | guests | their own QR code, to hold up to the photo booth |
 | `/i/<token>/wedding.ics` | guests | the calendar file |
 | `/i/photo/<id>` | guests | one photograph (`photo` can never be a token - tokens are 20 characters) |
 | `/i/booth/<id>` | guests | the photo booth's QR page: one booth photograph and a save button (`booth` cannot be a token either) |
@@ -504,11 +505,15 @@ opens `/i/booth/<id>` on this site.
 2. On the booth, set `GALLERY_SYNC_URL` to
    `https://wedding.yourdomain.nz/api/booth/photos`,
    `GALLERY_SYNC_TOKEN` to the same token, and `GALLERY_SESSION_URL` to
-   `https://wedding.yourdomain.nz/i/booth/{id}`.
+   `https://wedding.yourdomain.nz/i/booth/{id}`. To let guests put their
+   name on their photographs, also set `GALLERY_GUEST_URL` to
+   `https://wedding.yourdomain.nz/api/booth/guests`. The booth only reads
+   codes whose links are on that same host, so use the domain the
+   invitations were sent with.
 3. **If basicauth is still in front of the planner (step 6)**, the
-   booth cannot type a password: add `/api/booth/photos` to the public
-   router's rule. The app lets that one path past the stamp because the
-   route checks the booth's own token; nothing else about the lock
+   booth cannot type a password: add `/api/booth/photos` and
+   `/api/booth/guests` to the public router's rule. The app lets those
+   two paths past the stamp because the routes check the booth's own token; nothing else about the lock
    changes.
 4. Check it: the booth's admin page has a "Sync" card that asks this
    site once a minute and says whether the token was accepted. From a
@@ -519,7 +524,9 @@ opens `/i/booth/<id>` on this site.
    ```
 
 Booth photographs are ordinary album photographs with
-`booth_session_id` set and "The photo booth" where a name would be.
+`booth_session_id` set and "The photo booth" where a name would be, or
+the household's name when a guest held their invitation's QR code up to
+the booth (printed, or from `/i/<token>/code` on their phone).
 Hide one in `/admin/photos` like any other and its QR page 404s too.
 
 ### 7b. The dance floor and the DJ bridge

@@ -44,3 +44,20 @@ export function isInviteTokenShape(value: string): boolean {
 export function inviteUrl(origin: string, token: string): string {
   return `${origin.replace(/\/+$/, "")}/i/${token}`;
 }
+
+/**
+ * The token in an invitation link somebody scanned, or null. Any page of
+ * the invitation will do (`/i/<token>/photos` is as much their link as
+ * `/i/<token>`), and the origin is not looked at: the token is the
+ * credential, and one from another site matches no household here.
+ */
+export function inviteTokenFromLink(link: string): string | null {
+  let pathname: string;
+  try {
+    ({ pathname } = new URL(link.trim()));
+  } catch {
+    return null;
+  }
+  const [root, section, token] = pathname.split("/");
+  return root === "" && section === "i" && token !== undefined && isInviteTokenShape(token) ? token : null;
+}

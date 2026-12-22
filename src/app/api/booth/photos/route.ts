@@ -4,12 +4,13 @@ import { photos } from "@/db/schema";
 import {
   BOOTH_UPLOADER_NAME,
   boothPhotoPath,
-  isBoothConfigured,
   isBoothSessionId,
   looksLikeJpeg,
   parseTakenAt,
-  verifyBoothToken,
 } from "@/lib/booth";
+import { boothJson as json, refuseBooth as refuse } from "@/lib/booth-door";
+import { inviteTokenFromLink } from "@/lib/invite-token";
+import { getHouseholdForToken } from "@/lib/public/queries";
 import {
   MAX_UPLOAD_BYTES,
   UPLOAD_CONTENT_TYPE,
@@ -34,6 +35,11 @@ import {
  * worth more than the hop it saves. The bucket's own policy still only
  * ever holds JPEGs under the issued-key shape.
  *
+ * `guest`, when there is one, is the link in the QR code a guest held up
+ * at the kiosk: their invitation. The photograph is filed under that
+ * household, by name, exactly as if they had uploaded it. A link that
+ * resolves to nobody costs the photograph its name and nothing else.
+ *
  * `session` is unique on the table, so a retry after a half-finished
  * attempt, or the attendant pressing "send again", replaces the objects
  * behind the same photograph rather than adding a second one - and
@@ -51,24 +57,6 @@ const fields = z.object({
   width: z.coerce.number().int().positive().max(20000),
   height: z.coerce.number().int().positive().max(20000),
 });
-
-function json(status: number, body: unknown, headers: Record<string, string> = {}) {
-  return Response.json(body, {
-    status,
-    headers: { "Cache-Control": "no-store", ...headers },
-  });
-}
-
-/** The 401 or 503 that stops a request before it is read, or null to go on. */
-function refuse(request: Request): Response | null {
-  if (!isBoothConfigured()) {
-    return json(503, { error: "The photo booth is not set up on this site: BOOTH_SYNC_TOKEN is unset" });
-  }
-  if (!verifyBoothToken(request.headers.get("authorization"))) {
-    return json(401, { error: "That is not the booth's token" }, { "WWW-Authenticate": 'Bearer realm="photo booth"' });
-  }
-  return null;
-}
 
 /** The booth's reachability check: is the site up, and is the token right. */
 export async function GET(request: Request) {
@@ -108,6 +96,7 @@ export async function POST(request: Request) {
 
   const { session, width, height } = parsed.data;
   const takenAt = parseTakenAt(form.get("takenAt")?.toString() ?? null);
+  const household = await taggedHousehold(form.get("guest"));
   const replacement = {
     storageKey,
     thumbStorageKey,
@@ -115,22 +104,29 @@ export async function POST(request: Request) {
     byteSize: photo.byteLength,
     width,
     height,
+    // Left out when nobody is named, so a resend never takes a name off.
+    ...(household ? { householdId: household.id, uploaderName: household.name } : {}),
   };
   const [row] = await db
     .insert(photos)
     .values({
+      uploaderName: BOOTH_UPLOADER_NAME,
       ...replacement,
       boothSessionId: session,
-      uploaderName: BOOTH_UPLOADER_NAME,
       ...(takenAt ? { createdAt: takenAt } : {}),
     })
-    // Only the objects and their dimensions change on a resend. The
+    // Only the objects, their dimensions and a name change on a resend. The
     // place in the album (createdAt) and whether the couple hid it stay.
     .onConflictDoUpdate({ target: photos.boothSessionId, set: replacement })
     .returning({ id: photos.id });
   if (!row) return json(500, { error: "The photograph was stored but not indexed" });
 
-  return json(200, { id: row.id, url: boothPhotoPath(session) });
+  return json(200, { id: row.id, url: boothPhotoPath(session), guest: household?.name ?? null });
+}
+
+async function taggedHousehold(link: FormDataEntryValue | null) {
+  const token = typeof link === "string" ? inviteTokenFromLink(link) : null;
+  return token === null ? null : getHouseholdForToken(token);
 }
 
 async function readJpeg(form: FormData, name: string): Promise<Uint8Array | { error: string }> {
