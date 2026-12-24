@@ -859,6 +859,50 @@ export const adminChallenges = pgTable("admin_challenges", {
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
 });
 
+/**
+ * Claude, connected to the planner over MCP (M12, `src/lib/mcp/`).
+ *
+ * Three tables, and only ever hashes of the secrets, for the reason
+ * `admin_sessions` gives: backups leave the machine.
+ *
+ * An authorization code is the ticket the consent page hands Claude to
+ * swap for tokens. It lives a minute and is deleted by being used.
+ */
+export const mcpCodes = pgTable("mcp_codes", {
+  codeHash: text("code_hash").primaryKey(),
+  clientId: text("client_id").notNull(),
+  redirectUri: text("redirect_uri").notNull(),
+  /** PKCE, S256: only whoever started the flow can finish it. */
+  codeChallenge: text("code_challenge").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+});
+
+/** One approval on the consent page. Deleting it disconnects Claude. */
+export const mcpConnections = pgTable("mcp_connections", {
+  id: serial("id").primaryKey(),
+  clientId: text("client_id").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+});
+
+export const mcpTokenKindEnum = pgEnum("mcp_token_kind", ["access", "refresh"]);
+
+export const mcpTokens = pgTable("mcp_tokens", {
+  tokenHash: text("token_hash").primaryKey(),
+  connectionId: integer("connection_id")
+    .notNull()
+    .references(() => mcpConnections.id, { onDelete: "cascade" }),
+  kind: mcpTokenKindEnum("kind").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  /**
+   * When a refresh token was first swapped for a new pair. Kept rather
+   * than deleted so that a later replay is recognised as one.
+   */
+  usedAt: timestamp("used_at", { withTimezone: true }),
+});
+
 export const householdsRelations = relations(households, ({ many }) => ({
   guests: many(guests),
   photos: many(photos),

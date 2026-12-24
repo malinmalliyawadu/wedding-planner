@@ -1,13 +1,21 @@
-import { Fingerprint, KeyRound, Laptop } from "lucide-react";
+import { Fingerprint, KeyRound, Laptop, Plug } from "lucide-react";
 import { DeleteButton } from "@/components/delete-button";
 import { Button, Chip, EmptyState, PageHeader } from "@/components/ui";
 import { isPasswordConfigured } from "@/lib/auth/password";
 import { currentSession, listSessions, requireAdmin } from "@/lib/auth/session";
 import { listPasskeys } from "@/lib/auth/webauthn";
 import { formatMomentNZ } from "@/lib/dates";
+import { listConnections } from "@/lib/mcp/oauth";
+import { MCP_PATH } from "@/lib/mcp/oauth-rules";
+import { requestOrigin } from "@/lib/request-origin";
 import { AddPasskey } from "./add-passkey";
 import { RenamePasskey } from "./rename-passkey";
-import { forgetPasskey, revokeSession, signOutEverywhere } from "./actions";
+import {
+  disconnectClaude,
+  forgetPasskey,
+  revokeSession,
+  signOutEverywhere,
+} from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -23,10 +31,12 @@ export const dynamic = "force-dynamic";
 export default async function AccessPage() {
   await requireAdmin();
 
-  const [passkeys, sessions, thisSession] = await Promise.all([
+  const [passkeys, sessions, thisSession, connections, origin] = await Promise.all([
     listPasskeys(),
     listSessions(),
     currentSession(),
+    listConnections(),
+    requestOrigin(),
   ]);
 
   return (
@@ -111,7 +121,7 @@ export default async function AccessPage() {
         <section>
           <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
             <h2 className="eyebrow text-brass">Signed in</h2>
-            {sessions.length > 1 && (
+            {(sessions.length > 1 || connections.length > 0) && (
               <form action={signOutEverywhere}>
                 <Button type="submit" variant="subtle" size="sm">
                   Sign out everywhere
@@ -166,6 +176,58 @@ export default async function AccessPage() {
               );
             })}
           </ul>
+          {connections.length > 0 && (
+            <p className="mt-2.5 text-xs text-ink-faint">
+              Signing out everywhere disconnects Claude too.
+            </p>
+          )}
+        </section>
+
+        <section>
+          <h2 className="eyebrow mb-3 text-brass">Claude</h2>
+          {connections.length > 0 && (
+            <ul className="mb-3 divide-y divide-hairline overflow-hidden rounded-lg border border-hairline bg-card shadow-card">
+              {connections.map((connection) => (
+                <li
+                  key={connection.id}
+                  className="group flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3.5 sm:px-5"
+                >
+                  <Plug
+                    size={17}
+                    strokeWidth={1.75}
+                    className="shrink-0 text-ink-faint"
+                    aria-hidden
+                  />
+                  <div className="min-w-48 flex-1">
+                    <p className="truncate text-sm font-medium">
+                      {connection.name}
+                    </p>
+                    <p className="mt-0.5 text-xs text-ink-faint">
+                      Connected {formatMomentNZ(connection.createdAt)}
+                      {connection.lastUsedAt === null
+                        ? " · never used"
+                        : ` · last used ${formatMomentNZ(connection.lastUsedAt)}`}
+                    </p>
+                  </div>
+                  <div className="row-actions">
+                    <DeleteButton
+                      label={`Disconnect ${connection.name}`}
+                      action={disconnectClaude.bind(null, connection.id)}
+                    />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="max-w-[70ch] text-sm text-ink-soft">
+            Claude can read the planner, add to it and change it, but not
+            delete. To connect it, add a custom connector in Claude&rsquo;s settings with
+            this address, then approve it here when it asks.
+          </p>
+          <code className="mt-2 block w-fit max-w-full overflow-x-auto rounded-md border border-hairline bg-card px-3 py-2 font-mono text-xs select-all">
+            {origin}
+            {MCP_PATH}
+          </code>
         </section>
 
         <section className="rounded-lg border border-hairline bg-card p-5 shadow-card sm:p-6">

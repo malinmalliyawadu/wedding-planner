@@ -115,12 +115,36 @@ export function isPublicPath(pathname: string): boolean {
  * The DJ bridge is the last, for the same reasons: a script on the
  * laptop driving djay Pro, polling every few seconds with
  * `DJ_BRIDGE_TOKEN`, checked by `src/app/api/dj/bridge/route.ts`.
+ *
+ * `/api/mcp` is Claude (M12), carrying a token that one of you approved
+ * at `/oauth/authorize`. The route checks it against the database.
  */
 export function carriesOwnCredential(pathname: string): boolean {
   return (
     pathname === "/api/booth/photos" ||
     pathname === "/api/booth/guests" ||
-    pathname === "/api/dj/bridge"
+    pathname === "/api/dj/bridge" ||
+    pathname === "/api/mcp"
+  );
+}
+
+/**
+ * The parts of connecting Claude that happen before it has a token:
+ * finding out how to ask, and swapping a code for one. Claude's servers
+ * call these, with no cookie. None of them reads any planner data, and
+ * the token endpoint gives out nothing without a code from the consent
+ * page.
+ *
+ * **`/oauth/authorize` is absent, and must stay absent.** It is the
+ * consent page, and the sign-in in front of it is what makes the whole
+ * arrangement safe.
+ */
+export function isConnectorHandshake(pathname: string): boolean {
+  return (
+    pathname === "/.well-known/oauth-protected-resource/api/mcp" ||
+    pathname === "/.well-known/oauth-authorization-server" ||
+    pathname === "/oauth/register" ||
+    pathname === "/oauth/token"
   );
 }
 
@@ -135,13 +159,15 @@ export function carriesOwnCredential(pathname: string): boolean {
  * from inside Docker, where there is no cookie to present, and a health
  * check that reports "not signed in" tells the orchestrator nothing about
  * whether the app can reach Postgres. It answers `ok` or a database error
- * and reads nothing else. The photo booth's drop and the DJ bridge are
- * the others, and each checks its own token (`carriesOwnCredential`).
+ * and reads nothing else. The photo booth, the DJ bridge and Claude are
+ * the others: each checks its own token (`carriesOwnCredential`), and
+ * Claude has a handshake before it has one (`isConnectorHandshake`).
  */
 export function needsSession(pathname: string): boolean {
   if (isPublicPath(pathname)) return false;
   if (pathname === "/api/health") return false;
   if (carriesOwnCredential(pathname)) return false;
+  if (isConnectorHandshake(pathname)) return false;
   return true;
 }
 
@@ -205,7 +231,8 @@ export async function proxy(request: NextRequest) {
   if (
     viaPublicRouter &&
     !isPublicPath(pathname) &&
-    !carriesOwnCredential(pathname)
+    !carriesOwnCredential(pathname) &&
+    !isConnectorHandshake(pathname)
   ) {
     // Deliberately indistinguishable from a route that does not exist.
     return new NextResponse("Not found", {
