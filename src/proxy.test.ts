@@ -5,6 +5,7 @@ import {
   allowsAppPasswordAuth,
   carriesOwnCredential,
   dispatchesServerAction,
+  isConnectorHandshake,
   isPublicPath,
   needsSession,
 } from "./proxy";
@@ -196,7 +197,10 @@ describe("needsSession", () => {
 });
 
 describe("carriesOwnCredential", () => {
-  it("covers the photo booth's two doors, the DJ bridge and nothing else", () => {
+  it("covers the photo booth's two doors, the DJ bridge, Claude and nothing else", () => {
+    expect(carriesOwnCredential("/api/mcp")).toBe(true);
+    expect(carriesOwnCredential("/api/mcp/")).toBe(false);
+    expect(carriesOwnCredential("/api/mcp/anything")).toBe(false);
     expect(carriesOwnCredential("/api/booth/photos")).toBe(true);
     expect(carriesOwnCredential("/api/booth/guests")).toBe(true);
     expect(carriesOwnCredential("/api/booth/guests/")).toBe(false);
@@ -209,6 +213,29 @@ describe("carriesOwnCredential", () => {
     expect(carriesOwnCredential("/api/health")).toBe(false);
     expect(carriesOwnCredential("/admin/photos")).toBe(false);
     expect(carriesOwnCredential("/i/booth/abcdefghjkmnpqrstuvw")).toBe(false);
+  });
+});
+
+describe("isConnectorHandshake", () => {
+  it.each([
+    "/.well-known/oauth-protected-resource/api/mcp",
+    "/.well-known/oauth-authorization-server",
+    "/oauth/register",
+    "/oauth/token",
+  ])("lets Claude reach %s before it has a token", (path) => {
+    expect(isConnectorHandshake(path)).toBe(true);
+    expect(needsSession(path)).toBe(false);
+    expect(isPublicPath(path)).toBe(false);
+    expect(needsSession(`${path}/anything`)).toBe(true);
+  });
+
+  it("keeps the consent page behind the sign-in", () => {
+    // The one that matters. Anybody can start a connection; only somebody
+    // signed in to the planner can approve one.
+    expect(isConnectorHandshake("/oauth/authorize")).toBe(false);
+    expect(needsSession("/oauth/authorize")).toBe(true);
+    expect(needsSession("/oauth")).toBe(true);
+    expect(needsSession("/.well-known/anything")).toBe(true);
   });
 });
 
@@ -296,6 +323,11 @@ describe("every route the app serves", () => {
     ["/i/dance/:code/state", "its live state - checks the code itself"],
     ["/i/dance/:code/songs", "its song search - checks the code itself"],
     ["/api/dj/bridge", "the DJ laptop's bridge - checks DJ_BRIDGE_TOKEN itself"],
+    ["/api/mcp", "Claude - checks its access token itself"],
+    ["/.well-known/oauth-protected-resource/api/mcp", "tells Claude who issues tokens"],
+    ["/.well-known/oauth-authorization-server", "tells Claude how to ask for one"],
+    ["/oauth/register", "looks Claude's client id up, writes nothing"],
+    ["/oauth/token", "swaps a code from the consent page for tokens"],
   ]);
 
   const routes = appRoutes(join(process.cwd(), "src/app"));

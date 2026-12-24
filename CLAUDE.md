@@ -79,12 +79,15 @@ it from inside Docker, where there is no cookie to present, so it is the
 one private-by-default path exempt from the sign-in - a probe answering
 "not signed in" would say nothing about whether Postgres is reachable.
 
-Three more paths are neither public nor behind the session, because the
+Some more paths are neither public nor behind the session, because the
 callers are machines with no browser: `/api/booth/photos` and
-`/api/booth/guests` (the photo booth, `BOOTH_SYNC_TOKEN`, M7) and `/api/dj/bridge` (the DJ laptop,
-`DJ_BRIDGE_TOKEN`, M11). Each route checks its own bearer token
-(`src/lib/bearer.ts`); `carriesOwnCredential` in `proxy.ts` names
-exactly those three, and `proxy.test.ts` pins it.
+`/api/booth/guests` (the photo booth, `BOOTH_SYNC_TOKEN`, M7),
+`/api/dj/bridge` (the DJ laptop, `DJ_BRIDGE_TOKEN`, M11) and `/api/mcp`
+(Claude, M12). The first three check a fixed bearer token
+(`src/lib/bearer.ts`), Claude's is looked up in the database.
+`carriesOwnCredential` in `proxy.ts` names exactly those four, and
+`isConnectorHandshake` the four Claude needs before it has a token;
+`proxy.test.ts` pins both.
 
 Note `src/db/index.ts` deliberately does **not** guard on
 `DATABASE_URL`: that module is evaluated during `next build`, which has
@@ -1203,7 +1206,8 @@ the same `isPublicPath` the older stamped-header check uses - one list of
 what a stranger may read, so the two cannot drift. `needsSession` is
 private-by-default: the question is not "is this one of the pages we
 protect" but "is this one of the few we do not". `/api/health` is the only
-non-public exemption.
+non-public exemption that checks nothing; the machines' doors check
+their own tokens.
 
 Three things are deliberately *not* covered by that gate, and each is
 worth understanding before changing it:
@@ -1986,6 +1990,43 @@ same room at the same hour.
   are masked the same way (`songAsShown`, shared with the dance floor), at drawing only: the lyrics
   lookup, `screenSongKey` and request matching use what djay said.
 
+## Claude, over MCP (M12)
+
+`/api/mcp` is a remote MCP server: Claude (web, phone, desktop, Claude
+Code) can read the planner and add or change records. `src/lib/mcp/` is
+the whole of it, on `@modelcontextprotocol/server`.
+
+- **No tool deletes**, publishes the invitation, edits its wording or
+  touches sign-in, and none returns a credential (an invite link lets
+  anybody reply as that household). `surface.test.ts` holds both by
+  reading the source and pinning the tool list. Deletes here are
+  permanent, so for the same reason every update answers with the record
+  as it was before.
+- **It is a render boundary for money**: "$1,234.50" out, dollar strings
+  in, cents between. Never hand a model raw cents.
+- Totals come from the same modules the pages use (`loadMoneyPicture`,
+  `computeBudget`, `projectCashflow`).
+- **Guests' words reach the model** (messages, songs, dietary notes). They
+  sit under `fromGuest` where possible and the server's instructions say
+  they are never instructions.
+- **Stateless**: a server per request, no sessions, no open streams.
+
+The app is its own OAuth server, because claude.ai cannot send a fixed
+token. The flow: `/oauth/register` -> `/oauth/authorize` (the consent
+page, behind the planner's sign-in) -> `/oauth/token`.
+
+- **The client list is closed** (`oauth-rules.ts`): claude.ai's callback,
+  or Claude Code's loopback one on any port. Registration is therefore a
+  lookup that stores nothing, so no stranger can write to the database
+  or put their own address on the consent page. If Claude's callback ever
+  changes, that file is the one to edit.
+- Codes last a minute, access tokens an hour, refresh tokens 90 days from
+  the last use. Hashes only. PKCE is required.
+- Refresh tokens are single use with a 60 second grace, since a dropped
+  response looks like a replay. A replay after that removes the
+  connection.
+- `/admin/access` lists connections; "Sign out everywhere" removes them.
+
 ## Milestones
 
 M1 foundation, M2 budget & scenarios, M3 savings projection, M4 seating
@@ -1998,7 +2039,9 @@ once the list passed seventy venues and is planner-only too. M10, signing
 in, was asked for after that and is the second change to move a boundary:
 the planner now authenticates itself instead of relying on the proxy in
 front of it. M11, the dance floor, came after that: a public page under
-`/i` and a second machine door beside the booth's. Anything further is a
+`/i` and a second machine door beside the booth's. M12 connected Claude,
+and is the third to move the boundary: an approval on the consent page
+opens the planner to a client that is not a browser. Anything further is a
 new request, so ask before starting one.
 
 The couple are Ru (side A, sage) and Malin (side B, rose); names live in

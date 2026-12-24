@@ -14,6 +14,7 @@ import {
   endSessionById,
   requireAdmin,
 } from "@/lib/auth/session";
+import { disconnect, disconnectAll } from "@/lib/mcp/oauth";
 import {
   beginPasskeyRegistration,
   deletePasskey,
@@ -106,10 +107,19 @@ export async function signOut(): Promise<void> {
   redirect("/login");
 }
 
-/** For a laptop left on a train. Takes this browser with it. */
+/** Takes effect on Claude's next request. */
+export async function disconnectClaude(id: number): Promise<void> {
+  await requireAdmin();
+
+  await disconnect(id);
+  revalidatePath("/admin/access");
+}
+
+/** For a laptop left on a train. Takes this browser and Claude with it. */
 export async function signOutEverywhere(): Promise<void> {
   await requireAdmin();
 
+  await disconnectAll();
   await endAllSessions();
   redirect("/login");
 }

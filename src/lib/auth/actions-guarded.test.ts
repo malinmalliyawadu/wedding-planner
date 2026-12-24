@@ -41,6 +41,17 @@ const SIGN_IN_ACTIONS = ["app/login/actions.ts"];
 
 const GUARD = "await requireAdmin();";
 
+/**
+ * Planner actions, by where they live. `oauth/authorize` is outside the
+ * admin group so that connecting Claude is a page with no sidebar, but
+ * pressing Connect there hands out a credential to the whole planner.
+ */
+function isPlannerAction(file: string): boolean {
+  return (
+    file.startsWith("app/admin/") || file === "app/oauth/authorize/actions.ts"
+  );
+}
+
 describe("server actions", () => {
   const files = actionFiles(APP);
 
@@ -56,7 +67,7 @@ describe("server actions", () => {
   });
 
   it("are all accounted for as planner, public or sign-in", () => {
-    const planner = files.filter((f) => f.startsWith("app/admin/"));
+    const planner = files.filter(isPlannerAction);
     expect([...planner, ...PUBLIC_ACTIONS, ...SIGN_IN_ACTIONS].sort()).toEqual(
       files.sort(),
     );
@@ -65,11 +76,11 @@ describe("server actions", () => {
   it("has planner actions to check at all", () => {
     // Guards against this passing because the tree moved and it quietly
     // started looking at nothing.
-    const planner = files.filter((f) => f.startsWith("app/admin/"));
+    const planner = files.filter(isPlannerAction);
     expect(planner.length).toBeGreaterThan(10);
   });
 
-  describe.each(files.filter((f) => f.startsWith("app/admin/")))(
+  describe.each(files.filter(isPlannerAction))(
     "%s",
     (file) => {
       it("checks the session first in every exported action", () => {

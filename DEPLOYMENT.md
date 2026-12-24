@@ -568,6 +568,40 @@ is unpublished - and "Everyone" adds the link on every invitation.
 Without a bridge at all the queue still works: mark songs on air and
 skip them by hand from the same page.
 
+### 7c. Claude
+
+Nothing to set: the address is on the planner's Access page,
+`https://wedding.yourdomain.nz/api/mcp`.
+
+1. In Claude, open Settings → Connectors, add a custom connector and
+   paste that address. For Claude Code:
+
+   ```bash
+   claude mcp add --transport http wedding https://wedding.yourdomain.nz/api/mcp
+   ```
+
+   then `/mcp` inside Claude Code to sign in.
+2. It opens the planner's sign-in, then a page asking whether to connect.
+   Only approve one you started yourself.
+3. **If basicauth is still in front of the planner (step 6)**, add
+   ``Path(`/api/mcp`)``, ``Path(`/oauth/register`)``,
+   ``Path(`/oauth/token`)`` and ``PathPrefix(`/.well-known/oauth-`)`` to
+   the public router's rule. Not `/oauth/authorize`: that is the page
+   that says yes, and it belongs behind every lock you have.
+4. Check it. The first should be `401`, the second `307`:
+
+   ```bash
+   curl -s -o /dev/null -w '%{http_code}\n' -X POST https://wedding.yourdomain.nz/api/mcp
+   curl -s -o /dev/null -w '%{http_code}\n' https://wedding.yourdomain.nz/oauth/authorize
+   ```
+
+If a bot filter such as Cloudflare's sits in front of the domain and
+Claude says it cannot reach the server, let `/api/mcp`, `/oauth/*` and
+`/.well-known/oauth-*` past it: the callers are Claude's servers, not a
+browser.
+
+Disconnect it from the Access page at any time.
+
 ## 8. First run
 
 The database starts empty. The app handles that: every page shows an
