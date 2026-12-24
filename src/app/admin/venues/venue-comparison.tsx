@@ -43,9 +43,10 @@ export function VenueComparison({
   guestListCounts: GuestCounts;
   catering: CateringAssumption;
 }) {
-  // Venue hunting happens long before the RSVPs land, so the guest list is
-  // only the starting point: the whole comparison recomputes as these move,
-  // which is how you find out that the barn works at 90 and not at 110.
+  // Venue hunting happens long before the RSVPs land, so the count of
+  // yeses is only the starting point: the whole comparison recomputes as
+  // these move, which is how you find out that the barn works at 90 and
+  // not at 110.
   const [counts, setCounts] = useUrlCounts(guestListCounts);
   // Rank first, because "which do we want" is the question you came with
   // and the money is what you check it against. With nothing compared yet

@@ -27,7 +27,7 @@ import { countsFromGuestList, loadBudgetItems } from "./budget/queries";
  * No new arithmetic: `budget.ts` and `projection.ts` do the sums.
  */
 export type MoneyPicture = {
-  /** Every item at base cost, for everyone attending or yet to reply. */
+  /** Every item at base cost, for everyone who has said yes. */
   modelledCents: number;
   counts: GuestCounts;
   /** Every payment on the schedule, settled or not. */

@@ -77,7 +77,7 @@ export function BudgetModeller({
   );
 
   const loaded = scenarios.find((s) => s.id === loadedId) ?? null;
-  // Against the plain guest list too: a cut opened from the compromise
+  // Against the plain count of yeses too: a cut opened from the compromise
   // page, or a tier picked here, is as unsaved as a change to a scenario.
   const dirty =
     loaded !== null
@@ -167,7 +167,7 @@ export function BudgetModeller({
             value={loadedId === null ? "" : String(loadedId)}
             onChange={(value) => loadScenario(value === "" ? null : Number(value))}
             options={[
-              { value: "", label: "Your guest list at base costs" },
+              { value: "", label: "Everyone attending, at base costs" },
               ...scenarios.map((s) => ({ value: String(s.id), label: s.name })),
             ]}
           />
@@ -291,7 +291,7 @@ export function BudgetModeller({
           className="mt-3 inline-flex items-center gap-1.5 text-xs text-ink-soft underline-offset-2 hover:text-ink hover:underline"
         >
           <RotateCcw size={12} aria-hidden />
-          Match the guest list ({guestListCounts.adults} adults,{" "}
+          Match who is attending ({guestListCounts.adults} adults,{" "}
           {guestListCounts.children} children)
         </button>
       </section>

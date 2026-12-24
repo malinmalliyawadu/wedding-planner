@@ -2,6 +2,7 @@ import { asc } from "drizzle-orm";
 import { db } from "@/db";
 import { budgetItems, guests, scenarios } from "@/db/schema";
 import type { BudgetItem, GuestCounts, ItemChoice } from "@/lib/budget";
+import { countAttending } from "@/lib/rsvp-summary";
 
 export type ScenarioRecord = {
   id: number;
@@ -80,17 +81,16 @@ export function scenarioCounts(scenario: ScenarioRecord): GuestCounts {
 }
 
 /**
- * Guest counts implied by the actual list: everyone attending plus
- * everyone still to reply. Infants are free and so never counted.
+ * Guest counts from the actual yeses: only people whose reply is
+ * "attending". Anyone still to reply is left out until they answer, so
+ * the budget grows as replies come in. Infants are free and so never
+ * counted.
  */
 export async function countsFromGuestList(): Promise<GuestCounts> {
   const rows = await db
     .select({ ageBracket: guests.ageBracket, rsvpStatus: guests.rsvpStatus })
     .from(guests);
 
-  const likely = rows.filter((g) => g.rsvpStatus !== "declined");
-  return {
-    adults: likely.filter((g) => g.ageBracket === "adult").length,
-    children: likely.filter((g) => g.ageBracket === "child").length,
-  };
+  const { adults, children } = countAttending(rows);
+  return { adults, children };
 }
