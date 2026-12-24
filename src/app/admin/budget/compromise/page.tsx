@@ -76,7 +76,7 @@ export default async function CompromisePage({
             <CompromiseScenarioPicker
               scenarios={scenarios.map((s) => ({ id: s.id, name: s.name }))}
               selected={scenario?.id ?? null}
-              guestListLabel={`Your guest list (${guestListCounts.adults} + ${guestListCounts.children})`}
+              guestListLabel={`Everyone attending (${guestListCounts.adults} + ${guestListCounts.children})`}
             />
           </div>
         )}

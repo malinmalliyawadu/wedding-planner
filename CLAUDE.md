@@ -151,6 +151,9 @@ before the server.
   research spreadsheet and reshaping it by hand is where the errors get
   in. See the M8 section.
 - **rsvp_status**: pending / attending / declined.
+- **The budget is priced for the actual yeses** (`countsFromGuestList`):
+  attending adults and children only, never anyone still to reply. The
+  venue pages start from the same count.
 - **Migrations in prod**: the Docker entrypoint runs a bundled `migrate.js`
   (esbuild output of `src/db/migrate.ts`) before starting the server.
 - **The dev DB** listens on 5433 to avoid clashing with any local Postgres.

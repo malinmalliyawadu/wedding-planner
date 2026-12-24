@@ -66,7 +66,7 @@ export function registerReadTools(server: McpServer): void {
   tool(server, "read", "get_overview", {
     title: "Wedding overview",
     description:
-      "Where everything stands: the date and days to go, replies, what the wedding costs, whether the savings plan covers every payment on time, overdue payments and open tasks.",
+      "Where everything stands: the date and days to go, replies, what the wedding costs for the guests who have said yes (not those yet to reply), whether the savings plan covers every payment on time, overdue payments and open tasks.",
     input: {},
   }, async () => {
     const [settings, picture, guestRows, openTasks] = await Promise.all([
@@ -235,7 +235,7 @@ export function registerReadTools(server: McpServer): void {
   tool(server, "read", "get_budget", {
     title: "Budget",
     description:
-      "Every budget line with its cost, tiers and each partner's priority (1-5), the total, and what one more adult or child adds. Prices the current guest list unless given a scenario or a guest count to try.",
+      "Every budget line with its cost, tiers and each partner's priority (1-5), the total, and what one more adult or child adds. Prices only the guests who have said yes, not those yet to reply, unless given a scenario or a guest count to try.",
     input: {
       scenarioId: id.optional().describe("A saved scenario; ids are in the answer"),
       adults: z.number().int().min(0).max(1000).optional().describe("Try a different count"),
